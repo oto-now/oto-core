@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229170900_v4_0_0",
+  "derniere_migration": "20261229190000_platform_taches_sous_le_role_du_serveur",
   "roles": [
     "PUBLIC",
     "anon",
@@ -766,6 +766,27 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.closed_connectors_for(uuid,uuid)": {},
+    "platform.comment_digest_claim(uuid,uuid,timestamp with time zone,timestamp with time zone)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_failed(uuid,uuid,timestamp with time zone,timestamp with time zone,text,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_mark(uuid,uuid,uuid[],timestamp with time zone)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_members(uuid[],uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_orgs(uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_pending()": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_readers(uuid[],uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.connector_consent_origin(text)": {
       "anon": ["EXECUTE"]
     },
@@ -1011,10 +1032,16 @@
     "platform.publish_node(uuid,integer,timestamp with time zone,jsonb)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.purge_at_term()": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.purge_connector_sends()": {},
     "platform.purge_expired(integer,integer)": {},
     "platform.purge_pending_files(uuid)": {
       "authenticated": ["EXECUTE"]
+    },
+    "platform.purge_retention(integer,integer,integer)": {
+      "platform_server": ["EXECUTE"]
     },
     "platform.purge_terms_agreements()": {},
     "platform.purge_transit_files(uuid)": {

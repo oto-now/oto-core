@@ -1,13 +1,16 @@
 // @vitest-environment node
 // L'email groupé des commentaires sur une vraie base (`cli/comments-notify.mjs`, tables `comment_mails` et
 // `comment_mail_items` de la migration `20261112090000`) : un passage de la commande, joué par son service
-// (`notifyComments`) sur la connexion d'administration, avec un transport de capture. Aucun email ne part. L'organisation
+// (`notifyComments`) sous le rôle du serveur sans personne, sur la connexion du serveur, comme la tâche de l'hôte
+// (`cli/server-task.mjs`, migration `20261229190000`), avec un transport de capture. Aucun email ne part. L'organisation
 // O : Claire mène Ventes, qui possède les pages commentées ; Léa en est membre ; Marc lit chaque page par une règle qui le
 // nomme. La base est partagée : un passage sert toutes les organisations, donc chaque cas ne lit du transport que les
 // emails des personnes de O, et repart de fils et d'heures remis à zéro. Suite portable.
+import postgres from "postgres"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { commentsNotifyCommand, notifyComments } from "../../packages/plateforme/cli/comments-notify.mjs"
+import { connectTask, taskSession } from "../../packages/plateforme/cli/server-task.mjs"
 import { deleteComment } from "../../packages/plateforme/server/comments/comments"
 import { homeComments } from "../../packages/plateforme/server/comments/followed"
 import { listComments, postComment, setThreadStatus } from "../../packages/plateforme/server/comments/threads"
@@ -32,6 +35,7 @@ type Mail = { to: string; subject: string; text: string; html: string }
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let fx: LocalFixtures
   let o: SqlReferenceOrg
+  let app: postgres.Sql
   const sessions = new Map<Who, { db: PlatformDb; identity: Identity }>()
 
   /** Une page publiée de Ventes, que Marc lit par une règle qui le nomme. */
@@ -63,7 +67,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     const errors: string[] = []
     const ours = new Set(Object.values(o.people).map((person) => person.email))
     const report = await notifyComments({
-      sql: fx.admin,
+      session: taskSession(app, "server"),
       now,
       printError: (line) => errors.push(line),
       send: async (mail) => {
@@ -84,6 +88,54 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     return { items: items.map((item) => item.comment_id).sort(), mailed: mailed.length > 0 }
   }
 
+  /** Un nouveau fil de Léa sur le dossier Ventes de `org`, que Claire mène. */
+  async function commentIn(org: SqlReferenceOrg, text: string): Promise<void> {
+    const lea = org.people.lea.id
+    const [thread] = await fx.admin<{ id: string }[]>`insert into platform.comment_threads (org_id, node_id, created_by) values (${org.org.id}, ${org.nodes.ventes}, ${lea}) returning id`
+    await fx.admin`insert into platform.comments (org_id, thread_id, author, text) values (${org.org.id}, ${thread.id}, ${lea}, ${text})`
+  }
+
+  /**
+   * La session d'un passage réduit à `orgIds`, qui joue `removal` au même instant que le premier appel de `fn` : la
+   * suppression est faite, pas encore validée, quand l'appel part ; elle l'est dès qu'il l'attend. `raced` : l'a-t-il attendue.
+   */
+  function racingSession(orgIds: string[], fn: string, removal: (tx: postgres.TransactionSql) => PromiseLike<unknown>) {
+    const run = taskSession(app, "server")
+    let started = false
+    let waited = false
+    let removed: Promise<unknown> = Promise.resolve()
+    const start = () =>
+      new Promise<void>((ready, failed) => {
+        removed = fx.admin.begin(async (tx) => {
+          await removal(tx)
+          ready()
+          for (let attempt = 0; attempt < 100 && !waited; attempt += 1) {
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            const [{ blocked }] = await tx<{ blocked: boolean }[]>`
+              select exists (select 1 from pg_catalog.pg_locks l where not l.granted and pg_catalog.pg_backend_pid() = any (pg_catalog.pg_blocking_pids(l.pid))) as blocked`
+            waited = blocked
+          }
+        })
+        removed.catch(failed)
+      })
+    const racing = (async (work: (tx: postgres.TransactionSql) => Promise<unknown>) =>
+      run(async (tx) => {
+        const spied = async (strings: TemplateStringsArray, ...values: never[]) => {
+          const query = strings.join("?")
+          if (!started && query.includes(`platform.${fn}(`)) {
+            started = true
+            await start()
+          }
+          const rows = await tx(strings, ...values)
+          return query.includes("comment_digest_pending") ? rows.filter((row) => orgIds.includes(row.org_id as string)) : rows
+        }
+        const result = await work(spied as unknown as postgres.TransactionSql)
+        await removed
+        return result
+      })) as unknown as ReturnType<typeof taskSession>
+    return { session: racing, raced: () => waited }
+  }
+
   /** La précondition de chaque cas : O sans fil ni email passé. */
   async function fresh(): Promise<void> {
     await fx.admin`delete from platform.comment_threads where org_id = ${o.org.id}`
@@ -93,6 +145,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   beforeAll(async () => {
     fx = createLocalFixtures()
     o = await fx.buildReferenceOrg()
+    app = connectTask(postgres, { url: process.env.PLATFORM_DATABASE_URL ?? "", role: "server", name: "oto-platform tests" })
     for (const who of ["ada", "claire", "lea", "marc"] as const) {
       const person = o.people[who]
       const db = fx.as(person)
@@ -105,6 +158,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
   })
 
   afterAll(async () => {
+    await app?.end({ timeout: 5 })
     await fx?.cleanup()
   }, SETUP_TIMEOUT)
 
@@ -286,6 +340,53 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect(await stateOf("claire")).toEqual({ items: [comment], mailed: true })
   })
 
+  // Une suppression au même instant que chaque écriture du passage : elle verrouille sa ligne, l'écriture de la tâche
+  // l'attend, puis la suppression est validée. Sans verrou ni clé refusée rattrapée, l'écriture lève 23503 et le passage
+  // s'arrête là : les organisations suivantes attendent l'heure d'après.
+  it.each([
+    { moment: "takes the hour of its member", fn: "comment_digest_claim", refused: false, mailed: false },
+    { moment: "records its failed sending", fn: "comment_digest_failed", refused: true, mailed: false },
+    { moment: "marks its comments", fn: "comment_digest_mark", refused: false, mailed: true },
+  ])("should serve the next organisation when one is deleted while the pass $moment", async ({ fn, refused, mailed }) => {
+    await fresh()
+    const doomed = await fx.buildReferenceOrg(o.people)
+    await commentIn(doomed, "Le dernier commentaire.")
+    const p = await page("Page de l'organisation suivante")
+    const { comment } = await post("lea", { path: p.path, text: "À lire malgré tout." })
+    const { session: racing, raced } = racingSession([doomed.org.id, o.org.id], fn, (tx) => tx`delete from platform.orgs where id = ${doomed.org.id}`)
+    const sent: Mail[] = []
+
+    const report = await notifyComments({
+      session: racing,
+      now: new Date(),
+      printError: () => {},
+      send: async (mail) => {
+        if (refused && mail.html.includes(doomed.host)) throw Object.assign(new Error("relay refused"), { code: "EENVELOPE", responseCode: 550 })
+        sent.push(mail)
+      },
+    })
+
+    expect(raced()).toBe(true)
+    expect(report).toEqual({ mails: mailed ? 2 : 1, comments: mailed ? 2 : 1, failures: refused ? 1 : 0 })
+    expect(sent.map((mail) => mail.html.includes(doomed.host))).toEqual(mailed ? [true, false] : [false])
+    expect(await stateOf("claire")).toEqual({ items: [comment], mailed: true })
+    expect(await fx.admin`select 1 from platform.orgs where id = ${doomed.org.id}`).toHaveLength(0)
+  })
+
+  it("should still mark the other comments when one of them is deleted while the pass marks them", async () => {
+    await fresh()
+    const p = await page("Page à deux commentaires")
+    const lost = await post("lea", { path: p.path, text: "Supprimé pendant le passage." })
+    const kept = await post("lea", { path: p.path, text: "Gardé." })
+    const { session: racing, raced } = racingSession([o.org.id], "comment_digest_mark", (tx) => tx`delete from platform.comments where id = ${lost.comment}`)
+
+    const report = await notifyComments({ session: racing, now: new Date(), printError: () => {}, send: async () => {} })
+
+    expect(raced()).toBe(true)
+    expect(report).toEqual({ mails: 1, comments: 2, failures: 0 })
+    expect(await stateOf("claire")).toEqual({ items: [kept.comment], mailed: true })
+  })
+
   it("should tell the screen that an email will leave only when the host has a relay (AC4)", async () => {
     const p = await page("Page sans fil")
     const { db, identity } = session("lea")
@@ -300,7 +401,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect([without.mailEnabled, half.mailEnabled, configured.mailEnabled]).toEqual([false, false, true])
   })
 
-  it("should run as the command of the host, on its administration connection, in its mail colours, and report what it sent", async () => {
+  it("should run as the command of the host, on the server connection, in its mail colours, and report what it sent", async () => {
     await fresh()
     const p = await page("Commande de l'hôte")
     await post("lea", { path: p.path, text: "Un passage de la commande." })
@@ -308,7 +409,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     const printed: string[] = []
 
     const code = await commentsNotifyCommand({
-      dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "",
+      dbUrl: process.env.PLATFORM_DATABASE_URL ?? "",
+      role: "server",
       env: { PLATFORM_SMTP_URL: "smtps://relay.example.invalid", PLATFORM_MAIL_FROM: "Acme <no-reply@example.invalid>", PLATFORM_MAIL_BUTTON_COLOR: "#3a1430" },
       print: (line) => printed.push(line),
       printError: (line) => printed.push(line),

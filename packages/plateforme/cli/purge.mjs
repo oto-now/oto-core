@@ -1,17 +1,20 @@
 /**
  * journal purge — retire du journal des appels, du journal de l'équipe plateforme et des tickets `feedback` ce qui
- * dépasse la durée de rétention de l'hôte (`pseudonymisation.md` § Les quatre primitives), par la fonction
- * `platform.purge_expired`, et du grand livre de la clé de l'hôte le détail réglé au-delà de sa durée de conservation, en
- * mois après le mois facturé (`connecteurs-et-comptes.md` § Grand livre de la clé de l'hôte, Conservation), par
- * `platform.purge_usage`, sur une connexion d'administration. Chaque passage efface aussi, sans option, les accords donnés
- * avant un branchement arrivés à leur terme (`platform.purge_terms_agreements`, § Journal des accords), et les envois
- * depuis un compte hébergé (`platform.purge_connector_sends`, § Plafonds d'envoi). L'hôte la lance de sa tâche planifiée ; les durées sont les
+ * dépasse la durée de rétention de l'hôte (`pseudonymisation.md` § Les quatre primitives), et du grand livre de la clé de
+ * l'hôte le détail réglé au-delà de sa durée de conservation, en mois après le mois facturé (`connecteurs-et-comptes.md`
+ * § Grand livre de la clé de l'hôte, Conservation). Chaque passage efface aussi, sans option, les accords donnés avant un
+ * branchement arrivés à leur terme (§ Journal des accords) et les envois depuis un compte hébergé (§ Plafonds d'envoi).
+ * Tout passe par `platform.purge_retention` (12 mois au moins) puis `platform.purge_at_term`, chacune dans sa
+ * transaction (l'échec de la seconde n'annule pas la première), sous le rôle du serveur sans personne
+ * (`server-task.mjs`) ; sur la connexion du propriétaire, par les fonctions qu'elle appelle (`purge_expired`,
+ * `purge_usage`, `purge_terms_agreements`, `purge_connector_sends`), sans plancher. L'hôte la lance de sa tâche
+ * planifiée ; les durées sont les
  * siennes, pour toutes ses organisations. Sans durée pour une table, elle reste telle quelle. Rien du mot de passe de
- * l'URL n'est jamais écrit. TLS sauf `sslmode` écrit dans l'URL (`ssl-option.mjs`).
+ * l'URL n'est jamais écrit. TLS hors de la machine locale (`server-task.mjs`).
  */
 import postgres from 'postgres'
 import { mask, urlPassword } from './masking.mjs'
-import { sslOption } from './ssl-option.mjs'
+import { connectTask, taskSession } from './server-task.mjs'
 
 /** Une durée en jours : un entier de 1 à 36 500, comme la fonction SQL l'exige. */
 const MAX_DAYS = 36500
@@ -42,12 +45,45 @@ function monthsOf(text) {
 }
 
 /**
- * Purge. `connect` : le client postgres.js (remplacé par les tests). Rend le code de sortie : 0 purgé ; 1 durée mal
- * écrite, aucune durée, base injoignable ou fonction refusée (message sur `printError`).
- * @param {{ dbUrl: string, journalDays?: string, feedbackDays?: string, usageMonths?: string, print: (line: string) => void,
- *   printError: (line: string) => void, connect?: typeof postgres }} options
+ * Les durées de l'hôte, sous le rôle du serveur : `purge_retention`, qui refuse une durée sous son plancher de 12 mois (22023).
+ * @param {import('postgres').TransactionSql} tx
+ * @param {number | null} journal @param {number | null} feedback @param {number | null} usage
  */
-export async function purgeCommand({ dbUrl, journalDays, feedbackDays, usageMonths, print, printError, connect = postgres }) {
+const retention = (tx, journal, feedback, usage) =>
+  tx`select journal, admin_journal, feedback, usage from platform.purge_retention(${journal}::integer, ${feedback}::integer, ${usage}::integer)`
+
+/**
+ * Les mêmes, sur la connexion du propriétaire : `purge_expired` et `purge_usage`, sans plancher, pour l'hôte qui garde
+ * moins de 12 mois ; une durée nulle laisse sa table telle quelle, comme
+ * `purge_retention`.
+ * @param {import('postgres').TransactionSql} tx
+ * @param {number | null} journal @param {number | null} feedback @param {number | null} usage
+ */
+const ownerRetention = (tx, journal, feedback, usage) =>
+  journal === null && feedback === null
+    ? tx`select 0::bigint as journal, 0::bigint as admin_journal, 0::bigint as feedback, platform.purge_usage(${usage}::integer) as usage`
+    : tx`select e.journal, e.admin_journal, e.feedback, platform.purge_usage(${usage}::integer) as usage
+           from platform.purge_expired(${journal}::integer, ${feedback}::integer) e`
+
+/**
+ * Les accords et les envois arrivés à leur terme, que la base fixe : `purge_at_term` sous le rôle du serveur, les deux
+ * fonctions qu'elle appelle sur la connexion du propriétaire.
+ * @param {import('postgres').TransactionSql} tx
+ * @param {'server' | 'admin'} role
+ */
+const atTerm = (tx, role) =>
+  role === 'server'
+    ? tx`select disconnected, never_connected, sends from platform.purge_at_term()`
+    : tx`select t.disconnected, t.never_connected, platform.purge_connector_sends() as sends from platform.purge_terms_agreements() t`
+
+/**
+ * Purge. `role` : le rôle de la connexion (`taskDbUrl`) ; `connect` : le client postgres.js (remplacé par les tests).
+ * Rend le code de sortie : 0 purgé ; 1 durée mal écrite, aucune durée, base injoignable ou fonction refusée (message
+ * sur `printError`).
+ * @param {{ dbUrl: string, role?: 'server' | 'admin', journalDays?: string, feedbackDays?: string, usageMonths?: string,
+ *   print: (line: string) => void, printError: (line: string) => void, connect?: typeof postgres }} options
+ */
+export async function purgeCommand({ dbUrl, role = 'server', journalDays, feedbackDays, usageMonths, print, printError, connect = postgres }) {
   const journal = daysOf(journalDays, '--journal-days')
   const feedback = daysOf(feedbackDays, '--feedback-days')
   const usage = monthsOf(usageMonths)
@@ -61,21 +97,18 @@ export async function purgeCommand({ dbUrl, journalDays, feedbackDays, usageMont
     return 1
   }
   const secrets = [urlPassword(dbUrl)]
-  const sql = connect(dbUrl, { max: 1, ...sslOption(dbUrl), connection: { application_name: 'oto-platform journal purge' } })
+  const sql = connectTask(connect, { url: dbUrl, role, name: 'oto-platform journal purge' })
   try {
+    const session = taskSession(sql, role)
+    const [row] = await session((tx) => (role === 'server' ? retention : ownerRetention)(tx, journal, feedback, usage))
     if (journal !== null || feedback !== null) {
-      const [row] = await sql`select journal, admin_journal, feedback from platform.purge_expired(${journal}::integer, ${feedback}::integer)`
       print(`journal purge : ${row.journal} ligne(s) du journal, ${row.admin_journal} du journal de l'équipe plateforme, ${row.feedback} retour(s) retirés.`)
     }
-    // Le grand livre seulement sur sa durée : un hôte qui ne la pose pas garde tout, et n'a pas besoin de la migration.
-    if (usage !== null) {
-      const [row] = await sql`select platform.purge_usage(${usage}::integer) as purged`
-      print(`journal purge : ${row.purged} ligne(s) réglée(s) du grand livre retirée(s), au-delà de ${usage} mois après le mois facturé.`)
-    }
-    const [terms] = await sql`select disconnected, never_connected from platform.purge_terms_agreements()`
-    print(`journal purge : ${terms.disconnected} accord(s) effacé(s), cinq ans après le débranchement ; ${terms.never_connected} sans branchement, après 30 jours.`)
-    const [sends] = await sql`select platform.purge_connector_sends() as purged`
-    print(`journal purge : ${sends.purged} envoi(s) depuis un compte hébergé retiré(s), à leur terme.`)
+    // Le grand livre seulement sur sa durée : un hôte qui ne la pose pas garde tout.
+    if (usage !== null) print(`journal purge : ${row.usage} ligne(s) réglée(s) du grand livre retirée(s), au-delà de ${usage} mois après le mois facturé.`)
+    const [term] = await session((tx) => atTerm(tx, role))
+    print(`journal purge : ${term.disconnected} accord(s) effacé(s), cinq ans après le débranchement ; ${term.never_connected} sans branchement, après 30 jours.`)
+    print(`journal purge : ${term.sends} envoi(s) depuis un compte hébergé retiré(s), à leur terme.`)
     return 0
   } catch (error) {
     printError(mask(`journal purge : ${error?.message ?? error}`, secrets))

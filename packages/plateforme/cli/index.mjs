@@ -17,6 +17,7 @@ import { parseArgs } from 'node:util'
 import { adminDbUrl } from './admin-url.mjs'
 import { checkMigrations } from './migrations-check.mjs'
 import { sqlFiles, syncMigrations } from './migrations-sync.mjs'
+import { taskDbUrl } from './server-task.mjs'
 import { USAGE } from './usage.mjs'
 
 // Les migrations embarquées, voisines de cli/ dans le paquet installé.
@@ -83,6 +84,9 @@ const COMMANDS = {
   grants: { check: ['strict'] },
 }
 
+// Les tâches planifiées sous le rôle du serveur (`server-task.mjs`) : leur adresse est d'abord PLATFORM_DATABASE_URL.
+const SERVER_TASKS = new Set(['journal purge', 'comments notify'])
+
 /** Usage incorrect : le problème nommé sur stderr, puis l'usage, code 2. */
 class UsageError extends Error {}
 
@@ -142,11 +146,12 @@ function parse(argv, env) {
   if (command === 'private-connector' && values.yes && !values.by) throw new UsageError('« private-connector purge-version --yes » attend --by <email>')
   if (command === 'storage' && !values.origin?.every((origin) => URL.canParse(origin) && new URL(origin).origin === origin)) throw new UsageError('« storage check » attend --origin <https://adresse de l’application>, sans chemin ni barre finale')
   if (command === 'widgets' && (!values.views || !values.out)) throw new UsageError('« widgets build » attend --views <dossier> et --out <fichier>')
-  // Une commande à connexion d'administration : celle qui admet --db-url (`admin-url.mjs`).
+  // Une commande à connexion d'administration : celle qui admet --db-url (`admin-url.mjs`), sauf les tâches du serveur.
   if (!subcommands[subcommand].includes('db-url')) return { command, subcommand, ...values }
-  const address = adminDbUrl({ flag: values['db-url'], env })
+  const task = SERVER_TASKS.has(`${command} ${subcommand}`)
+  const address = task ? taskDbUrl({ flag: values['db-url'], env }) : adminDbUrl({ flag: values['db-url'], env })
   if ('problem' in address) throw new UsageError(`« ${command} ${subcommand} » : ${address.problem}`)
-  return { command, subcommand, ...values, dbUrl: address.url }
+  return { command, subcommand, ...values, dbUrl: address.url, dbRole: address.role, notice: address.notice }
 }
 
 /** Les trois commandes d'une organisation, chargées à la demande comme `db prepare` : le pilote Postgres et le client du stockage ne servent qu'ici. */
@@ -184,6 +189,7 @@ export async function run(argv) {
     console.log(USAGE)
     return 0
   }
+  if (options.notice) console.error(`${options.command} ${options.subcommand} : ${options.notice}`)
   if (options.command === 'db') {
     // Chargé à la demande : le pilote Postgres ne sert qu'ici, pas à la copie ni au contrôle.
     const { prepareDatabase } = await import('./db-prepare.mjs')
@@ -222,6 +228,7 @@ export async function run(argv) {
     const { purgeCommand } = await import('./purge.mjs')
     return purgeCommand({
       dbUrl: options.dbUrl,
+      role: options.dbRole,
       journalDays: options['journal-days'],
       feedbackDays: options['feedback-days'],
       usageMonths: options['usage-months'],
@@ -243,6 +250,7 @@ export async function run(argv) {
     const { commentsNotifyCommand } = await import('./comments-notify.mjs')
     return commentsNotifyCommand({
       dbUrl: options.dbUrl,
+      role: options.dbRole,
       env: process.env,
       print: (line) => console.log(line),
       printError: (line) => console.error(line),
