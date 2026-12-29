@@ -20,6 +20,10 @@ export declare function s3Client(config: StorageConfig): AwsClient
 export declare function storageFailure(operation: string, status: number): Error
 export declare function listKeys(client: AwsClient, base: string, prefix: string): Promise<string[]>
 export declare function removeObject(client: AwsClient, base: string, key: string): Promise<void>
-export declare function bucketObjects(
-  config: StorageConfig,
-): { store: { list(prefix: string): Promise<string[]>; remove(key: string): Promise<void> } } | { problem: string }
+export type CommandStore = {
+  list(prefix: string): Promise<string[]>
+  remove(key: string): Promise<void>
+  read(key: string): Promise<Uint8Array | null>
+  write(key: string, bytes: Uint8Array, mime: string): Promise<void>
+}
+export declare function bucketObjects(config: StorageConfig): { store: CommandStore } | { problem: string }

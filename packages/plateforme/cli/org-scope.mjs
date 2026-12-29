@@ -1,0 +1,179 @@
+/**
+ * Ce qu'un export lit (`org-export.mjs`) : les pages et les comptes dont le contenu part, jugés sur leur propriétaire
+ * EFFECTIF, puis les lignes de chaque table qui les suivent. Le propriétaire se calcule ici, par un SQL propre à la
+ * commande : `platform.node_owner` filtre par les organisations de l'appelant et ne rend rien sur une connexion
+ * d'administration, ce qui ferait passer le Privé pour du partagé.
+ */
+import { EXPORTED, ONLY } from './org-map.mjs'
+import { orgRowsWhere } from './org-tables.mjs'
+
+/** Niveaux remontés au plus : un arbre plus profond, ou une boucle, laisse le nœud sans propriétaire, et arrête l'export. */
+const MAX_DEPTH = 200
+
+/** Un refus dit à l'opérateur. */
+export class OrgExportRefusal extends Error {}
+
+/**
+ * @typedef {import('postgres').Sql} Sql
+ * @typedef {{ org: string, nodes: string[], accounts: string[] }} Scope  les pages et les comptes dont le contenu part
+ * @typedef {import('./org-map.mjs').ExportedTable} ExportedTable
+ */
+
+/**
+ * Le propriétaire effectif de chaque page : le sien, ou celui de l'ancêtre le plus proche qui en porte un.
+ * @param {Sql} sql
+ * @param {string} org
+ * @returns {Promise<{ id: string, owner: string | null, person: string | null }[]>}
+ */
+export function effectiveOwners(sql, org) {
+  return sql`
+    with recursive climb as (
+      select n.id, n.parent_id, n.owner_kind, n.owner_user_id, 0 as hops from platform.nodes n where n.org_id = ${org}
+      union all
+      select c.id, p.parent_id, p.owner_kind, p.owner_user_id, c.hops + 1
+        from climb c join platform.nodes p on p.id = c.parent_id and p.org_id = ${org}
+       where c.owner_kind is null and c.hops < ${MAX_DEPTH}
+    )
+    select n.id, c.owner_kind as owner, c.owner_user_id as person
+      from platform.nodes n left join climb c on c.id = n.id and c.owner_kind is not null
+     where n.org_id = ${org}`
+}
+
+/** À qui est un contenu : `null` pour l'organisation ou une équipe, une personne pour le Privé ; sinon, l'export s'arrête. */
+function personOf(/** @type {{ owner: string | null, person: string | null }} */ { owner, person }, /** @type {string} */ what) {
+  if (owner === 'org' || owner === 'team') return null
+  if (owner === 'user' && person) return person
+  throw new OrgExportRefusal(`le propriétaire d'${what} ne se calcule pas : rien n'est exporté, son contenu pourrait être privé`)
+}
+
+/**
+ * Le partage d'une organisation : ce qui est à elle ou à ses équipes, et le Privé de chaque personne.
+ * @param {Sql} sql
+ * @param {string} org
+ * @returns {Promise<{ shared: Scope, spaces: Map<string, Scope>, left: { nodes: number, accounts: number } }>}
+ */
+export async function splitScopes(sql, org) {
+  const owned = {
+    nodes: { what: 'une page', rows: await effectiveOwners(sql, org) },
+    accounts: { what: 'un compte', rows: await sql`select id, owner_kind as owner, owner_user_id as person from platform.accounts where org_id = ${org}` },
+  }
+  const empty = () => ({ org, nodes: /** @type {string[]} */ ([]), accounts: /** @type {string[]} */ ([]) })
+  const shared = empty()
+  const spaces = new Map()
+  const people = { nodes: new Set(), accounts: 0 }
+  for (const kind of /** @type {const} */ (['nodes', 'accounts'])) {
+    for (const row of owned[kind].rows) {
+      const person = personOf(/** @type {any} */ (row), owned[kind].what)
+      if (person && !spaces.has(person)) spaces.set(person, empty())
+      const scope = person ? spaces.get(person) : shared
+      scope[kind].push(row.id)
+      if (person && kind === 'nodes') people.nodes.add(person)
+      if (person && kind === 'accounts') people.accounts += 1
+    }
+  }
+  return { shared, spaces, left: { nodes: people.nodes.size, accounts: people.accounts } }
+}
+
+/** La condition d'une colonne suivie : son contenu part. */
+function followed(/** @type {Sql} */ sql, /** @type {string} */ column, /** @type {string} */ kind, /** @type {Scope} */ scope) {
+  const at = sql`t.${sql(column)}`
+  if (kind === 'nodes') return sql`${at} = any(${scope.nodes}::uuid[])`
+  if (kind === 'accounts') return sql`${at} = any(${scope.accounts}::uuid[])`
+  return sql`${at} in (select f.id from ${sql(`platform.${kind}`)} f where f.node_id = any(${scope.nodes}::uuid[]))`
+}
+
+/**
+ * Les lignes d'une table qui partent. Une ligne qui suit un contenu part si chaque contenu qu'elle désigne part, et si
+ * elle en désigne un : sans aucun, rien ne dit à qui elle est.
+ * @param {Sql} sql
+ * @param {ExportedTable} table
+ * @param {Scope} scope
+ */
+export function rowsWhere(sql, table, scope) {
+  const follows = Object.entries(table.follows)
+  const only = ONLY[table.name]
+  const kept = follows.map(([column, kind]) => sql`(t.${sql(column)} is null or ${followed(sql, column, kind, scope)})`)
+  const some = follows.map(([column]) => sql`t.${sql(column)} is not null`)
+  return sql`
+    ${orgRowsWhere(sql, /** @type {any} */ (table), scope.org)}
+    ${only ? sql`and t.${sql(only.column)} = ${only.value}` : sql``}
+    ${kept.length > 0 ? sql`and ${kept.reduce((all, one) => sql`${all} and ${one}`)} and (${some.reduce((all, one) => sql`${all} or ${one}`)})` : sql``}`
+}
+
+/** Les espaces de fonctions d'oto que `call` et `write` nomment, à côté des connecteurs de l'instance et de l'organisation. */
+const OTO_NAMESPACES = ['comment', 'connector', 'export', 'file', 'member', 'node', 'table', 'team', 'upload', 'write']
+
+/**
+ * Les deux colonnes jugées des journaux. `target` : ne reste que si elle désignait, à la date de la ligne, une page
+ * exportée et elle seule (son adresse, ou une ancienne) ; une phrase cherchée, une page privée ou effacée n'y est pas.
+ * `called` : la fonction appelée, si son espace est connu ; un texte saisi à la même forme n'y passe pas.
+ * @param {Sql} sql
+ * @param {Scope} scope
+ */
+function journalColumns(sql, scope) {
+  return {
+    target: sql`(select t.target from (
+        select min(a.since) as since, count(*) as holders, bool_and(a.id = any(${scope.nodes}::uuid[])) as kept
+          from (select n.id, coalesce((select max(m.created_at) from platform.node_aliases m where m.node_id = n.id), n.created_at) as since
+                  from platform.nodes n where n.org_id = ${scope.org} and n.path = t.target
+                union all
+                select o.node_id, o.created_at from platform.node_aliases o where o.org_id = ${scope.org} and o.old_path = t.target) a
+      ) held where held.holders = 1 and held.kept and t.ts >= held.since)`,
+    called: sql`(case when t.target ~ '^[a-z0-9_]+[.][a-z0-9_.]+$' and (
+        split_part(t.target, '.', 1) = any(${OTO_NAMESPACES}::text[])
+        or exists (select 1 from platform.connectors c where c.name = split_part(t.target, '.', 1))
+        or exists (select 1 from platform.private_connectors p where p.org_id = ${scope.org} and split_part(t.target, '.', 1) in (p.name, p.namespace))
+      ) then t.target end)`,
+  }
+}
+
+/**
+ * La lecture d'une table : une ligne JSON par enregistrement, écrite par la base (dates et nombres sans perte), dans
+ * l'ordre de sa clé.
+ * @param {Sql} sql
+ * @param {ExportedTable} table
+ * @param {Scope} scope
+ * @returns {import('postgres').PendingQuery<{ line: string }[]>}
+ */
+export function tableLines(sql, table, scope) {
+  const judged = /journal$/.test(table.name) ? journalColumns(sql, scope) : {}
+  const values = table.columns.map((column) => {
+    if (column in judged) return sql`${judged[/** @type {'target'} */ (column)]} as ${sql(column)}`
+    if (table.cut.includes(column)) return sql`case when t.${sql(column)} = any(${scope.nodes}::uuid[]) then t.${sql(column)} end as ${sql(column)}`
+    return sql`t.${sql(column)}`
+  })
+  if ('called' in judged) values.push(sql`${judged.called} as called`)
+  const order = [...(table.columns.includes('ts') ? ['ts'] : []), ...table.key].map((column) => sql`t.${sql(column)}`)
+  return sql`
+    select to_json(r)::text as line
+      from (select ${values.reduce((list, one) => sql`${list}, ${one}`)} from ${sql(`platform.${table.name}`)} t
+             where ${rowsWhere(sql, table, scope)} order by ${order.reduce((list, one) => sql`${list}, ${one}`)}) r`
+}
+
+/**
+ * Le nombre de lignes de chaque table qui partent.
+ * @param {Sql} sql
+ * @param {ExportedTable[]} tables
+ * @param {Scope} scope
+ * @returns {Promise<Record<string, number>>}
+ */
+export async function countLines(sql, tables, scope) {
+  const counts = {}
+  for (const table of tables) {
+    const [row] = await sql`select count(*)::int as count from ${sql(`platform.${table.name}`)} t where ${rowsWhere(sql, table, scope)}`
+    counts[table.name] = row.count
+  }
+  return counts
+}
+
+/** Les tables d'un dossier privé : celles qui suivent un contenu. */
+export const PRIVATE_TABLES = EXPORTED.filter((table) => Object.keys(table.follows).length > 0)
+
+/**
+ * Les tables du dossier de l'organisation. Les retours n'y sont que si l'organisation les montre à ses administrateurs
+ * (`orgs.flags.feedback_visible`) : sinon, eux-mêmes ne les lisent pas, et seul leur nombre se dit.
+ * @param {{ flags: any }} org
+ */
+export function organisationTables(org) {
+  return org.flags?.feedback_visible === true ? EXPORTED : EXPORTED.filter((table) => table.name !== 'feedback')
+}

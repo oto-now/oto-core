@@ -47,6 +47,10 @@ const OPTIONS = {
   place: { type: 'string' },
   origin: { type: 'string', multiple: true },
   strict: { type: 'boolean' },
+  'dry-run': { type: 'boolean' },
+  'private-spaces': { type: 'boolean' },
+  request: { type: 'string' },
+  'public-key': { type: 'string' },
   help: { type: 'boolean', short: 'h' },
 }
 // Options de chaque sous-commande : celle d'une autre y est une option inconnue.
@@ -60,7 +64,10 @@ const COMMANDS = {
   storage: { check: ['origin'] },
   comments: { notify: ['db-url'] },
   origins: { forget: ['db-url', 'org', 'yes'] },
-  org: { delete: ['db-url', 'org', 'by', 'yes', 'without-storage'] },
+  org: {
+    delete: ['db-url', 'org', 'by', 'yes', 'without-storage'],
+    export: ['db-url', 'org', 'out', 'by', 'public-key', 'reason', 'request', 'private-spaces', 'dry-run', 'without-storage'],
+  },
   access: { open: ['db-url', 'org', 'email', 'reason', 'by', 'yes'], date: ['db-url', 'by', 'yes'], leave: ['db-url', 'email', 'by', 'yes'], 'own-org': ['db-url', 'org', 'by', 'yes'], count: ['db-url'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
   grants: { check: ['strict'] },
@@ -108,8 +115,8 @@ function parse(argv, env) {
   if (values.tags !== undefined && !values.tags.split(',').every((tag) => tag.trim())) throw new UsageError(`l'option « --tags » attend des étiquettes séparées par des virgules`)
   if (command === 'accounts' && subcommand === 'secret' && !values.account) throw new UsageError('« accounts secret » attend --account <id>')
   if (command === 'origins' && !values.org) throw new UsageError('« origins forget » attend --org <slug>')
-  if (command === 'org' && !values.org) throw new UsageError('« org delete » attend --org <slug>')
-  if (command === 'org' && values.yes && !values.by) throw new UsageError('« org delete --yes » attend --by <email>')
+  if (command === 'org' && !values.org) throw new UsageError(`« org ${subcommand} » attend --org <slug>`)
+  if (command === 'org' && values.yes && !values.by) throw new UsageError(`« org ${subcommand} --yes » attend --by <email>`)
   if (command === 'access' && subcommand === 'open' && (!values.org || !values.email || !values.reason?.trim())) throw new UsageError('« access open » attend --org <slug>, --email <collègue> et --reason <motif>')
   if (command === 'access' && subcommand === 'leave' && !values.email) throw new UsageError('« access leave » attend --email <collègue qui part>')
   if (command === 'access' && subcommand === 'own-org' && !values.org) throw new UsageError('« access own-org » attend --org <slug>')
@@ -125,6 +132,25 @@ function parse(argv, env) {
   const address = adminDbUrl({ flag: values['db-url'], env })
   if ('problem' in address) throw new UsageError(`« ${command} ${subcommand} » : ${address.problem}`)
   return { command, subcommand, ...values, dbUrl: address.url }
+}
+
+/** Les commandes d'une organisation, chargées à la demande comme `db prepare` : le pilote Postgres et le client du stockage ne servent qu'ici. */
+async function runOrg(options) {
+  const { org: slug, by, out, reason, request, 'public-key': publicKey } = options
+  const common = {
+    dbUrl: options.dbUrl,
+    withoutStorage: options['without-storage'] === true,
+    env: process.env,
+    print: (line) => console.log(line),
+    printError: (line) => console.error(line),
+  }
+  if (options.subcommand === 'export') {
+    const { orgExportCommand } = await import('./org-export.mjs')
+    const privateSpaces = options['private-spaces'] === true
+    return orgExportCommand({ ...common, request: { slug, out, by, reason, request, publicKey, privateSpaces, dryRun: options['dry-run'] === true } })
+  }
+  const { orgDeleteCommand } = await import('./org-delete.mjs')
+  return orgDeleteCommand({ ...common, org: slug, by, yes: options.yes === true })
 }
 
 export async function run(argv) {
@@ -217,20 +243,7 @@ export async function run(argv) {
       printError: (line) => console.error(line),
     })
   }
-  if (options.command === 'org') {
-    // Chargé à la demande, comme `db prepare` : le pilote Postgres et le client du stockage ne servent qu'ici.
-    const { orgDeleteCommand } = await import('./org-delete.mjs')
-    return orgDeleteCommand({
-      dbUrl: options.dbUrl,
-      org: options.org,
-      by: options.by,
-      yes: options.yes === true,
-      withoutStorage: options['without-storage'] === true,
-      env: process.env,
-      print: (line) => console.log(line),
-      printError: (line) => console.error(line),
-    })
-  }
+  if (options.command === 'org') return runOrg(options)
   if (options.command === 'access') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
     const { accessCommand } = await import('./platform-access.mjs')
