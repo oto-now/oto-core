@@ -50,35 +50,34 @@ const kindsOf = (definition: ConnectorDefinition): Set<string> =>
 
 /**
  * Le problème des plafonds d'un connecteur, l'hôte compris ; `null` : aucun. Ils vont avec un compte hébergé
- * (`accountIdentity`) qui ne se partage jamais (`accountsNeverShared`) : les envois se comptent et se lisent pour la seule
- * personne qui le tient.
+ * (`accountIdentity`), partageable ou non : les envois se comptent au compte du tiers, quelle que soit la personne qui envoie.
  */
 export function sendLimitsProblem(definition: ConnectorDefinition): string | null {
   const kinds = kindsOf(definition)
   const head = `${definition.name}: sendLimits`
   if (kinds.size === 0) return definition.sendLimits === undefined ? null : `${head} needs at least one function with send.`
-  if (definition.accountIdentity === undefined || definition.accountsNeverShared !== true) return `${definition.name}: send needs accountIdentity and accountsNeverShared: true: sends are counted for the one person who holds the hosted account.`
+  if (definition.accountIdentity === undefined) return `${definition.name}: send needs accountIdentity: sends are counted per hosted account.`
   return limitsProblem(head, definition.sendLimits ?? {}, kinds, true)
 }
 
 /**
- * Le problème de la marque `sends`, ou de son absence ; `null` : aucun. Sur un connecteur dont les comptes ne se partagent
- * jamais, une fonction sensible sans marque est refusée : un envoi oublié partirait sans plafond. Avec un compte hébergé, un
- * envoi se déclare par `send`, plafonné ; `sends: true` y contournerait les plafonds.
+ * Le problème de la marque `sends`, ou de son absence ; `null` : aucun. Sur un connecteur hébergé qui porte `sendLimits`, ou
+ * dont les comptes ne se partagent jamais, une fonction sensible sans marque est refusée : un envoi oublié partirait sans
+ * plafond. Avec un compte hébergé, un envoi s'y déclare par `send`, plafonné ; `sends: true` y contournerait les plafonds.
  */
 function sendsProblem(definition: ConnectorDefinition, fn: ConnectorFunctionDefinition): string | null {
   const sends: unknown = fn.sends
-  const personal = definition.accountsNeverShared === true
-  const limited = personal && definition.accountIdentity !== undefined
+  const neverShared = definition.accountsNeverShared === true
+  const limited = definition.accountIdentity !== undefined && (neverShared || definition.sendLimits !== undefined)
   const asked = limited ? "send: {kind, target} with its limits" : "sends: true"
   if (sends === undefined) {
-    if (!personal || fn.class !== "sensitive" || fn.send !== undefined) return null
-    return `${fn.name}: the accounts of ${definition.name} are never shared, so each sensitive function says whether it sends: ${asked} if it sends something to someone, or sends: false if it sends nothing to anyone.`
+    if (!(neverShared || limited) || fn.class !== "sensitive" || fn.send !== undefined) return null
+    return `${fn.name}: ${neverShared ? `the accounts of ${definition.name} are never shared` : `${definition.name} has sendLimits`}, so each sensitive function says whether it sends: ${asked} if it sends something to someone, or sends: false if it sends nothing to anyone.`
   }
   if (typeof sends !== "boolean") return `${fn.name}: sends is true or false.`
   if (fn.send !== undefined) return `${fn.name}: sends does not go with send, which already says that the function sends: drop sends.`
   if (fn.class !== "sensitive") return `${fn.name}: sends is for a sensitive function: a send is confirmed, and any other function sends nothing.`
-  return sends && limited ? `${fn.name}: sends: true has no limits: a hosted account that is never shared needs ${asked}.` : null
+  return sends && limited ? `${fn.name}: sends: true has no limits: a hosted account ${neverShared ? "that is never shared" : "with sendLimits"} needs ${asked}.` : null
 }
 
 /** Le problème de l'envoi d'une fonction ; `null` : aucun, ou une fonction qui n'envoie pas. */

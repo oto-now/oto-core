@@ -1078,6 +1078,13 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `security definer` accordées au rôle du serveur seul : une demande de branchement échoit à son cinquième retour refusé.
   Additif, aucune ligne réécrite ; le paquet sans elle échoue au retour de tout branchement hébergé, le précédent ne lit
   rien d'elle. Rien à relancer avant. Rollback dans le fichier.
+- `20261229170000_platform_envois_d_un_compte_partage.sql` (connecteurs et comptes, § Plafonds d'envoi) : `holder_user_id`
+  sur `connector_sends`, `user_id` peut se vider ; `reserve_send` à dix arguments (`p_shared`), qui compte par compte du
+  tiers et par personne qui le tient, et relit le droit de l'appelant ; la forme à neuf arguments l'appelle et n'admet que
+  la personne qui tient le compte ; `purge_connector_sends` et `forget_user` à jour. Additive : aucune ligne réécrite, le paquet d'avant
+  marche avec. À appliquer avant le code.
+- `20261229170300_platform_trace_des_partages.sql` (connecteurs et comptes, § Trace des partages) : `account_share_proofs`, les partages d'un compte personnel supprimé dont la personne a un accord, copiés par le déclencheur `accounts_keep_shares` ; `purge_terms_agreements` et `forget_user`, re-versionnées. Additive ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
+- `20261229170500_platform_envois_lus_par_le_titulaire.sql` (connecteurs et comptes, § Liste des envois) : la personne qui tient un compte hébergé lit les envois faits depuis lui par une autre (`connector_sends_select_holder`) ; `holder_user_id` lisible au rôle du serveur. Additive ; le code d'avant marche avec elle.
 
 ## Installer sur un hôte neuf
 

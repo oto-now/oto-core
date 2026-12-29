@@ -398,6 +398,10 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     expect(detail.getByText("Votre compte continue de servir, et vous n'aurez rien à reconnecter.")).toBeInTheDocument()
     expect(detail.getByRole("link", { name: "Lire et accepter" })).toHaveAttribute("href", `/connect/${BANQUE.connector}?space=me`)
     expect(detail.getByRole("button", { name: /^Désactiver/ })).toBeInTheDocument()
+    expect(detail.getByText("Tant que ce texte n'est pas accepté, il ne se partage pas davantage ; vous pouvez retirer un partage.")).toBeInTheDocument()
+    cleanup()
+    rendre({ accounts: [{ ...BANQUE, termsPending: true, neverShared: true }] }, { vue: { compte: BANQUE.id } })
+    expect(detailDe(BANQUE).queryByText(/ne se partage pas davantage/)).toBeNull()
   })
 
   it("should enable a disabled account again without a question, keeping its key form, and say a refusal by its reason", async () => {
@@ -1445,6 +1449,19 @@ describe("EcranConnecteurs, sharing a connector connected at the third party, fr
     expect(window.sessionStorage.getItem(CLE)).toBeNull()
   })
 
+  it("should show the notice of the host before posing the kept share, and pose nothing when it is declined", async () => {
+    fetchMock.mockImplementation(async () => reponse(409, { error: { code: "needs_confirmation", details: { reason: "sharing_notice", notice: { fr: "Le rappel.", en: "The notice." } } } }))
+    garde()
+    rendre({ accounts: [ANCIEN, NOUVEAU], connectors: [MAIL, CRM, MS] }, { consentement: { issue: "connected" } })
+    const rappel = within(await screen.findByRole("alertdialog", { name: "Partager ce compte ?" }))
+    expect(rappel.getByText("Le rappel.")).toBeInTheDocument()
+    fireEvent.click(rappel.getByRole("button", { name: "Annuler" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(envois()).toHaveLength(1)
+    expect(screen.queryByText("Partagé comme vous l'aviez choisi.")).toBeNull()
+    expect(screen.queryByText(/n'a pas pu être posé/)).toBeNull()
+  })
+
   it("should pose nothing without a single new connector of the tool, and lead to the person's connectors to share it", async () => {
     garde()
     rendre({ accounts: [ANCIEN, DE_PAUL, AUTRE_OUTIL], connectors: [MAIL, CRM, MS] }, { consentement: { issue: "connected" } })
@@ -1492,6 +1509,50 @@ describe("EcranConnecteurs, the first share of a connector connected by authoris
     fireEvent.click(question().getByRole("button", { name: "Partager quand même" }))
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
     expect(envois()).toEqual([{ url: "/api/platform/admin/account-rules", methode: "POST", corps: { accountId: MON_AGENDA.id, subject: { kind: "team", id: VENTES }, level: "read" } }])
+  })
+
+  it("should show the notice of the host in place of that question, and share only once it is confirmed", async () => {
+    const texte = "L'équipe Ventes pourra tout lire. Les personnes qui la rejoindront plus tard aussi."
+    fetchMock.mockImplementation(async (_, init) =>
+      JSON.parse(String(init?.body)).confirm === true
+        ? reponse(201, { data: { rule: {} } })
+        : reponse(409, { error: { code: "needs_confirmation", details: { reason: "sharing_notice", notice: { fr: texte, en: "Team Ventes…" } } } }),
+    )
+    const compte: AccountView = { ...MON_AGENDA, sharingNotice: true }
+    rendre({ accounts: [compte], connectors: [MAIL, CRM, MS], partages: { [compte.id]: { general: null, rules: [] } } }, { vue: { compte: compte.id } })
+    const ajouter = () => {
+      const panneau = within(detailDe(compte).getByRole("heading", { name: "Qui peut s'en servir" }).closest("section") ?? document.body)
+      fireEvent.change(panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" }), { target: { value: "ventes" } })
+      fireEvent.click(panneau.getByRole("option", { name: "Équipe Ventes" }))
+    }
+    const rappel = async () => within(await screen.findByRole("alertdialog", { name: "Partager ce compte ?" }))
+    const corps = { accountId: compte.id, subject: { kind: "team", id: VENTES }, level: "read" }
+    ajouter()
+    expect((await rappel()).getByText(texte)).toBeInTheDocument()
+    fireEvent.click((await rappel()).getByRole("button", { name: "Annuler" }))
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+    expect(envois().map((envoi) => envoi.corps)).toEqual([corps])
+    expect(rafraichir).not.toHaveBeenCalled()
+
+    ajouter()
+    fireEvent.click((await rappel()).getByRole("button", { name: "Partager" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    expect(envois().map((envoi) => envoi.corps)).toEqual([corps, corps, { ...corps, confirm: true }])
+  })
+
+  it("should lead to the text to accept when a share is refused without it, and share nothing", async () => {
+    const page = "https://acme.example.com/connect/agenda?space=me"
+    fetchMock.mockImplementation(async () => reponse(403, { error: { code: "forbidden", details: { reason: "terms_required", url: page } } }))
+    const compte: AccountView = { ...MON_AGENDA, sharingNotice: true }
+    rendre({ accounts: [compte], connectors: [MAIL, CRM, MS], partages: { [compte.id]: { general: null, rules: [] } } }, { vue: { compte: compte.id } })
+    const panneau = within(detailDe(compte).getByRole("heading", { name: "Qui peut s'en servir" }).closest("section") ?? document.body)
+    fireEvent.change(panneau.getByRole("combobox", { name: "Ajouter une personne ou une équipe" }), { target: { value: "ventes" } })
+    fireEvent.click(panneau.getByRole("option", { name: "Équipe Ventes" }))
+    const refus = within(await panneau.findByRole("alert"))
+    expect(refus.getByText(/^Un texte est à accepter avant de partager ce compte davantage\. Rien n'a été partagé/)).toBeInTheDocument()
+    expect(refus.getByRole("link", { name: "Lire et accepter" })).toHaveAttribute("href", page)
+    expect(envois()).toHaveLength(1)
+    expect(rafraichir).not.toHaveBeenCalled()
   })
 
   it("should not ask again once the connector is shared, nor for a connector with a key", () => {
@@ -1881,6 +1942,23 @@ describe("EcranConnecteurs, the sends of a hosted account", () => {
       expect.stringMatching(/ · reply · destinataire illisible · Envoyé · message m-1$/),
       expect.stringMatching(/ · reply vers c-1 · Envoyé · identifiant du message illisible$/),
       expect.stringMatching(/ · reply · Envoyé · message m-1$/),
+    ])
+  })
+
+  it("should say who reads the list of an account that can be shared, and name the person who sent from it", async () => {
+    const PARTAGEABLE: AccountView = { ...LE_MIEN, neverShared: undefined }
+    rendre({ accounts: [PARTAGEABLE] }, { vue: { compte: PARTAGEABLE.id } })
+    const section = within(detailDe(PARTAGEABLE).getByRole("heading", { name: "Envois" }).closest("section") ?? document.body)
+    expect(section.getByText(/sans leur texte\. Visible de vous et, si le compte vous a été partagé, de la personne qui le tient\. Chaque ligne s'efface après 90 jours\./)).toBeInTheDocument()
+    expect(section.queryByText(/visible de vous seul/)).toBeNull()
+    fetchMock.mockResolvedValueOnce(reponse(200, { data: { sends: [envoi("a", { by: { name: "Paul Durand" } }), envoi("b", { by: { name: null } }), envoi("c"), envoi("d", { account: null, unshared: true })], nextCursor: null } }))
+    fireEvent.click(section.getByRole("button", { name: "Voir les envois" }))
+    await waitFor(() => expect(section.getAllByRole("listitem")).toHaveLength(4))
+    expect(section.getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual([
+      expect.stringMatching(/ · reply vers c-1 · par Paul Durand · Envoyé · message m-1$/),
+      expect.stringMatching(/ · reply vers c-1 · par une personne qui n'est plus membre · Envoyé · message m-1$/),
+      expect.stringMatching(/ · reply vers c-1 · Envoyé · message m-1$/),
+      expect.stringMatching(/ · message m-1 · compte qui n'est plus partagé avec vous$/),
     ])
   })
 

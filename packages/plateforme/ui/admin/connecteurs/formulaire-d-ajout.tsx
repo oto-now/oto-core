@@ -26,6 +26,7 @@ import { FonctionsDuConnecteur } from "./fonctions-du-connecteur"
 import { PiedDeLaFiche } from "./pied-de-la-fiche"
 import { actionsParClasse, JAMAIS_PARTAGE, nomDe, REFUS_DE_L_OUVERTURE } from "./libelles-des-partages"
 import { partageDeDepart, PartageALAjout, poserLePartage, proprietaireCree, proprietaireDuPartage, proprietairesDe, type PartageDeLAjout } from "./partage-a-l-ajout"
+import { RappelDuPartage, useRappelDuPartage } from "./rappel-du-partage"
 import { estNomPris, NOM_PRIS, refusDuConnecteur } from "./refus-des-connecteurs"
 import { AnnonceDeLEssai, essaiRate, useEssaiDeLaCle } from "./test-de-connexion"
 
@@ -158,6 +159,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
   // Sans `nommage`, le premier connecteur d'un outil prend son nom sans le demander ; un nom refusé fait paraître le champ.
   const [nomDemande, setNomDemande] = useState(nommage !== undefined || outil.miens.length > 0)
   const nomAFocaliser = useRef(false)
+  const { rappel, demander } = useRappelDuPartage()
   const proprietaires = proprietairesDe(outil.proprietaires, equipes, nomDe(sujets, moi))
   // L'équipe que l'adresse a choisie (page de connexion d'un connecteur, sans partage) est le propriétaire de départ.
   const proprietaire = proprietaires.find(({ valeur }) => equipe !== undefined && valeur === `team:${equipe}`)?.valeur ?? proprietaires[0]?.valeur ?? "user"
@@ -213,7 +215,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
     const dire = (quoi: string, erreur: ErreurPlateforme | undefined) => erreur && suites.push(`${quoi} : ${refusDuConnecteur(erreur)}`)
     const pose = charge ? await appelerPlateforme({ methode: "POST", ressource: `${adresse}/secret`, corps: charge }) : null
     dire("Sa clé n'est pas posée", pose?.erreur)
-    suites.push(...(await poserLePartage(id, partage, deduit)))
+    suites.push(...(await poserLePartage(id, partage, demander, deduit)).echecs)
     if (description.trim()) dire("Sa description n'est pas enregistrée", (await appelerPlateforme({ methode: "PATCH", ressource: adresse, corps: { description: description.trim() } })).erreur)
     if (sonde && pose && !pose.erreur) dire("Il n'a pas été testé", (await appelerPlateforme({ methode: "POST", ressource: `${adresse}/probe`, corps: {} })).erreur)
     rafraichir()
@@ -298,6 +300,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
           </Button>
         </PiedDeLaFiche>
       </form>
+      <RappelDuPartage rappel={rappel} />
     </FormProvider>
   )
 }

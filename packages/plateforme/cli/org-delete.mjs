@@ -251,6 +251,7 @@ export function reportLines(report) {
     ...tables,
     `  admin_journal : ${report.anonymized} ligne(s) ${applied ? 'anonymisée(s), et la ligne « organisation supprimée »' : 'à anonymiser'}`,
     `  terms_agreements : ${rows.terms_agreements} accord(s) donné(s) avant un branchement ${applied ? 'gardé(s)' : 'à garder'}, avec l'adresse e-mail de leur personne, jusqu'à cinq ans après le débranchement (${applied ? 'écrit à cette date' : 'écrit à la date de la suppression'} pour un compte encore branché)`,
+    `  account_share_proofs : les partages des comptes de ces personnes ${applied ? 'gardés' : 'à garder'} aussi longtemps que leur accord (${rows.account_share_proofs} ligne(s) de comptes déjà supprimés)`,
     `  stockage : ${report.objects} objet(s) sous ${org.id}/ et ${TRANSIT_PREFIX}${org.id}/${applied ? ' supprimé(s)' : ''}`,
     `  personnes membres de cette seule organisation : ${report.people} (gardées dans identities ; forgetPerson pour les oublier)`,
   ]

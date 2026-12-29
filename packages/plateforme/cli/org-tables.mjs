@@ -18,10 +18,11 @@ import { EXPORTED, LEFT } from './org-map.mjs'
 /**
  * Les tables dont les lignes restent après l'organisation. `admin_journal`, décision d'Alexis : la trace de l'équipe
  * plateforme reste, sans ce qui nomme le contenu de l'organisation. `terms_agreements` : la preuve des accords donnés
- * avant un branchement survit à l'organisation, cinq ans après le débranchement.
+ * avant un branchement survit à l'organisation, cinq ans après le débranchement ; `account_share_proofs` : les partages d'un
+ * compte supprimé, aussi longtemps que cette preuve.
  * @type {Record<string, 'anonymized' | 'kept'>}
  */
-const OUTLIVING = { admin_journal: 'anonymized', terms_agreements: 'kept' }
+const OUTLIVING = { admin_journal: 'anonymized', terms_agreements: 'kept', account_share_proofs: 'kept' }
 
 /** @type {OrgTable[]} */
 export const ORG_TABLES = [...EXPORTED, ...Object.keys(LEFT).map((name) => ({ name, parent: null }))].map(({ name, parent }) => ({

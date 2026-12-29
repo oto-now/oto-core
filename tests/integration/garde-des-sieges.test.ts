@@ -466,6 +466,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const sent = thirdParty()
     try {
       const account = await linkedAccount("lea")
+      // Son accord au texte de l'hôte : elle peut partager.
+      await giveAgreement(admin, account.id)
       seats(o, 1)
       await setAccountRule(person("lea").db, person("lea").identity, { accountId: account.id, subject: { kind: "user", id: o.people.claire.id }, level: "read" })
       const claire = person("claire")

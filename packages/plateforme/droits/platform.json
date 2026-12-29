@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229161500_platform_retours_d_un_branchement",
+  "derniere_migration": "20261229170500_platform_envois_lus_par_le_titulaire",
   "roles": [
     "PUBLIC",
     "anon",
@@ -26,6 +26,9 @@
       }
     },
     "platform.account_share_events": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.account_share_proofs": {
       "authenticated": ["SELECT"]
     },
     "platform.accounts": {
@@ -275,6 +278,7 @@
         },
         "platform_server": {
           "SELECT": [
+            "holder_user_id",
             "message_ciphertext",
             "target_ciphertext"
           ]
@@ -734,6 +738,7 @@
     "platform.account_token(uuid)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.accounts_keep_shares()": {},
     "platform.accounts_release_hosted()": {},
     "platform.accounts_reset_terms()": {},
     "platform.accounts_settle_terms()": {},
@@ -1048,6 +1053,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.reserve_send(uuid,uuid,text,text,text[],bigint,bigint,integer,integer)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.reserve_send(uuid,uuid,text,text,text[],bigint,bigint,integer,integer,boolean)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.route_candidates(uuid,text,text,integer)": {

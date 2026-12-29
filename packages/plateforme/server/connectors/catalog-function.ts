@@ -19,7 +19,7 @@ import { keylessCall } from "./keyless"
 import { ledgeredRun } from "./ledger"
 import { callerTransitFiles } from "./multipart"
 import type { UserConsentAuth } from "./oauth-user"
-import { limitedSend, refuseSend } from "./send-limits"
+import { holderReadsLine, limitedSend, refuseSend } from "./send-limits"
 
 /** Le tiers d'une fonction : le délai de la fonction s'il en déclare un, sinon celui du connecteur ; sa table d'erreurs ; si elle écrit. */
 export function functionApi(definition: ConnectorView, fn: ConnectorFunctionDefinition): PreparedFunction["api"] {
@@ -183,7 +183,9 @@ export function catalogFunction(served: ServedFunction): CatalogFunction {
         ? async (context, args: Record<string, unknown>) => {
             // Un envoi que le compte ne peut pas faire se refuse avant toute lecture chez le tiers et avant de demander l'accord.
             await refuseSend({ context, connector, fn, args })
-            return summaryWithReads(served, summary, context, args)
+            const shown = await summaryWithReads(served, summary, context, args)
+            const read = holderReadsLine({ context, connector, fn, args })
+            return read === null ? shown : { ...shown, text: `${shown.text}\n${read}` }
           }
         : undefined,
     ...(fn.confirm?.reads ? { readsBeforeConfirm: true as const } : {}),

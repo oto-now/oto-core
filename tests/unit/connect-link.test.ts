@@ -2,7 +2,7 @@
 // de l'organisation, son connecteur et son espace, sans secret ; une adresse publique absente ou douteuse est une erreur
 // de configuration dite, jamais un repli sur une adresse relative.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import { connectionUrl, parseSpace, spaceParam } from "../../packages/plateforme/server/connectors/connect-link"
+import { connectionUrl, parseSpace, spaceParam } from "../../packages/plateforme/server/connectors/connect-url"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 
 const NOT_KNOWN = "The public address of this organisation is not known, so the connection link cannot be built. Ask whoever runs this application to set its public address."

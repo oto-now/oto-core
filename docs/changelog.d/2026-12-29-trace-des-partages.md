@@ -1,0 +1,4 @@
+## [2026-12-29] — Connecteurs : la trace des partages d'un compte dure autant que l'accord de sa personne
+**Quoi :** quand un compte branché sous un accord est supprimé, son journal des partages se copie dans `account_share_proofs`, avec la fin des partages encore posés. La trace part avec le dernier accord de la personne pour ce connecteur et cette organisation. Une personne oubliée n'y reste ni comme bénéficiaire ni comme auteur. `oto-platform agreements read` la rend avec l'accord ; aucune session ne la lit.
+**Pourquoi :** la preuve de l'accord survit au compte ; savoir qui l'a reçu, quand et jusqu'à quand doit durer autant.
+**Fichiers :** `packages/plateforme/migrations/20261229170300_platform_trace_des_partages.sql`, `packages/plateforme/cli/{agreements-read,org-map,org-tables,org-delete}.mjs`, `docs/conception/connecteurs-et-comptes.md`, `docs/reference/schema-platform.md`, `tests/integration/trace-des-partages.test.ts`

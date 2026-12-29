@@ -35,9 +35,28 @@ async function orgIdOf(sql, org) {
   return target.state === 'present' ? target.org.id : target.orgId
 }
 
+const ERASED = { fr: 'personne effacée', en: 'erased person' }
+// Un geste hors de toute session (l'outillage, un compte supprimé avec sa personne) n'a jamais eu d'auteur : la ligne ne dit pas lequel des deux.
+const ERASED_OR_NONE = { fr: 'personne effacée, ou geste sans auteur', en: 'erased person, or no author' }
+
+/**
+ * Une ligne de partage telle qu'elle se lit : une personne oubliée (`forget_user`) n'a plus d'identifiant, et la lecture le
+ * dit à sa place (`subject`, `actor`) ; toute l'organisation n'a jamais d'identifiant, et n'est pas une personne effacée.
+ * @param {import('postgres').Row} line
+ * @returns {Record<string, any>}
+ */
+const readable = (line) => ({
+  ...line,
+  ...(line.subject_kind === 'user' && line.subject_id === null ? { subject: ERASED } : {}),
+  ...(line.actor_user_id === null ? { actor: ERASED_OR_NONE } : {}),
+})
+
 /**
  * Le service : les accords d'une personne, d'une organisation ou des deux, du plus ancien au plus récent, et le texte
- * exact de leurs versions ; la lecture tracée, même vide.
+ * exact de leurs versions ; les partages des comptes de ces personnes pour ces connecteurs (`shares`), en service ou
+ * supprimés, une personne oubliée dite « personne effacée » (`readable`), depuis le
+ * premier partage, avant l'accord compris : la dernière ligne de chaque bénéficiaire à la date d'un accord dit ce qui était
+ * en place ; la lecture tracée, même vide.
  * @param {import('postgres').Sql} db
  * @param {{ by: string, person?: string, org?: string, connector?: string }} request
  */
@@ -57,9 +76,20 @@ export async function readAgreements(db, { by, person, org, connector }) {
       select t.connector, t.version, t.content, t.archived_at from platform.terms_texts t
        where exists (select 1 from platform.terms_agreements g where g.id = any (${agreements.map((row) => row.id)}::uuid[]) and g.connector = t.connector and g.version = t.version)
        order by t.connector, t.archived_at`
-    const args = { by: [...(person === undefined ? [] : ['person']), ...(org === undefined ? [] : ['org'])], agreements: agreements.map((row) => row.id) }
+    // Un compte en service : son journal des partages ; un compte supprimé : la trace gardée avec l'accord.
+    const shares = await sql`
+      with held as (select distinct g.user_id, g.org_id, g.connector from platform.terms_agreements g where g.id = any (${agreements.map((row) => row.id)}::uuid[])),
+      seen as (
+        select a.org_id, a.owner_user_id, a.connector, e.account_id, e.action, e.subject_kind, e.subject_id, e.level, e.previous_level, e.actor_user_id, e.at, false as account_deleted
+          from platform.account_share_events e join platform.accounts a on a.id = e.account_id and a.owner_kind = 'user'
+        union all
+        select p.org_id, p.owner_user_id, p.connector, p.account_id, p.action, p.subject_kind, p.subject_id, p.level, p.previous_level, p.actor_user_id, p.at, true
+          from platform.account_share_proofs p)
+      select s.* from seen s join held h on h.org_id = s.org_id and h.user_id = s.owner_user_id and h.connector = s.connector
+       order by s.at, s.account_id`
+    const args = { by: [...(person === undefined ? [] : ['person']), ...(org === undefined ? [] : ['org'])], agreements: agreements.map((row) => row.id), shares: shares.length }
     await traceReading(sql, { staff, op: 'read', args, started })
-    return { agreements: [...agreements], texts: [...texts] }
+    return { agreements: [...agreements], texts: [...texts], shares: shares.map(readable) }
   })
 }
 

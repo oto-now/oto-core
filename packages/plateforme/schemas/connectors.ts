@@ -446,9 +446,11 @@ export type AccountView = {
   outdated?: "mode" | "origin"
   /** `true` : le compte ne se partage jamais (`OrgConnector.accountsNeverShared`), seule sa personne s'en sert. Absent sinon. */
   neverShared?: true
+  /** `true` : ouvrir ce compte personnel à quelqu'un demande de confirmer le rappel de l'hôte (`sharingNotices`). Absent sinon. */
+  sharingNotice?: true
   /** `true` : le compte de l'appelant sert sans accord à la version courante du texte de l'hôte, à accepter sur la page de connexion. Absent sinon, et sur le compte d'un autre. */
   termsPending?: true
-  /** `true` : le compte est celui de l'appelant et son connecteur envoie des messages directs ; ses envois se lisent (`GET connector-sends/<connecteur>`). Absent sinon. */
+  /** `true` : l'appelant peut envoyer des messages directs depuis ce compte personnel, le sien ou celui qu'on lui partage ; ses envois se lisent (`GET connector-sends/<connecteur>`). Absent sinon. */
   sends?: true
   /** La raison d'un état `error` : un consentement à reconnecter. */
   statusReason?: string | null
@@ -469,10 +471,11 @@ export type AccountView = {
 export const SENDS_KEPT_DAYS = 90
 
 /**
- * Un envoi depuis un compte hébergé, que l'API ne rend qu'à la personne qui tient le compte ; jamais son texte. `account` : `null`
+ * Un envoi depuis un compte hébergé, que l'API rend à la personne qui l'a fait et à celle qui tenait le compte ; jamais son texte. `account` : `null`
  * s'il est supprimé ; `target` : la conversation ou le destinataire, tel que l'appel l'a nommé, `null` si la fonction n'en
  * nomme pas ; `messageId` : `null` si le service ne l'a pas donné ; `unreadable` : ce qui est gardé mais ne se déchiffre plus,
- * alors `null` lui aussi, absent sinon ; `result` : envoyé, refusé, ou d'issue inconnue (il a pu partir).
+ * alors `null` lui aussi, absent sinon ; `by` : qui a envoyé, quand ce n'est pas la personne qui lit (`name` : `null` si elle
+ * n'est plus membre), absent de ses propres envois ; `result` : envoyé, refusé, ou d'issue inconnue (il a pu partir).
  */
 export type SendView = {
   id: string
@@ -483,6 +486,9 @@ export type SendView = {
   messageId: string | null
   result: "sent" | "refused" | "uncertain"
   unreadable?: ("target" | "messageId")[]
+  by?: { name: string | null }
+  /** Avec `account` nul : le compte était celui d'une autre personne, et n'est plus partagé avec l'appelant. Absent : son compte est supprimé. */
+  unshared?: true
 }
 
 export type SendsPage = { sends: SendView[]; nextCursor: string | null }
@@ -660,6 +666,8 @@ export type ConnectionStepView =
       terms?: HostedTermsView
       /** Le compte de la personne est déjà branché et sert : le texte s'accepte sans repasser chez le tiers (`POST hosted-link/terms`). */
       connected?: true
+      /** Avec `connected` : ce compte est partagé ; l'accord confirme ces partages, et la page le dit avant. */
+      shared?: true
       others?: ConnectAccessChoice[]
     }
   | {

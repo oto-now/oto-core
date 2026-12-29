@@ -27,6 +27,7 @@ import {
   type ZodCatalogFunction,
 } from "./define"
 import { erpWidgetBundle, replaceErpFunctions, replaceErpWidgetBundle, type ErpWidgetBundle } from "./erp-source"
+import { CatalogRegistrationError } from "./registration-error"
 import { catalogFunctions, looksLikeFunction } from "./registry"
 
 /** Une fonction de l'ERP : une fonction du catalogue d'origine `erp` (H80), de connecteur son espace de noms. */
@@ -71,13 +72,7 @@ type ErpFunctionInput<S extends Schema> = {
   summarize?: (context: ErpFunctionContext, args: z.output<S>) => Promise<FunctionSummary>
 }
 
-/** Refus d'une inscription (AC3), levé au chargement de la route : rien n'est inscrit (NH3). */
-export class CatalogRegistrationError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = "CatalogRegistrationError"
-  }
-}
+export { CatalogRegistrationError }
 
 /** Au plus, en caractères : le nom (ce que les hosts acceptent, `mcp-patterns.md § 3`) et la description. */
 const NAME_MAX = 64

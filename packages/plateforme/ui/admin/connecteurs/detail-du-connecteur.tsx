@@ -274,7 +274,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
     <TiroirDeConversation titre={titre} fermer={fermer} taille="lg">
       <div className="flex flex-col gap-4">
         {gere && !aRemplacer ? <ModificationDuConnecteur compte={{ id: compte.id, label: compte.label, description: compte.description }} avant={presentation} /> : presentation}
-        {compte.termsPending && <TexteAAccepter connecteur={compte.connector} outil={outil} />}
+        {compte.termsPending && <TexteAAccepter connecteur={compte.connector} outil={outil} partageable={!compte.neverShared} />}
         <Etat compte={compte} formulaire={formulaire} etat={etat} ici={ici} />
         <Acces
           compte={compte}
@@ -284,7 +284,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
           partager={
             gere && partages && !compte.neverShared && !aRemplacer ? (
               <PartageDuConnecteur
-                compte={{ id: compte.id, label: compte.label, owner: compte.owner }}
+                compte={{ id: compte.id, label: compte.label, owner: compte.owner, sharingNotice: compte.sharingNotice }}
                 partages={partages}
                 sujets={sujets}
                 actions={fonctions.length > 0 ? actionsParClasse(fonctions) : null}
@@ -299,7 +299,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
         {recu && <CommentVousEnServir compte={compte} formulaire={formulaire} />}
         {compte.sends && (
           <Section titre="Envois">
-            <EnvoisDuCompte compte={{ id: compte.id, connector: compte.connector }} />
+            <EnvoisDuCompte compte={compte} leMien={estAMoi(compte, moi)} />
           </Section>
         )}
         <hr className="oto-separator" data-orientation="horizontal" />

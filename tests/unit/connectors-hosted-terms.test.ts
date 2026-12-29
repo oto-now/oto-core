@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest"
 import { declaredConnector } from "../../packages/plateforme/server/catalog/connector-source"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
-import type { HostedTerms } from "../../packages/plateforme/server/connectors/hosted-terms-declaration"
+import { termsContent, type HostedTerms } from "../../packages/plateforme/server/connectors/hosted-terms-declaration"
 import { describedConnector, fakeHostedLinks, hostedConnector } from "../factories/described-connector"
 
 // Le texte à accepter avant un branchement hébergé, à la déclaration : complet dans les deux langues, ou refusé en
@@ -30,9 +30,20 @@ describe("registerConnectors, hostedTerms", () => {
     ["an empty button", { reseau: { ...TERMS, button: { fr: "", en: "" } } }, "Hosted terms for reseau have a button: it needs fr and en, 1 to 60 characters each."],
     ["a box twice", { reseau: { ...TERMS, checks: [CHECK, CHECK] } }, "Hosted terms for reseau need checks with distinct ids in lowercase ASCII letters, digits and _."],
     ["a box without its English", { reseau: { ...TERMS, checks: [{ id: "read", label: { fr: "J'ai lu", en: " " } }] } }, "Hosted terms for reseau need for each check a label in fr and en, 1 to 500 characters each."],
+    ["a kept function the connector does not have", { reseau: { ...TERMS, sharesKeep: ["post_entry", "gone"] } }, "Hosted terms for reseau have sharesKeep: gone is no sensitive function of this connector (post_entry)."],
+    ["a kept function that is not sensitive", { reseau: { ...TERMS, sharesKeep: ["rename_contact"] } }, "sharesKeep: rename_contact is no sensitive function"],
+    ["a kept function that is no list", { reseau: { ...TERMS, sharesKeep: "post_entry" } }, "sharesKeep: it needs a list of function names."],
   ])("should refuse %s, and declare nothing", (_, hostedTerms, message) => {
     expect(() => declare(hostedTerms)).toThrow(message)
     expect(declaredConnector("reseau")).toBeNull()
+  })
+
+  it("should keep the functions a share in place keeps, none included, out of the archived text", () => {
+    for (const sharesKeep of [["post_entry"], []]) {
+      declare({ reseau: { ...TERMS, sharesKeep } })
+      expect(declaredConnector("reseau")?.accesses[0].hostedTerms?.sharesKeep).toEqual(sharesKeep)
+    }
+    expect(termsContent({ ...TERMS, sharesKeep: ["post_entry"] })).toEqual(termsContent(TERMS))
   })
 
   it("should refuse a connector with a hosted link and no text, and declare nothing; without a hosted link, ask for none", () => {

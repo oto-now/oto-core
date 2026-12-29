@@ -55,6 +55,8 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
       // (`20261019140000_platform_suppressions.sql`, et les vues des pages depuis `20261021150000`) restent sous leur
       // nom à `false`, `check:migrations` refusant un `drop` sans recréation ; la prochaine ligne de base les omettra.
       policies: [
+        // La lecture fermée de la trace des partages d'un compte supprimé (`20261229170300`).
+        { name: "account_share_proofs_select_none" },
         { name: "accounts_delete_admin" },
         // La lecture fermée des jetons de confirmation déjà pris (`20261229133900`).
         { name: "confirmation_uses_select_none" },

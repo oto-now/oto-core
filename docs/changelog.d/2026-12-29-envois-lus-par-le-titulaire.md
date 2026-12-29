@@ -1,0 +1,4 @@
+## [2026-12-29] — Connecteurs : la personne d'un compte hébergé lit les envois faits depuis lui
+**Quoi :** la liste des envois rend aussi à la personne qui tient le compte ceux qu'une autre a faits depuis lui, avec son nom. Qui emprunte ne lit que les siens ; ni administrateur ni équipe plateforme. Le récapitulatif d'un envoi depuis un compte prêté le dit avant l'accord, et la section « Envois » dit qui la lit. Un connecteur `accountsNeverShared` garde son texte.
+**Pourquoi :** ces messages partent en son nom et elle les voit déjà chez le tiers.
+**Fichiers :** `packages/plateforme/migrations/20261229170500_platform_envois_lus_par_le_titulaire.sql`, `packages/plateforme/server/connectors/{sends,send-limits,catalog-function}.ts`, `packages/plateforme/schemas/connectors.ts`, `packages/plateforme/ui/admin/connecteurs/envois-du-compte.tsx`, `docs/conception/connecteurs-et-comptes.md`, `tests/integration/plafonds-d-un-compte-partage.test.ts`

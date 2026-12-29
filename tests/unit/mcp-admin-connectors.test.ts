@@ -14,7 +14,7 @@ import { defineErpFunction, registerFunctions } from "../../packages/plateforme/
 import { catalogFunctions } from "../../packages/plateforme/server/catalog/registry"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { listAccountRules } from "../../packages/plateforme/server/rules"
-import { asNeverShared, describedConnector, hostedConnector } from "../factories/described-connector"
+import { asNeverShared, describedConnector, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
 import { adminTree, codes, connectAdminMcp, NODES, ORGS, PERSONS, TEAMS, type AdminPerson } from "../helpers/mcp-admin"
 import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
@@ -546,6 +546,37 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
     it("should say there is none when no connector declares it", async () => {
       const { connector } = await session()
       expect((await connector({ op: "unshared_accounts" })).text).toBe(`${admin.orgs.acme.slug} has no account of another member that is never shared.`)
+    })
+  })
+
+  describe("admin_connector add_account_rule, a connector with a sharing notice", () => {
+    it("should return the notice and set nothing, then share once the user approved it", async () => {
+      const text = { fr: "{name} pourra tout lire.", en: "{name} will be able to read everything." }
+      registerConnectors([hostedConnector("noticed")], { sharingNotices: { noticed: { person: text, group: text } } })
+      await seed.admin`insert into platform.connectors (name, label) values ('noticed', 'Hosted Crm') on conflict do nothing`
+      const [{ id }] = await seed.admin<{ id: string }[]>`
+        insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode)
+        values (${admin.orgs.acme.id}, 'noticed', 'user', ${admin.persons.claire.id}, 'Compte de Claire', 'reel') returning id`
+      undo.push(() => seed.admin`delete from platform.accounts where id = ${id}`)
+      const rules = () => seed.admin`select 1 from platform.access_rules where account_id = ${id}`
+      // Une session du MCP d'administration : Claire entre dans l'équipe plateforme le temps du test.
+      undo.push(() => seed.admin`delete from platform.platform_staff where user_id = ${admin.persons.claire.id}`)
+      await admin.write({ platform_staff: [{ user_id: PERSONS.claire.id }] })
+      const claire = await session("claire")
+      const share = { op: "add_account_rule", account: "Compte de Claire", subject: "team:conseil", level: "read" }
+      expect((await claire.connector(share)).text).toBe(["Team Conseil will be able to read everything.", NOTHING("shared")].join("\n"))
+      expect(await rules()).toHaveLength(0)
+      expect((await claire.connector({ ...share, confirm: true })).text).toBe("team Conseil now has read on account Compte de Claire.")
+      expect(await rules()).toHaveLength(1)
+      // Un texte à accepter : confirmer ne suffit plus, et l'adresse est celle de l'organisation.
+      registerConnectors([hostedConnector("noticed")], { hostedTerms: { noticed: HOSTED_TERMS } })
+      await seed.admin`update platform.accounts set linked_id = 'acc-notice', linked_at = now() where id = ${id}`
+      const refused = (await claire.connector({ ...share, level: "sensitive", confirm: true })).text
+      const [{ host }] = await seed.admin<{ host: string }[]>`select host from platform.org_domains where org_id = ${admin.orgs.acme.id} order by host limit 1`
+      expect(refused).toContain("Sharing your Hosted Crm account, or opening it further, requires reading a text")
+      expect(refused).toContain(`://${host}`)
+      expect(refused).toContain("/connect/noticed?space=me")
+      expect(await seed.admin`select level from platform.access_rules where account_id = ${id}`).toEqual([{ level: "read" }])
     })
   })
 

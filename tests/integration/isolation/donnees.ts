@@ -373,6 +373,10 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   // les lit, celle de cette personne comprise.
   await admin`insert into platform.terms_texts (connector, version, content) values ('mail', 'isolation', '{}'::jsonb) on conflict do nothing`
   await admin`insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale) values (${people.b.id}, 'b@example.invalid', ${b.id}, 'mail', 'isolation', '{read}', 'fr')`
+  // La trace d'un partage d'un compte supprimé de cette personne (`20261229170300`) : aucune session ne la lit non plus.
+  await admin`
+    insert into platform.account_share_proofs (org_id, owner_user_id, connector, account_id, action, subject_kind, level, at)
+    values (${b.id}, ${people.b.id}, 'mail', gen_random_uuid(), 'set', 'org', 'read', now())`
   // Un envoi de la personne de B depuis un compte hébergé (`20261229135500`) : une session ne le rend qu'à elle.
   await admin`
     insert into platform.connector_sends (id, org_id, user_id, account_id, connector, linked_id, function, kind, target_digest, reserved_at)

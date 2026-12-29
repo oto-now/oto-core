@@ -164,7 +164,7 @@ export const ADMIN_INPUTS = {
       .optional()
       .describe("Private connector definition, as JSON text: a Custom API connector.yaml, {connector, functions}, name and namespace custom_… (save_private_connector)"),
     cursor: z.string().optional().describe("next_cursor returned by the previous page: of a definition (private_connector), or of the catalogue, with the same filter (catalogue)"),
-    confirm: confirm("deactivate, disable_account, refresh_host_api, save_private_connector, restore_private_connector, remove_private_connector, remove_seat, delete_account"),
+    confirm: confirm("deactivate, disable_account, refresh_host_api, save_private_connector, restore_private_connector, remove_private_connector, remove_seat, delete_account, add_account_rule when it returns a notice"),
     // Ajoutés en dernier, le schéma servi n'évoluant que par ajout : le catalogue entier dépasse le plafond d'un résultat.
     filter: z
       .string()

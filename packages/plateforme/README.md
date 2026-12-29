@@ -757,6 +757,9 @@ registerConnectors([messagerie.connector], {
   l'organisation apporte sa propre clé ne passe pas par ce lecteur.
 - **Appel** : la personne n'a pas à nommer son compte rattaché, son appel le prend ; elle peut le partager comme
   tout compte personnel (qui le reçoit le nomme dans `account`).
+- **Rappel avant un partage** : `sharingNotices: { messagerie: { person: { fr, en }, group: { fr, en } } }`, `{name}` dans chaque
+  texte. Ouvrir un compte personnel à quelqu'un demande alors une confirmation, à l'écran, par l'API et par le MCP
+  d'administration : `setAccountRule` lève `needs_confirmation` (raison `sharing_notice`, `details.notice`) sans `confirm: true`.
 - **Texte à accepter, obligatoire** : chaque connecteur de `hostedLinks` exige son `hostedTerms: { messagerie: { version: "2026-12",
   title?: { fr, en }, text: { fr, en }, checks: [{ id: "read", label: { fr, en } }], button?: { fr, en } } }` ; sans lui,
   `registerConnectors` lève et **l'application ne démarre pas**. `startHostedLink` attend `terms: { version, locale, checks }`, la
@@ -767,12 +770,17 @@ registerConnectors([messagerie.connector], {
   leur personne (`AccountView.termsPending`), qui accepte sur la page de connexion sans rien reconnecter
   (`acceptHostedTerms(db, identity, { connector, terms }, { origin })`, ou `POST /api/platform/hosted-link/terms`), pour ses
   seuls comptes. Combien restent : `oto-platform agreements count --by <email> --connector messagerie --version 2026-12`.
+- **Partager un compte sous un texte** : sans l'accord de sa personne à la version courante, un compte ne s'ouvre ni à quelqu'un de
+  plus, ni davantage (`setAccountRule(db, identity, input, { origin })` lève `forbidden`, raison `terms_required`, avec l'adresse
+  de la page). Les partages en place continuent. `sharesKeep: ["reply"]`, dans `hostedTerms`, nomme les fonctions sensibles qu'ils
+  gardent d'ici là ; les autres sont refusées à qui emprunte le compte (`owner_terms_required`). Sans `sharesKeep`, ils les gardent
+  toutes, celles d'une nouvelle version du connecteur comprises : donnez-le quand elle en ajoute.
 - **Dire si une fonction envoie** : une fonction sensible porte `send: { kind, target?, messageId? }` (envoi plafonné, depuis
-  un compte hébergé jamais partagé), `sends: true` (elle envoie à quelqu'un, sans plafond) ou `sends: false` (elle n'envoie
-  rien à personne) ; jamais deux. Avec `accountsNeverShared: true`, chaque fonction sensible doit en porter une, et un compte
-  hébergé n'admet pas `sends: true` : sinon `registerConnectors` lève et **l'application ne démarre pas**, avec ce qu'il faut
+  un compte hébergé, partageable ou non), `sends: true` (elle envoie à quelqu'un, sans plafond) ou `sends: false` (elle n'envoie
+  rien à personne) ; jamais deux. Avec `accountsNeverShared: true`, ou un compte hébergé et `sendLimits` (les vôtres
+  compris), chaque fonction sensible doit en porter une, et un compte hébergé n'admet alors pas `sends: true` : sinon `registerConnectors` lève et **l'application ne démarre pas**, avec ce qu'il faut
   écrire. Une organisation qui pseudonymise refuse `send` et `sends: true` (`forbidden`, raison `pseudonymized_recipient`),
-  comptes partagés compris. Sans marque, un connecteur aux comptes partagés ne change pas. Version à exiger : celle dont le
+  comptes partagés compris. Sans marque ni `sendLimits`, un connecteur aux comptes partagés ne change pas. Version à exiger : celle dont le
   CHANGELOG annonce `sends` ; un paquet plus ancien refuse la fonction au démarrage (`unknown key sends`).
 - **Comparer un numéro avant l'accord** : une lecture d'avant l'accord (`confirm.reads`) peut exiger que le numéro rendu par
   le service soit celui d'un argument de l'appel : `require: [{ path, sameNumberAs, message }]`. Deux numéros lisibles et
@@ -787,24 +795,30 @@ registerConnectors([messagerie.connector], {
   perTargetPerDay: 20 }, new_conversation: { perDay: 3, afterLinkMs: 86_400_000 } } } } })` ; `perDay: 0` ferme une sorte.
   `perTargetPerDay` exige que la fonction nomme son destinataire (`send.target`), aussi quand c'est vous qui l'ajoutez. Un
   numéro écrit avec son indicatif compte pour un, avec ou sans espaces, `+33…` ou `0033…`.
-  Il faut `accountsNeverShared: true` et la clé du coffre. Atteint : `rate_limited`, raison `send_limit`, avec
-  `details.retry_at`. Base : migration `20261229135500_platform_plafonds_d_envoi.sql`, à appliquer avant le code ;
+  Il faut un compte hébergé (`accountIdentity`) et la clé du coffre ; ses comptes se partagent ou non (`accountsNeverShared`).
+  Un compte partagé n'a qu'un décompte, commun à toutes les personnes qui s'en servent et à celle qui le tient. Atteint : `rate_limited`, raison `send_limit`, avec
+  `details.retry_at`. Base : migrations `20261229135500_platform_plafonds_d_envoi.sql` et
+  `20261229170000_platform_envois_d_un_compte_partage.sql`, à appliquer avant le code ;
   `oto-platform journal purge` retire les lignes à leur terme.
-- **Liste des envois** : la personne qui tient le compte lit ses envois dans le détail de son connecteur et par
-  `GET /api/platform/connector-sends/<connecteur>?cursor=…` (`listSends`) ; l'API ne la rend qu'à la personne qui tient le
-  compte : date, compte, fonction, destinataire,
+- **Liste des envois** : chaque personne lit ses envois, de son compte ou de celui qu'on lui partage, et ceux que d'autres ont faits depuis
+  le sien, avec leur nom (`by`), dans le détail du connecteur et par
+  `GET /api/platform/connector-sends/<connecteur>?cursor=…` (`listSends`) ; ni administrateur ni équipe plateforme ne la lit. Le récapitulatif d'un
+  envoi depuis un compte prêté dit que la personne du compte le voit. Contenu : date, compte, fonction, destinataire,
   identifiant du message, issue, jamais le texte. Une valeur illisible (clé du coffre changée sans `accounts reseal`) est
   `null`, et `unreadable` la nomme (`target`, `messageId`). Gardés 90 jours : passez `journal purge` chaque jour. Base : migration
-  `20261229143000_platform_liste_des_envois.sql`, à appliquer avant le code.
+  `20261229143000_platform_liste_des_envois.sql`, puis `20261229170500_platform_envois_lus_par_le_titulaire.sql`, à appliquer avant le code.
 - **Changez `version` à chaque changement d'un mot ou d'une case** : le paquet garde le texte exact de chaque version au
   premier accord donné, et refuse tout branchement (`not_enabled`, `terms_changed`) sous une version gardée dont le texte
   diffère.
 - **Preuve des accords** : une ligne par accord (personne, adresse, organisation, connecteur, version, cases, langue affichée, dates), gardée
   cinq ans après le débranchement, même si la personne ou l'organisation est supprimée ; trente jours si rien n'a été
-  branché. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
+  branché. Les partages lus avec elle (`shares`) commencent au premier, avant l'accord
+  compris : la dernière ligne de chaque bénéficiaire à la date d'`accepted_at` donne ceux qui étaient en place, leur niveau et leur date. Ils durent autant ; une personne oubliée y est dite « personne effacée » (`subject`, `actor`), ses
+  dates gardées. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
   `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au
   journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229134500_platform_texte_accepte.sql`
-  puis `20261229135000_platform_journal_des_accords.sql`, à appliquer avant le code.
+  puis `20261229135000_platform_journal_des_accords.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
+  partages, gardée aussi longtemps que l'accord et lue par la même commande (`shares`) : `20261229170300_platform_trace_des_partages.sql`.
 - **Jamais partagé** : `accountsNeverShared: true` dans la description (`{ ...messagerie.connector, accountsNeverShared:
   true }`) rend ses comptes strictement personnels : ni compte d'équipe ni d'organisation, aucune règle d'accès, et seule
   la personne du compte s'en sert, même si une règle existe déjà. Chaque fonction sensible dit alors si elle

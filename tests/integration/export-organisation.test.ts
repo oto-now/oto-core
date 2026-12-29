@@ -319,7 +319,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       "2 retour(s) envoyé(s) à l’équipe d’oto, que vos administrateurs ne voient pas. Chaque personne peut demander les siens.",
       "Les arguments n’y sont pas, car ils peuvent citer un contenu privé.",
       "Une page partagée sans avoir changé d’adresse garde les lectures du temps où elle était privée : rien ne date ce partage.",
-      "`connector_sends` : les envois faits depuis un compte personnel, que seule la personne qui le tient peut lire.",
+      "`connector_sends` : les envois faits depuis un compte personnel, que seules les personnes concernées peuvent lire.",
       "`terms_agreements` : la preuve des accords donnés avant de brancher un compte",
       "Il ne porte aucun montant : vos factures se téléchargent à part.",
     ]) expect(notice).toContain(said)

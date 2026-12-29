@@ -154,8 +154,9 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
 
   agreements read [--db-url <url>] --by <email> [--person <email ou id>] [--org <slug ou id>] [--connector <nom>]
     Lit le journal des accords donnés avant de brancher un compte, pour l'équipe plateforme seule : un objet
-    JSON, { agreements, texts }, les accords (personne, organisation, connecteur, version, cases, langue, dates) et le
-    texte exact de chacune de leurs versions. La lecture s'écrit au journal de l'équipe plateforme au nom de
+    JSON, { agreements, texts, shares }, les accords (personne, organisation, connecteur, version, cases, langue, dates),
+    le texte exact de chacune de leurs versions, et les partages des comptes de ces personnes depuis le premier : la
+    dernière ligne de chaque bénéficiaire à la date d'un accord dit ceux qui étaient en place. La lecture s'écrit au journal de l'équipe plateforme au nom de
     --by, avant toute sortie, sans adresse de la personne cherchée.
     --by         email d'un membre de l'équipe plateforme (platform_staff)
     --person     la personne, par son adresse au moment de l'accord ou son identifiant

@@ -32,7 +32,7 @@ describe.skipIf(!sqlConfigured)(name(`${SUITE}: the map against the database`), 
     ctx.skip(pending.length > 0, pendingReason(pending))
     const tables = await platformTables()
     expect(Object.keys(tables).sort()).toEqual([...ORG_TABLES.map((table) => table.name), ...Object.keys(NOT_DELETED)].sort())
-    expect(ORG_TABLES.filter((table) => table.fate !== "deleted").map((table) => [table.name, table.fate])).toEqual([["admin_journal", "anonymized"], ["terms_agreements", "kept"]])
+    expect(ORG_TABLES.filter((table) => table.fate !== "deleted").map((table) => [table.name, table.fate])).toEqual([["admin_journal", "anonymized"], ["terms_agreements", "kept"], ["account_share_proofs", "kept"]])
     const withOrgId = Object.keys(tables).filter((table) => tables[table].columns.includes("org_id"))
     expect(withOrgId.sort()).toEqual(ORG_TABLES.filter((table) => !table.parent && table.name !== "orgs").map((table) => table.name).sort())
     const fx = createSqlFixtures()
@@ -180,7 +180,7 @@ describe.skipIf(!sqlConfigured || privatePending)(name(SUITE), () => {
       again: true,
     })
     expect(printed).toContain(`  stockage : 2 objet(s) sous ${a.org.id}/ et transit/${a.org.id}/ supprimé(s)`)
-    expect(Object.entries(await counts(a)).filter(([, count]) => count > 0)).toEqual([["terms_agreements", 1]])
+    expect(Object.entries(await counts(a)).filter(([, count]) => count > 0)).toEqual([["terms_agreements", 1], ["account_share_proofs", 1]])
     expect(printed.find((line) => line.startsWith("  terms_agreements :"))).toMatch(/^  terms_agreements : 1 accord\(s\) .* gardé\(s\), .* jusqu'à cinq ans après le débranchement/)
     expect({ a: objectsOf(a), b: objectsOf(b), bRows: await counts(b) }).toEqual({ a: [], b: bObjects, bRows })
 

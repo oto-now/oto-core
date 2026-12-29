@@ -22,12 +22,14 @@ export async function giveAgreement(admin: TestSql, accountId: string, terms: Ho
 /** Retire les accords et les textes d'un connecteur de test. */
 export async function forgetAgreements(admin: TestSql, connector: string): Promise<void> {
   await admin`delete from platform.terms_agreements where connector = ${connector}`
+  await admin`delete from platform.account_share_proofs where connector = ${connector}`
   await admin`delete from platform.terms_texts where connector = ${connector}`
 }
 
 /** Efface les accords donnés dans ces organisations, et leurs textes : aucune cascade ne les emporte. */
 export async function forgetAgreementsOf(admin: TestSql, orgIds: string[]): Promise<void> {
   const gone = await admin<{ connector: string; version: string }[]>`delete from platform.terms_agreements where org_id = any (${orgIds}::uuid[]) returning connector, version`
+  await admin`delete from platform.account_share_proofs where org_id = any (${orgIds}::uuid[])`
   for (const { connector, version } of gone) {
     await admin`
       delete from platform.terms_texts t where t.connector = ${connector} and t.version = ${version}
