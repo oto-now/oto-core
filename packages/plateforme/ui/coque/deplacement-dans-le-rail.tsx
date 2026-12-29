@@ -19,7 +19,7 @@ import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp"
 import { placeNodeSchema, type MoveSpace, type TreeNode } from "../../schemas"
 import { appelerPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
-import { destinationsDuDeplacement, PERSO, RACINE } from "../arbre/depuis-l-arbre"
+import { destinationsDuDeplacement, dossierDeLEquipe, PERSO, RACINE } from "../arbre/depuis-l-arbre"
 import { Dialog } from "../ds/react/dialog"
 import { AnimatedIcon } from "../ds/react/icon"
 import type { MenuItem } from "../ds/react/overlays"
@@ -72,9 +72,9 @@ function useArbreLu({ arbre, equipes }: Pick<Lecture, "arbre" | "equipes">) {
   return useMemo(() => {
     const noeuds = aplatir(arbre)
     const parChemin = new Map(noeuds.map((noeud) => [noeud.path, noeud]))
-    const slugs = new Set(equipes.map((equipe) => equipe.slug))
+    const dossiers = new Set(equipes.map(dossierDeLEquipe))
     const immobile = (chemin: string) =>
-      chemin === RACINE || chemin === PERSO || parentDe(chemin) === PERSO || slugs.has(chemin) || parChemin.get(chemin)?.kind === "context"
+      chemin === RACINE || chemin === PERSO || parentDe(chemin) === PERSO || dossiers.has(chemin) || parChemin.get(chemin)?.kind === "context"
     const sousContenus = (chemin: string) => noeuds.filter((noeud) => noeud.path.startsWith(`${chemin}/`)).length
     const freres = freresParParent(arbre, immobile)
     /** La ligne d'avant à l'écran : le frère d'avant, sinon le parent s'il est une ligne (un Contexte en est une), sinon le Contexte de l'espace. */

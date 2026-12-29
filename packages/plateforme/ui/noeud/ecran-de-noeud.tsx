@@ -25,6 +25,7 @@ import { FileText } from "@phosphor-icons/react/dist/ssr/FileText"
 import type { FileView, NodeCommentsView, NodeRulesView, NodeView, TreeNode } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
+import type { EquipeDeLArbre } from "../arbre/types"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
 import { EmptyState } from "../ds/react/empty-state"
 import { Icon } from "../ds/react/icon"
@@ -47,7 +48,7 @@ import { ciblesDesLiens, nomsDesContextes } from "./sous-pages"
 import { VeilleDeLaPage } from "./veille-de-la-page"
 import { VisionneuseDeFichier } from "./visionneuse-de-fichier"
 
-type Equipe = { slug: string; name: string }
+type Equipe = EquipeDeLArbre
 
 /** Les lectures du panneau « Partager » (AC-b5), chacune dite en échec dans le panneau (portage § 4). */
 type LecturesDuPartage = {
@@ -73,6 +74,8 @@ type EcranDeNoeudProps = {
   /** Le `handle` de la personne (son profil) : son espace `private/<handle>` n'est pas un maillon du fil. */
   handle: string | null
   nomOrganisation: string
+  /** « Transformer en équipe… » au « ⋯ » (`offersTeamFromFolder`) ; absent, jamais proposé. */
+  offreEquipe?: boolean
   /** `?version=published` : un rédacteur lit la version publiée, sans éditeur (AC9). */
   versionPubliee: boolean
   Lien: LienDeLHote
@@ -190,6 +193,7 @@ function PageDuNoeud(props: PageDuNoeudProps) {
       modifiable={niveauDEcriture !== null && !contexte}
       partage={partage}
       liens={liens}
+      offreEquipe={props.offreEquipe ?? false}
     />
   )
   const cibles = ciblesDesLiens(arbre.error === undefined ? arbre.data : null, cheminsCites(blocsAffiches(vue, versionPubliee)), contextes)

@@ -64,6 +64,8 @@ export type TeamView = {
   id: string
   slug: string
   name: string
+  /** Le chemin de son dossier (`teams.root_node_id`) : son slug, ou, pour une équipe née d'un dossier, l'adresse de ce dossier. */
+  folder: string
   /** Les noms des responsables, par ordre alphabétique, joints par « , » ; `null` : aucun (AC-23). */
   leadName: string | null
   /** Les responsables d'abord, puis par nom ; l'email, vide pour qui n'a pas à joindre la personne (`emailFor`). */

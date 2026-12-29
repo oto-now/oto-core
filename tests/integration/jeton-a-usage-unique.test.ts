@@ -23,7 +23,7 @@ import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { codeOf, createSqlFixtures, spyDb, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261229103000"
+const VERSION = "20261229133000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const CONNECTOR = `t${hex(4)}`
 const SEND = `${CONNECTOR}_act.send`

@@ -9,6 +9,8 @@
 // nom de sa personne, avec ce que d'autres y créent. Sans elle, un dossier travaillé par toute une équipe restait sans
 // question au nom d'une seule personne.
 import { useState } from "react"
+import { dossierDeLEquipe } from "../arbre/depuis-l-arbre"
+import type { EquipeDeLArbre } from "../arbre/types"
 import type { NodeRulesView, SpacePass } from "../../schemas"
 import { lireLImpact } from "../coque/impact-du-deplacement"
 import { DEPLACEMENT_RAIL } from "../coque/libelles"
@@ -20,7 +22,7 @@ import { cheminSous, envoyerLeDeplacement } from "./deplacement-du-noeud"
 import { CHANGEMENT_D_ESPACE, PARTAGE } from "./libelles"
 
 /** Ce qu'il faut pour proposer le passage : les équipes du rail (leur dossier, par leur slug) et le préfixe des pages. */
-export type PassageAuPartage = { equipes: readonly { slug: string; name: string }[]; prefixe: string }
+export type PassageAuPartage = { equipes: readonly EquipeDeLArbre[]; prefixe: string }
 
 /** Une question posée : l'équipe, le chemin proposé dans son dossier, et ce que l'aperçu en dit. */
 type Question = { equipe: string; nouveauChemin: string; pass: SpacePass; partager: () => Promise<boolean> }
@@ -41,7 +43,7 @@ export function usePassageAuPartage(noeud: NodeRulesView, moi: string | null, pa
     if (!passage || candidat.kind !== "team" || noeud.owner.kind !== "user" || moi === null || noeud.owner.userId !== moi) return false
     const equipe = passage.equipes.find((une) => une.name === candidat.nom)
     if (!equipe) return false
-    const nouveauChemin = cheminSous(equipe.slug, noeud.path)
+    const nouveauChemin = cheminSous(dossierDeLEquipe(equipe), noeud.path)
     const lu = await lireLImpact(noeud.path, nouveauChemin)
     const pass = "impact" in lu ? lu.impact.pass : null
     if (!pass || pass.blocked === "destination") return false

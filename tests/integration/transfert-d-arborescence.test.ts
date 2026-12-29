@@ -152,6 +152,25 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     }
   })
 
+  it("should count the contents left out because the person cannot read them, without naming them", async () => {
+    const base = `lu_${hex(3)}`
+    for (const path of [base, `${base}/ouverte`, `${base}/fermee`, `${base}/fermee/dessous`]) await write({ path, kind: "page", title: `Titre ${path.split("/").at(-1)}`, summary: "Une page.", space: "everyone" })
+    await fx.admin`insert into platform.access_rules (org_id, node_id, subject_user_id, level) select org_id, id, ${o.people.marc.id}, 'none' from platform.nodes where org_id = ${o.org.id} and path = ${`${base}/fermee`}`
+    const marc = fx.as(o.people.marc)
+    const identity = await resolveIdentity(marc, o.host, { userId: o.people.marc.id, email: o.people.marc.email })
+    const mine = await nodeExportTree.run({ db: marc, identity, ctx: null, origin: `https://${o.host}` }, treeExportArgsSchema.parse({ paths: [base] }) as never)
+    expect(mine.data).toMatchObject({ nodes: 2, unreadable: 2, skipped: [] })
+    expect(mine.text).toContain("Incomplete: 2 content(s)")
+    expect(JSON.stringify(mine)).not.toContain("fermee")
+    // Une page Privée d'une autre personne, rangée sous un dossier partagé : ni comptée, ni dite.
+    await fx.admin`update platform.nodes set owner_kind = 'user', owner_user_id = ${o.people.ada.id}, owner_team_id = null where org_id = ${o.org.id} and path = ${`${base}/fermee/dessous`}`
+    const again = await nodeExportTree.run({ db: marc, identity, ctx: null, origin: `https://${o.host}` }, treeExportArgsSchema.parse({ paths: [base] }) as never)
+    expect(again.data).toMatchObject({ nodes: 2, unreadable: 1 })
+    const whole = await exportTree({ paths: [base] })
+    expect(whole.data).toMatchObject({ nodes: 4, unreadable: 0 })
+    expect(whole.text).not.toContain("Incomplete")
+  })
+
   it("should leave out what the person cannot read, and refuse to import under a page she cannot read, writing nothing", async () => {
     const marc = o.people.marc
     const asMarc = { db: fx.as(marc), identity: await resolveIdentity(fx.as(marc), o.host, { userId: marc.id, email: marc.email }), ctx: null, origin: `https://${o.host}` }

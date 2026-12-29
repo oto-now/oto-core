@@ -67,6 +67,7 @@ async function refuseStructure(db: PlatformDb, identity: Identity, node: NodeRow
     space: "it is a personal space; delete the pages inside it instead.",
     context: "a Contexte stays at the head of its team; delete the pages inside it instead.",
     team: "it is the folder of a team; delete the team, or the pages inside it.",
+    holder: "the folder of a team is under it; delete that team first, or the other pages inside it.",
   }
   throw new PlatformError("invalid_arguments", `${node.path} cannot be deleted: ${reasons[structure.kind]}`)
 }

@@ -1,0 +1,5 @@
+## [2026-12-29] — « Transformer en équipe… » à l'écran
+**Quoi :** au « ⋯ » d'une page de Tout le monde, l'administrateur ouvre un dialogue : le nom de l'équipe, la lecture gardée ou non par toute l'organisation, puis ce qui passe à l'équipe et qui gagne, perd ou change d'accès, relu à chaque choix ; il confirme, la page et le rail se relisent. Chaque refus se dit en français.
+**Pourquoi :** le geste n'existait que pour un assistant (#445).
+**Surfaces nouvelles :** `GET` et `POST nodes/team` (sans elles, l'écran n'a pas de porte vers `folderTeamImpact` et `teamFromFolder`), `EquipeSurPlace` (le dialogue), `administre` sur `EcranDeNoeud` (sans lui, l'écran ne sait pas qui administre).
+**Fichiers :** `packages/plateforme/api/nodes.ts`, `packages/plateforme/ui/noeud/{equipe-sur-place,actions-du-noeud,en-tete-du-noeud,ecran-de-noeud}.tsx`, `packages/plateforme/ui/noeud/libelles-de-l-equipe-sur-place.ts`, `packages/plateforme/ui/coque/{impact-du-deplacement.tsx,libelles.ts}`, `src/app/(dashboard)/n/[...chemin]/page.tsx`.

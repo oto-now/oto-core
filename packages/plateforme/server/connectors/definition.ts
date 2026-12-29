@@ -328,6 +328,12 @@ export type ConnectorRequest = {
   readonly bodyList?: true
   readonly headers: ConnectorArgumentMap
   /**
+   * Paramètre de query, sous son nom côté API → réglage du compte (`settings`), `choice` ou `text`, dont la valeur part à
+   * chaque requête de la fonction, chaque page comprise, après les constantes et avant les arguments (`settings.ts`, règle
+   * 34 de la fabrique de `connectors`) : l'identifiant de compte qu'une API exige à côté du jeton. Jamais un argument.
+   */
+  readonly querySettings?: { readonly [apiName: string]: string }
+  /**
    * Nom de partie → argument qui porte l'identifiant d'un fichier en transit de l'appelant. Présent, le corps part en
    * `multipart/form-data` (entrées et constantes de `body` en parties texte, chaque fichier à son nom et à son type),
    * en `POST`, `PUT` ou `PATCH`, sans pagination ; le fichier se consomme après un appel réussi.

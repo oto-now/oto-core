@@ -44,11 +44,12 @@ const MEMBRES: MemberView[] = [
 ]
 
 const EQUIPES: TeamView[] = [
-  { id: SUPPORT, slug: "support", name: "Support", leadName: null, members: [{ userId: CLAIRE, name: "Claire Morel", email: "claire@demo.test", role: "member" }] },
+  { id: SUPPORT, slug: "support", name: "Support", folder: "support", leadName: null, members: [{ userId: CLAIRE, name: "Claire Morel", email: "claire@demo.test", role: "member" }] },
   {
     id: VENTES,
     slug: "ventes",
     name: "Ventes",
+    folder: "ventes",
     leadName: "Ada Martin",
     members: [
       { userId: ADA, name: "Ada Martin", email: "ada@demo.test", role: "lead" },

@@ -14,6 +14,8 @@ import { mailCreateDraft, mailSendDraft } from "../connectors/simulated/mail"
 import { fileKeep } from "../files/keep-function"
 import { jobRead } from "../jobs/read-function"
 import { memberFunctions } from "../member-functions"
+import { teamFromFolderFunction } from "../team-from-folder-function"
+import { teamFromFolderOpen } from "../team-from-folder-setting"
 import { nodeDescribe } from "../nodes/describe"
 import { nodeDiscardDraft } from "../nodes/discard"
 import { nodeMove } from "../nodes/move-function"
@@ -102,6 +104,7 @@ export function packageFunctions(): CatalogFunction[] {
     teamSharesFunction,
     // Les membres et les équipes d'une organisation, sous le jeton de la personne qui agit.
     ...memberFunctions,
+    teamFromFolderFunction,
     // La rédaction d'un connecteur privé, servie à l'équipe plateforme seule (`staffOnly`).
     privateApiRead,
     privateApiSave,
@@ -125,10 +128,11 @@ export function staffFunctions(): CatalogFunction[] {
   return servedPackageFunctions().filter((fn) => fn.staffOnly === true)
 }
 
-/** Les fonctions du paquet que la surface de l'hôte (`registerHostSurface`) sert ; toutes sans elle. */
+/** Les fonctions du paquet que la surface de l'hôte (`registerHostSurface`) sert, toutes sans elle ; `team.from_folder` seulement si l'instance l'ouvre. */
 function servedPackageFunctions(): CatalogFunction[] {
   const surface = hostSurface()
-  return surface ? packageFunctions().filter((fn) => surface.functions.includes(fn.name)) : packageFunctions()
+  const open = packageFunctions().filter((fn) => fn !== teamFromFolderFunction || teamFromFolderOpen())
+  return surface ? open.filter((fn) => surface.functions.includes(fn.name)) : open
 }
 
 /**

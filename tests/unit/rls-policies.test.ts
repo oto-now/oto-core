@@ -179,7 +179,7 @@ ADDED.push("second_factor_orgs_select_none")
 // Les organisations de l'équipe plateforme et les connecteurs qui lui sont fermés et ses anciens (`20261229101500`) : trois lectures fermées,
 // écrites par l'outillage et la migration seuls.
 ADDED.push("platform_orgs_select_none", "former_platform_staff_select_none", "staff_closed_connectors_select_none")
-// Les jetons de confirmation déjà pris (`20261229103000`) : une lecture fermée (`false`) ; ses trois fonctions, au rôle du serveur,
+// Les jetons de confirmation déjà pris (`20261229133000`) : une lecture fermée (`false`) ; ses trois fonctions, au rôle du serveur,
 // la touchent seules.
 ADDED.push("confirmation_uses_select_none")
 

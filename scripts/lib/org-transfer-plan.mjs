@@ -236,6 +236,9 @@ export function planImport(doc, { people, defaultAuthor = null, org, now = new D
     plan.skipped[spec.name] = 0
     for (const row of orderedRows(spec.name, doc.tables[spec.name])) planRow(spec, row, state)
   }
+  // Un dossier d'équipe rangé sous la page Privée d'une personne absente de la cible part avec elle : son équipe n'aurait plus de dossier.
+  const orphan = (doc.tables.teams ?? []).find((team) => team.root_node_id != null && state.skippedKeys.nodes.has(team.root_node_id))
+  if (orphan) throw new Error(`Le dossier de l'équipe ${orphan.slug} est rangé sous la page Privée d'une personne absente de la cible : créez son compte d'abord.`)
   plan.needsDefaultAuthor.emails = [...state.authors].map((id) => state.emailOf.get(id) ?? id).sort()
   return plan
 }

@@ -19,12 +19,17 @@ export type SectionDArbre = { titre: string; noeuds: NoeudDArbre[] }
  */
 export type SectionCle = SectionDArbre & {
   cle: string
+  /** Le chemin du dossier d'une équipe quand ce n'est pas son slug (une équipe née d'un dossier) : la racine de ce qu'on y crée. */
+  dossier?: string
   /**
    * La section d'une équipe quand l'hôte dit les équipes de la personne : `true`, elle n'en est pas membre et y voit ce
    * que l'équipe partage avec elle ; `false`, elle en est membre ; absente quand l'hôte ne le dit pas.
    */
   invite?: boolean
 }
+
+/** Une équipe telle que l'arbre la range : `folder`, le chemin de son dossier ; absent (un hôte qui ne le sert pas), son slug. */
+export type EquipeDeLArbre = { slug: string; name: string; folder?: string }
 
 /** Même forme que le retour des actions (`ActionResult`) : l'écran reçoit des données ou un message. */
 export type ResultatDArbre = { data: NoeudDArbre[]; error?: never } | { data?: never; error: string }

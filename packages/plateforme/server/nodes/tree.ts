@@ -70,12 +70,12 @@ function treeQuery(input: unknown): { root: string | undefined; parts: Set<TreeP
 
 /**
  * Les équipes servies avec l'arbre (`include=teams`) : celles de l'organisation, lues comme `listTeams` les lit (le
- * dossier et le nom seuls, ni personne ni email), et celles de l'identité, relue à chaque requête. Sans elles, le rail
+ * slug, le nom et le dossier seuls, ni personne ni email), et celles de l'identité, relue à chaque requête. Sans elles, le rail
  * rangeait une équipe rejointe ou créée après l'ouverture de la page avec des équipes d'avant.
  */
 async function treeTeams(db: PlatformDb, identity: Identity): Promise<TreeTeams> {
   const { teams } = await teamRoster(db, identity.org.id)
-  return { teams: teams.map(({ slug, name }) => ({ slug, name })), memberOf: identity.teams.map((team) => team.slug) }
+  return { teams: teams.map(({ slug, name, folder }) => ({ slug, name, folder })), memberOf: identity.teams.map((team) => team.slug) }
 }
 
 /**

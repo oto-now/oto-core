@@ -40,14 +40,26 @@ function noms(membres: readonly AccessChange[], total: number, decrire: (membre:
 
 const niveau = (valeur: AccessChange["before"]) => NIVEAUX_D_ACCES[ACCESS_LEVEL_NAMES[valeur]]
 
-/** Les phrases de l'aperçu : qui gagne, perd ou change d'accès ; le propriétaire seul, quand personne ne change. */
-function phrasesDeLImpact(impact: MoveImpact): string[] {
-  const { gained, lost, changed, totals } = impact
-  const phrases = [
-    ...(totals.gained > 0 ? [DEPLACEMENT_RAIL.gagnent(noms(gained, totals.gained, (membre) => `${membre.name} (${niveau(membre.after)})`))] : []),
-    ...(totals.lost > 0 ? [DEPLACEMENT_RAIL.perdent(noms(lost, totals.lost, (membre) => membre.name))] : []),
-    ...(totals.changed > 0 ? [DEPLACEMENT_RAIL.changent(noms(changed, totals.changed, (membre) => `${membre.name} (${niveau(membre.before)} → ${niveau(membre.after)})`))] : []),
+const passage = ({ before, after }: AccessChange) => `${niveau(before)} → ${niveau(after)}`
+
+/** Un accès gagné ou perdu sur des contenus rangés dessous, le niveau du contenu lui-même restant ou changeant autrement. */
+const dessous = (membre: AccessChange) => `${membre.name} (${membre.before === membre.after ? "" : `${passage(membre)} ; `}${DEPLACEMENT_RAIL.dessous})`
+
+/** Qui gagne, perd ou change d'accès, une phrase chacun ; aucune quand personne ne change. Sert aussi « Transformer en équipe… ». */
+export function phrasesDesAcces({ gained, lost, changed, totals }: Pick<MoveImpact, "gained" | "lost" | "changed" | "totals">): string[] {
+  const gagne = (membre: AccessChange) => (membre.before === 0 && membre.after > 0 ? `${membre.name} (${niveau(membre.after)})` : dessous(membre))
+  const perd = (membre: AccessChange) => (membre.before > 0 && membre.after === 0 ? membre.name : dessous(membre))
+  const change = (membre: AccessChange) => (membre.before === membre.after ? dessous(membre) : `${membre.name} (${passage(membre)})`)
+  return [
+    ...(totals.gained > 0 ? [DEPLACEMENT_RAIL.gagnent(noms(gained, totals.gained, gagne))] : []),
+    ...(totals.lost > 0 ? [DEPLACEMENT_RAIL.perdent(noms(lost, totals.lost, perd))] : []),
+    ...(totals.changed > 0 ? [DEPLACEMENT_RAIL.changent(noms(changed, totals.changed, change))] : []),
   ]
+}
+
+/** Les phrases de l'aperçu d'un déplacement ; le propriétaire seul, quand personne ne change. */
+function phrasesDeLImpact(impact: MoveImpact): string[] {
+  const phrases = phrasesDesAcces(impact)
   return phrases.length > 0 ? phrases : [DEPLACEMENT_RAIL.proprietaireSeul]
 }
 
