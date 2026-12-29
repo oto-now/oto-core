@@ -248,7 +248,7 @@ Proposé le 29/12/2026, en attente de décision. Qui a reçu un compte branché 
 - **Durée** : la trace part avec le dernier de ces accords (`purge_terms_agreements`), donc cinq ans après le débranchement.
 - **`forget_user`** : la personne oubliée n'y reste ni comme bénéficiaire ni comme auteur ; le geste, le niveau et la date restent. Celle qui tenait le compte y garde son identifiant, comme dans son accord.
 - **`org delete`** la laisse, comme l'accord ; **`org export`** la laisse aussi, avec sa raison.
-- **Lecture** : `oto-platform agreements read`, clé `shares`, comptes en service (`account_deleted` faux) et supprimés ; aucune session.
+- **Lecture** : `oto-platform agreements read`, clé `shares`, comptes en service (`account_deleted` faux) et supprimés ; aucune session. Une personne oubliée s'y lit « personne effacée » / “erased person”, en `subject` ou en `actor`, à côté de l'identifiant nul ; un auteur nul peut aussi être un geste hors de toute session, et la lecture le dit. « Toute l'organisation » n'a pas d'identifiant et ne se dit pas effacée.
 
 ### Dire si une fonction envoie
 

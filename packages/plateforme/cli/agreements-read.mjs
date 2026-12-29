@@ -35,10 +35,26 @@ async function orgIdOf(sql, org) {
   return target.state === 'present' ? target.org.id : target.orgId
 }
 
+const ERASED = { fr: 'personne effacée', en: 'erased person' }
+// Un geste hors de toute session (l'outillage, un compte supprimé avec sa personne) n'a jamais eu d'auteur : la ligne ne dit pas lequel des deux.
+const ERASED_OR_NONE = { fr: 'personne effacée, ou geste sans auteur', en: 'erased person, or no author' }
+
+/**
+ * Une ligne de partage telle qu'elle se lit : une personne oubliée (`forget_user`) n'a plus d'identifiant, et la lecture le
+ * dit à sa place (`subject`, `actor`) ; toute l'organisation n'a jamais d'identifiant, et n'est pas une personne effacée.
+ * @param {import('postgres').Row} line
+ * @returns {Record<string, any>}
+ */
+const readable = (line) => ({
+  ...line,
+  ...(line.subject_kind === 'user' && line.subject_id === null ? { subject: ERASED } : {}),
+  ...(line.actor_user_id === null ? { actor: ERASED_OR_NONE } : {}),
+})
+
 /**
  * Le service : les accords d'une personne, d'une organisation ou des deux, du plus ancien au plus récent, et le texte
  * exact de leurs versions ; les partages des comptes de ces personnes pour ces connecteurs (`shares`), en service ou
- * supprimés ; la lecture tracée, même vide.
+ * supprimés, une personne oubliée dite « personne effacée » (`readable`) ; la lecture tracée, même vide.
  * @param {import('postgres').Sql} db
  * @param {{ by: string, person?: string, org?: string, connector?: string }} request
  */
@@ -71,7 +87,7 @@ export async function readAgreements(db, { by, person, org, connector }) {
        order by s.at, s.account_id`
     const args = { by: [...(person === undefined ? [] : ['person']), ...(org === undefined ? [] : ['org'])], agreements: agreements.map((row) => row.id), shares: shares.length }
     await traceReading(sql, { staff, op: 'read', args, started })
-    return { agreements: [...agreements], texts: [...texts], shares: [...shares] }
+    return { agreements: [...agreements], texts: [...texts], shares: shares.map(readable) }
   })
 }
 

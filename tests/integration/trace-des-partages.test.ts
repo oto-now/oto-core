@@ -121,6 +121,49 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await door.admin`select 1 from platform.terms_agreements where user_id = ${owner.id}`).toHaveLength(1)
   })
 
+  it("should say an erased person in place of who received or shared, with the dates kept, and never for the whole organisation", async () => {
+    const gone = await door.fx.createUser({ fullName: "Partie Loin" })
+    const [deleted, serving] = [await sharedByLea(), await sharedByLea()]
+    for (const account of [deleted, serving]) {
+      await door.admin`update platform.account_share_events set subject_id = ${gone.id} where account_id = ${account} and subject_kind = 'user'`
+      await door.admin`update platform.account_share_events set actor_user_id = ${gone.id} where account_id = ${account} and action = 'removed'`
+    }
+    await remove(deleted)
+    const read = async () => (await readAgreements(door.admin, { by: staff.email, person: idOf("lea"), connector: CONNECTOR })).shares
+    const before = await read()
+    expect(before.some((line) => "subject" in line)).toBe(false)
+    await door.admin`select platform.forget_user(${gone.id})`
+    const after = await read()
+    expect(after.map((line) => [line.at, line.action, line.level])).toEqual(before.map((line) => [line.at, line.action, line.level]))
+    const erased = { fr: "personne effacée", en: "erased person" }
+    const author = { fr: "personne effacée, ou geste sans auteur", en: "erased person, or no author" }
+    for (const line of after) {
+      expect([line.subject_id === null, line.subject], line.subject_kind).toEqual(line.subject_kind === "user" ? [true, erased] : [true, undefined])
+      expect(line.actor).toEqual(line.actor_user_id === null ? author : undefined)
+    }
+    expect(after.filter((line) => line.subject)).toHaveLength(6)
+    expect(after.filter((line) => line.actor)).toHaveLength(3)
+  })
+
+  it("should last five years after the disconnection, an erased person included, like the agreement", async () => {
+    const account = await sharedByLea()
+    const gone = await door.fx.createUser({ fullName: "Partie Loin" })
+    await door.admin`update platform.account_share_events set subject_id = ${gone.id} where account_id = ${account} and subject_kind = 'user'`
+    const left = async () => [(await proofs(account)).length, (await door.admin`select 1 from platform.terms_agreements where connector = ${CONNECTOR}`).length]
+    const purgeAt = async (age: string) => {
+      await door.admin`update platform.terms_agreements set disconnected_at = now() - ${age}::interval where connector = ${CONNECTOR}`
+      await door.admin`select * from platform.purge_terms_agreements()`
+    }
+    await remove(account)
+    const [agreement] = await door.admin<{ since: boolean }[]>`select disconnected_at > now() - interval '1 minute' as since from platform.terms_agreements where connector = ${CONNECTOR}`
+    expect(agreement.since).toBe(true)
+    await door.admin`select platform.forget_user(${gone.id})`
+    await purgeAt("4 years 364 days")
+    expect(await left()).toEqual([5, 1])
+    await purgeAt("5 years 1 day")
+    expect(await left()).toEqual([0, 0])
+  })
+
   it("should be read by the platform team with the agreement, whether the account serves or is deleted, and by no session", async () => {
     const deleted = await sharedByLea()
     await remove(deleted)
