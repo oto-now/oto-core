@@ -85,6 +85,8 @@ export const FUNCTION_ROUTING_CASES: FunctionRoutingCase[] = [
     ["exporte toutes les pages de l'équipe SAV", "node.export_tree"],
     ["ajoute un commentaire sur la page", "comment.add"],
     ["liste les commentaires de la page", "comment.list"],
+    ["lis mes nouveaux commentaires", "comment.list"],
+    ["quels commentaires attendent ma réponse", "comment.list"],
     ["importe un CSV dans le tableau", "table.import"],
     ["liste les membres de l'organisation", "member.list"],
     ["rends la page publique par un lien", "node.public_link"],

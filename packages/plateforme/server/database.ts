@@ -302,6 +302,52 @@ export type Database = {
           },
         ]
       }
+      comment_assistant_reads: {
+        Row: {
+          last_comment_at: string
+          org_id: string
+          read_at: string
+          thread_id: string
+          user_id: string
+        }
+        Insert: {
+          last_comment_at: string
+          org_id: string
+          read_at?: string
+          thread_id: string
+          user_id: string
+        }
+        Update: {
+          last_comment_at?: string
+          org_id?: string
+          read_at?: string
+          thread_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comment_assistant_reads_member_fkey"
+            columns: ["org_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["org_id", "user_id"]
+          },
+          {
+            foreignKeyName: "comment_assistant_reads_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comment_assistant_reads_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "comment_threads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       comment_threads: {
         Row: {
           block_id: string | null

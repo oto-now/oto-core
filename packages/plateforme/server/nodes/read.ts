@@ -10,7 +10,8 @@ import { getContract, renderContract } from "../catalog/contracts"
 import { orgAssistantFunctions, readFunctionCatalog } from "../catalog/org-catalog"
 import { catalogNames, describeFunction, findFunction, isActive, looksLikeFunction } from "../catalog/registry"
 import type { HostViewer } from "../host-api/visibility"
-import { blockRefs, bodyWithComments, commentsLine, waitingCount } from "../comments/served"
+import { recordAssistantReads } from "../comments/assistant-reads"
+import { blockRefs, bodyWithComments, commentsLine, threadsEndingIn, waitingCount } from "../comments/served"
 import { openThreads } from "../comments/threads"
 import { loadOpenConnectors } from "../connectors/activations"
 import type { Json } from "../database"
@@ -33,7 +34,7 @@ import { serveBody, type Served } from "./read-body"
 import { checkFileModes, fileRouteOf, readFileAlone, readNodeFile } from "./read-file"
 import { originData, originLine, ownerAndOrigin } from "./origins"
 import { headerLines, outlineOf, pendingOf, type Version } from "./read-format"
-import { checkCursor, paginate } from "./read-pages"
+import { checkCursor, pageOf } from "./read-pages"
 import { withPageView } from "./read-view"
 import { withCurrentLinks } from "./current-links"
 import { readReference, referenceLines, resolveReferences, type ResolvedReference } from "./references"
@@ -209,7 +210,9 @@ export async function readNode(db: PlatformDb, identity: Identity, input: ReadNo
   const served = whole ? withComments(body, context, prefix) : body
   const data = dataOf(context, served, input)
   const nextActions = context.level >= ACCESS_LEVELS.write ? [`${prefix}_write`] : []
-  const output = paginate({ input, node: context.node, prefix, header: [...header, ...(comments === null ? [] : [comments])].join("\n"), served, data, nextActions, teamId: context.owner.teamId })
+  const { output, rest } = pageOf({ input, node: context.node, prefix, header: [...header, ...(comments === null ? [] : [comments])].join("\n"), served, data, nextActions, teamId: context.owner.teamId })
+  // Les fils que cette partie porte jusqu'au bout sont lus par l'assistant de l'appelant, la personne les gardant non lus.
+  if (whole) await recordAssistantReads(db, identity, threadsEndingIn({ text: output.text, rest }, context.threads, { prefix, path: context.node.path }))
   // Un tableau sert sa description, sans bloc : `served.blocks` est vide, aucune vue.
   return options.views ? withPageView(output, served, input) : output
 }

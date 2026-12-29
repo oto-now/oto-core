@@ -142,6 +142,8 @@ ADDED.push("comments_select_reader", "comments_insert_reader", "comments_update_
 // L'état de l'email groupé des commentaires (`20261112090000`) : chacun lit ses propres lignes, jamais écrites par une session
 // (`oto-platform comments notify`, sur la connexion d'administration).
 ADDED.push("comment_mails_select_own", "comment_mail_items_select_own")
+// Ce que l'assistant de chacun a lu des commentaires (`20261229192000`) : ses propres lignes, sur un fil qu'il lit.
+ADDED.push("comment_assistant_reads_select_own", "comment_assistant_reads_insert_own", "comment_assistant_reads_update_own")
 // L'activation implicite d'un connecteur au premier compte (`20261114120000`, écran Connecteurs) : au rôle du serveur seul,
 // une ligne active de l'organisation de l'appelant, à son nom ; le service décide (jamais activé, `connectors_max`).
 ADDED.push("connector_activations_insert_server")

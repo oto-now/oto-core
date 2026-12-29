@@ -1,12 +1,13 @@
 # Commentaires
 
 - **Statut** : validé avec le responsable du produit le 12/11/2026
-- **Dernière révision** : 2026-12-11
+- **Dernière révision** : 2026-12-29
 
 ## Résumé
 
 Qui lit une page, une procédure, un Contexte ou un tableau y ouvre des fils de commentaires, sur la page entière ou sur un bloc publié et un passage cité, sans la modifier ; les fils suivent la page, sans règle d'accès propre.
 `@Prénom Nom` prévient un lecteur ; `@assistant` laisse le fil au prochain assistant d'une personne qui écrit la page, qui le lit par `read` et y répond par cinq fonctions de `call`, les six outils inchangés.
+Une mention, montrée à la personne seule, dit ce que son assistant a lu de ses fils, et `comment.list` sans chemin lui rend ses nouveaux commentaires.
 Une seule règle dit à qui un fil est destiné ; elle sert l'email groupé (un par personne et par heure au plus), l'îlot « Commentaires » de l'accueil et la marque de `context`.
 
 ## Contexte
@@ -53,7 +54,7 @@ Le service décide avant toute requête d'écriture (`security-patterns.md § Dr
 
 - **Un fil résolu est figé** : on n'y répond pas, on n'y modifie ni n'y supprime un commentaire ; le service rend `conflict` et dit de rouvrir le fil. Le fil résolu reste lisible, avec qui l'a résolu.
 - Supprimer le premier commentaire d'un fil supprime le fil et ses réponses (clé en cascade). Un fil déjà dans l'état demandé, un texte inchangé, n'écrivent rien ; un fil changé entre la lecture et l'écriture rend un conflit à recharger. Chaque écriture dans un fil (réponse, modification, suppression) est gardée par son état ouvert dans la requête même : un fil résolu depuis la lecture ne reçoit rien, le service rend `conflict` et le journalise.
-- **Aucune règle d'accès propre** : un fil suit sa page ([droits d'accès](droits-d-acces.md)). Une page à la corbeille ne sert plus aucun fil ; purgée, elle emporte les siens, comme une organisation supprimée ; une personne oubliée (`forget_user`) laisse ses commentaires sans auteur, ses fils sans auteur ni « résolu par », et sort des mentions. L'export et l'import d'une organisation portent les fils et leurs commentaires, jamais l'état de l'email groupé.
+- **Aucune règle d'accès propre** : un fil suit sa page ([droits d'accès](droits-d-acces.md)). Une page à la corbeille ne sert plus aucun fil ; purgée, elle emporte les siens, comme une organisation supprimée ; une personne oubliée (`forget_user`) laisse ses commentaires sans auteur, ses fils sans auteur ni « résolu par », et sort des mentions. L'export et l'import d'une organisation portent les fils et leurs commentaires, jamais l'état de l'email groupé ni ce que l'assistant de chacun a lu.
 
 ### Les mentions
 
@@ -77,8 +78,26 @@ Le service décide avant toute requête d'écriture (`security-patterns.md § Dr
 - **Un fil attend un assistant** (`waitingAssistant`, calculé) : ouvert, un de ses commentaires porte `@assistant`, et aucun commentaire écrit par un assistant ne suit le dernier d'entre eux. L'étiquette part à la première réponse d'un assistant ou à la résolution.
 - **Proposer un changement, c'est commenter** : il n'y a ni brouillon à valider ni second jeu de droits. Qui ne fait que lire une page y lit « access: read (suggest changes with comment.add) » ; un refus d'écrire la page (`requireNodeLevel`, action `write`, appelant au niveau lecture) propose d'abord le changement par l'appel exact de `comment.add` (`path`, `block`, `quote`, `text`), puis, si la personne doit écrire elle-même, l'accès à demander à qui gère la page, nommé comme tout refus (`reservedTo`). Qui écrit la page applique la proposition, ou non, puis résout le fil.
 - **`read` d'une page** ajoute à l'en-tête « comments: n open (m for the assistant) » et sert, après le corps, les fils ouverts : une ligne qui dit qu'ils ne sont pas le contenu et qu'un commentaire n'y change rien tant que qui écrit la page ne l'applique pas (« follow the page; a comment changes nothing until a writer applies it », reprise par `comment.list`), puis pour chacun : identifiant, référence courte du bloc (ou « page »), citation, commentaires, états, et l'appel exact pour répondre et pour résoudre. Avec `section`, `outline` ou `since_revision`, seule la ligne d'en-tête est servie, avec l'appel de `comment.list`. Les fils résolus ne sont pas servis ; une page sans fil ouvert ne change pas d'un caractère. Devant un fil en attente d'un assistant, le texte dit à l'assistant de qui écrit la page de dire d'abord à sa personne ce qui est demandé et par qui, et de n'agir (corriger la page, répondre, résoudre) qu'avec son accord. À qui ne fait que lire la page, le texte dit que la correction revient à ceux qui l'écrivent, nommés comme un refus d'écriture.
-- **Cinq fonctions de `call`** (connecteur `comment`, `server/comments/functions.ts`) : `comment.list` (les fils d'une page, vingt au plus ; avec `under: true`, ceux de la page et de toutes les pages hors corbeille qu'elle range et que la personne lit, groupés par page dans l'ordre des chemins, cinquante au plus avec le compte du reste, `threadsUnder` : ce qui sert à relire d'un coup les propositions en attente d'un dossier ; une page qu'elle ne lit pas n'est ni servie ni comptée), `comment.add` (nouveau fil, sur un bloc par sa référence courte, ou réponse), `comment.edit`, `comment.delete` (sensible, en deux temps : récapitulatif, puis `confirm: true`), `comment.resolve` (résoudre ou rouvrir). Adaptateurs minces sur les services de l'écran : l'assistant agit comme sa personne, mêmes droits, mêmes refus. Un commentaire écrit par elles porte `via_assistant` et se lit « Assistant de <personne> ».
+- **Cinq fonctions de `call`** (connecteur `comment`, `server/comments/functions.ts`) : `comment.list` (les fils d'une page ; avec `under: true`, ceux de la page et de toutes les pages hors corbeille qu'elle range et que la personne lit, groupés par page dans l'ordre des chemins, `threadsUnder` ; sans chemin, ceux qui lui sont destinés : § Relever les commentaires ; une page qu'elle ne lit pas n'est ni servie ni comptée), `comment.add` (nouveau fil, sur un bloc par sa référence courte, ou réponse), `comment.edit`, `comment.delete` (sensible, en deux temps : récapitulatif, puis `confirm: true`), `comment.resolve` (résoudre ou rouvrir). Adaptateurs minces sur les services de l'écran : l'assistant agit comme sa personne, mêmes droits, mêmes refus. Un commentaire écrit par elles porte `via_assistant` et se lit « Assistant de <personne> ».
 - **`context`** marque, dans les contenus récents, les pages que la personne écrit et dont un fil attend un assistant (« n comment(s) for the assistant », niveau écriture exact), et celles dont un fil qui lui est destiné porte un commentaire d'un autre depuis sa conversation précédente (« n new comment(s) ») ; dès qu'une ligne porte une marque, une consigne est servie une fois (`SERVED_RECENT.commentsHint`). Le détail est dans [contexte servi](contexte-servi.md).
+
+### Relever les commentaires
+
+Un assistant relève ce qui est nouveau en un appel, au lieu d'ouvrir chaque page ou de relire tout à chaque fois (`server/comments/list.ts`).
+
+- **`comment.list` sans `path`** rend les fils ouverts destinés à la personne, toutes pages confondues : les non lus d'abord, puis du plus récent au plus ancien. L'ordre ne dépend pas de ce que son assistant a reçu : plusieurs conversations d'une même personne relèvent sans se gêner.
+- **`awaiting_reply: true`** ne garde que les fils dont le dernier commentaire est d'un autre, ni d'elle ni de son assistant.
+- **`since`** (date et heure) ne garde que les fils où l'on a écrit depuis, les réponses de son propre assistant mises à part ; vaut aussi avec un chemin. Chaque relevé rend la borne à donner au suivant (`as_of`), une minute avant sa lecture : un commentaire écrit pendant le relevé peut revenir, jamais manquer.
+- **Une ligne par fil** sans chemin ou sous un dossier : états, nombre de commentaires, le dernier (qui, quand, 500 caractères au plus) et le lien qui ouvre la page sur le fil. Une page seule rend ses fils entiers. `full` choisit l'autre forme.
+- **Toujours sous le plafond d'une réponse** : autant de fils qu'il en entre (50 en forme courte, 20 entiers), puis `next_cursor`, qui reprend après le dernier fil servi, par sa place dans l'ordre : un fil résolu entre-temps n'en fait sauter aucun. Un fil seul plus long qu'une réponse rend ses derniers commentaires, et dit combien le précèdent.
+
+### Ce que l'assistant a lu
+
+- **Une trace par fil et par personne** (`comment_assistant_reads`, `server/comments/assistant-reads.ts`) : la date du dernier commentaire d'un autre transmis à son assistant, et l'heure de cette transmission. « Lu » veut dire que le texte a été transmis, pas que l'assistant a agi.
+- **Notée quand un fil est servi entier** : par `read` d'une page (d'une page lue en parties, les seuls fils dont la partie porte la fin), par `comment.list` et par la réponse de `comment.add`. La forme courte ne compte que si le dernier commentaire y est entier et s'il était le seul à recevoir. Pas par `context`, qui ne sert aucun texte de fil, ni par un appel que l'écran d'un hôte fait sans conversation, ni pour l'équipe plateforme entrée sans être membre. L'heure n'avance qu'avec un commentaire de plus.
+- **À l'écran**, la carte du fil dit « Lu par votre assistant » et quand, et l'îlot de l'accueil le dit à côté de « Non lu ». Un commentaire d'un autre arrivé depuis retire la mention. Le fil **reste non lu** tant que la personne n'a pas ouvert la page.
+- **Cette mention n'est montrée qu'à elle** ; la base ne rend à chacun que ses lignes. Le journal, lui, montre toujours les lectures de page selon ses propres règles ([journal et retours](journal-et-retours.md)) : qui le consulte et lit la page y voit l'appel `read` de la personne sur cette page, avec son heure.
+- **À l'assistant**, `comment.list` dit de chaque fil « unread by the user » et « new to you ».
 
 ### À qui un fil est destiné
 
@@ -101,7 +120,7 @@ Jamais son auteur ; un commentaire écrit par un assistant prévient comme un au
 
 ### L'accueil
 
-L'îlot « Commentaires » (`CommentairesSuivis`, lu par `homeComments`) est dans la colonne de droite, au-dessus de « Lancer avec Claude » : les fils ouverts destinés à la personne, non lus d'abord et marqués, puis du plus récent au plus ancien, dix au plus et une ligne qui dit combien restent ; chaque ligne ouvre la page sur son fil (`?fil=<identifiant>`), nomme la page, l'auteur du dernier commentaire d'un autre et son extrait (120 caractères), sur toute la largeur. Sans fil, l'îlot n'est pas rendu. « Non lu » se lit sur la dernière visite de la page à l'écran (`node_views.last_at`), sans table de plus : ouvrir la page marque ses fils comme lus, une lecture par l'assistant ne compte pas. La place de l'îlot dans la coque est décrite dans [écrans et coque](ecrans-et-coque.md).
+L'îlot « Commentaires » (`CommentairesSuivis`, lu par `homeComments`) est dans la colonne de droite, au-dessus de « Lancer avec Claude » : les fils ouverts destinés à la personne, non lus d'abord et marqués, puis du plus récent au plus ancien, dix au plus et une ligne qui dit combien restent ; chaque ligne ouvre la page sur son fil (`?fil=<identifiant>`), nomme la page, l'auteur du dernier commentaire d'un autre et son extrait (120 caractères), sur toute la largeur. Sans fil, l'îlot n'est pas rendu. « Non lu » se lit sur la dernière visite de la page à l'écran (`node_views.last_at`), sans table de plus : ouvrir la page marque ses fils comme lus, une lecture par l'assistant ne compte pas (§ Ce que l'assistant a lu). La place de l'îlot dans la coque est décrite dans [écrans et coque](ecrans-et-coque.md).
 
 ## Décisions et alternatives écartées
 
@@ -120,7 +139,9 @@ L'îlot « Commentaires » (`CommentairesSuivis`, lu par `homeComments`) est dan
 - **Un objet sans page** (« n nouveaux commentaires sur vos pages ») et **un lien vers la page sans fil** : l'email ne se lisait pas sans l'ouvrir, et la page n'ouvrait le panneau que sur un fil non lu, dès 1 024 px, donc jamais sur un téléphone. Écartés pour l'objet qui nomme la page et le lien `?fil=`. **Une ancre `#fil-…`** à la place du paramètre : le fragment se perd au retour de la connexion chez l'émetteur, qui ne rend que le chemin et la requête. Écartée.
 - **Un envoi au passage d'une requête**, quand la fenêtre est échue : « un par heure » dépendrait du trafic. Écarté pour la commande de l'hôte, comme la purge du journal.
 - **La logique de l'email dans `server/`** : la commande, en Node natif, ne charge pas un module TypeScript. Écartée pour des `.mjs` sous `cli/`, que `server/` importe (une seule règle des destinataires).
-- **Une table d'état lu par fil** : « non lu » se lit sur `node_views`. Écartée en V1.
+- **Une table d'état lu par fil** : « non lu » se lit sur `node_views`. Écartée en V1, et toujours pour la personne ; reprise le 29/12/2026 pour la seule lecture par son assistant.
+- **Montrer à l'auteur d'un commentaire que l'assistant l'a lu** : ce serait un accusé de réception. Écarté.
+- **Marquer le fil lu pour la personne quand son assistant l'a lu** : elle le manquerait si l'assistant n'en parle pas. Écarté.
 - **L'encart ouvert à l'arrivée tant qu'un fil est ouvert, dans une colonne de droite** : abandonné à la refonte de l'écran d'un contenu (D8) ; la colonne revenait sur chaque page commentée. Le panneau ne s'ouvre seul que pour un fil non lu.
 - **« Un fil qui attend la personne » lu à l'écran sur ses propres commentaires** (un fil ouvert où elle n'a rien écrit) : abandonné pour le « non lu » servi par le moteur ; un fil déjà lu sans réponse rouvrait le panneau à chaque visite.
 - **Le « non lu » lu par l'écran une fois hydraté** (`GET comments?path=` seul) : écarté ; la visite en cours, comptée après la réponse, est déjà là, et aucun fil ne serait non lu.
@@ -141,6 +162,7 @@ Canaux qui restent ouverts, voulus ou acceptés :
 
 - **Tout lecteur d'une page lit tous ses fils**, résolus compris, avec le nom de chaque auteur et de qui a résolu, et la liste des autres lecteurs de la page (pour les mentionner). Un commentaire n'est pas un message privé.
 - **Le journal garde le texte d'un commentaire** écrit ou modifié, à l'écran (`POST comments`, `PATCH comments/<id>`) comme par `comment.add` et `comment.edit`, dans les arguments de la ligne (bornés comme tout argument, [journal et retours](journal-et-retours.md)) : supprimer le commentaire ne l'en retire pas avant la purge du journal.
+- **« Lu par votre assistant » est une indication** : la base ne sait pas par quelle porte vient une session, et une personne pourrait écrire sa propre trace ; elle est seule à la lire.
 - **La RLS ne peut pas vérifier `via_assistant`** : la base ne sait pas par quelle porte vient une session. Une personne qui écrirait la table avec son seul jeton poserait ou tairait la marque sur ses propres commentaires ; la signature « Assistant de <nom> » est une indication, pas une preuve. De même `mentions` et `to_assistant` sont lus par le service, non contrôlés par la base.
 - **Le premier commentaire d'un fil emporte les réponses des autres** quand son auteur le supprime ; la confirmation le dit.
 - **L'objet de l'email nomme la page et l'organisation**, et le lien porte l'identifiant du fil : seulement pour une page que la personne lit à l'envoi, comme le reste de l'email ; le titre reste dans sa boîte après la perte du droit de lire.
@@ -149,6 +171,8 @@ Canaux qui restent ouverts, voulus ou acceptés :
 
 ## Écart avec le code
 
+- L'email groupé cite encore ce que l'assistant a lu. Décidé, à écrire : ne plus le citer, sauf un commentaire qui mentionne la personne, qui part toujours.
+- `comment.list` lit au plus 1 000 fils par relevé (sans chemin, les plus récemment ouverts) et dit « or more » quand il les atteint ; `since` ne compte que ceux où l'on a écrit depuis. L'accueil en lit 200.
 - `managersOf` lit les règles « Accès complet » de la page et de ses ancêtres sans le calcul des niveaux : une règle plus proche qui baisse la personne, une règle de la racine sous une équipe, ou un responsable nommé par une règle, la laissent prévenue d'un nouveau fil tant qu'elle lit la page.
 - Le refus d'écriture propose `comment.add` avec `block` et `quote` sur tout nœud que l'appelant lit, tableau compris, qui ne se commente qu'en entier : l'assistant l'apprend au refus de `comment.add`, qui dit de commenter la page entière.
 - Aucun essai avec un vrai assistant : les textes servis (`read`, `comment.*`, `context`) sont prouvés par tests, pas par une conversation ; les requêtes de référence des commentaires ne sont pas jouées.
@@ -156,7 +180,7 @@ Canaux qui restent ouverts, voulus ou acceptés :
 - `server/database.ts` a été complété à la main pour les quatre tables ; il est à régénérer par `pnpm db:types`.
 - L'export puis l'import d'une organisation avec ses fils est prouvé en unitaire (le plan) ; l'aller-retour entre deux bases n'est pas vérifié.
 - La pseudonymisation des noms d'auteurs et des mentions servis à un assistant n'a pas de test propre : elle repose sur la règle générale de la porte ([pseudonymisation](pseudonymisation.md)).
-- Hors V1, non faits : commenter une ligne de tableau ; `find` dans les commentaires ; un état lu par fil ; l'export des fils avec une page et leur copie à la duplication ; un réglage de notification par personne ; un lien de l'email qui ouvre la page sur le fil.
+- Hors V1, non faits : commenter une ligne de tableau ; `find` dans les commentaires ; l'export des fils avec une page et leur copie à la duplication ; un réglage de notification par personne ; un lien de l'email qui ouvre la page sur le fil.
 - Une résolution encore non validée pendant qu'une réponse s'écrit ne la retient pas : la réponse entre, écrite sur un fil lu ouvert, et la résolution suit. Aucun verrou n'est pris sur le fil : la policy de modification de `comment_threads` cacherait la ligne verrouillée à un simple lecteur.
 ## Questions ouvertes
 
@@ -166,6 +190,8 @@ Canaux qui restent ouverts, voulus ou acceptés :
 
 ## Historique
 
+- 2026-12-29 : `comment.list` relève en un appel les commentaires nouveaux (`since`) ou en attente d'une réponse (`awaiting_reply`), en une ligne par fil, avec une suite par curseur — demandé par Alexis : ses assistants relèvent eux-mêmes les commentaires au lieu qu'il leur transmette ses notifications.
+- 2026-12-29 : la personne voit ce que son assistant a lu de chaque fil, et `comment.list` sans chemin rend ses nouveaux commentaires ; un fil lu par l'assistant reste non lu, et une mention part toujours par email — demandé par Alexis, décidé par JB (source : ticket #508 et ses réponses du 29/12/2026).
 - 2026-12-11 : l'objet de l'email groupé nomme la page, l'organisation, l'auteur et la mention ; chaque fil a son bouton, qui ouvre la page sur lui (`?fil=`), à toute largeur, comme les lignes de l'îlot de l'accueil — demandé par Alexis (source : signalement du 11/12/2026, un email reçu qui ne disait ni la page ni un lien menant au commentaire).
 - 2026-11-27 : le panneau s'ouvre à l'arrivée sur un fil non lu, et la pastille du bouton le marque : le « non lu » de l'accueil, servi par fil à l'écran de la page et lu avant que la visite ne compte — décidé par JB (source : réponse de JB du 27/11/2026 à la question D8 posée au moteur, « servir le vrai non lu »).
 - 2026-11-27 : l'encart de la colonne de droite devient un panneau ouvert à la demande depuis l'en-tête, à droite du texte dès 1 024 px, en tiroir dessous ; ouvert à l'arrivée seulement quand un fil attend la personne ; la pastille des fils d'un bloc devient neutre et ses gestes un groupe au survol — décidé par JB (source : décision D8 du brief de la refonte de l'écran d'un contenu, 27/11/2026, maquette validée).

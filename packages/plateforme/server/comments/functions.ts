@@ -10,21 +10,15 @@ import {
   commentListArgsSchema,
   commentResolveArgsSchema,
   type CommentAddArgs,
-  type CommentThreadView,
 } from "../../schemas"
-import { ACCESS_LEVELS, describeOwner } from "../access"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import { PlatformError } from "../errors"
-import { resolveBlockRef, type DocBlock } from "../nodes/document"
-import { plural } from "../nodes/op-kit"
+import { resolveBlockRef } from "../nodes/document"
 import { loadBlocks } from "../nodes/store"
-import { ownerOf } from "../nodes/view"
 import { deleteComment, deletionPreview, editComment } from "./comments"
-import { blockRefs, NOT_PAGE_CONTENT, threadText, waitingCount, type ServedThreads } from "./served"
-import { commentedNode, listComments, postComment, setThreadStatus, threadsUnder, type CommentedNode } from "./threads"
-
-/** Fils servis au plus par `comment.list` (texte et données). */
-const THREADS_LISTED = 20
+import { handed, listThreads, servedThreads } from "./list"
+import { threadText } from "./served"
+import { commentedNode, postComment, setThreadStatus, type CommentedNode } from "./threads"
 
 /** Caractères d'un commentaire cités au plus par le récapitulatif de `comment.delete`. */
 const QUOTED_CHARS = 200
@@ -33,107 +27,18 @@ const UNKNOWN_PATH = "Unknown path: not a page you can read."
 
 const CHANGED = "The comments changed meanwhile: read them again, then retry."
 
-/**
- * Ce qu'il faut pour servir les fils d'un nœud : la référence courte de chaque bloc publié, lue seulement si un fil
- * commente un bloc, et qui écrit la page quand l'appelant ne fait que la lire et qu'un fil attend un assistant.
- */
-async function servedThreads(context: FunctionContext, node: CommentedNode, threads: readonly CommentThreadView[]): Promise<ServedThreads> {
-  const { db, identity } = context
-  const blocks: DocBlock[] = threads.some((thread) => thread.block !== null) ? await loadBlocks(db, node.id, "published") : []
-  const reader = node.level < ACCESS_LEVELS.write && waitingCount(threads) > 0
-  const owner = reader ? await ownerOf(db, node.id) : null
-  return {
-    path: node.path,
-    prefix: identity.org.prefix,
-    refOf: blockRefs(blocks),
-    writers: reader ? await describeOwner(db, identity, owner ?? { kind: "org", teamId: null, userId: null }) : null,
-    commentIds: true,
-  }
-}
-
-/** Ce que `comment.list` rend d'un fil en données : où il porte, son état, et combien de commentaires. */
-function threadData(thread: CommentThreadView, served: ServedThreads) {
-  return {
-    id: thread.id,
-    status: thread.status,
-    block: thread.block === null ? null : served.refOf(thread.block),
-    anchor: thread.anchor,
-    waiting_assistant: thread.waitingAssistant,
-    can_resolve: thread.canResolve,
-    comments: thread.comments.length,
-  }
-}
-
-type ListArgs = { path: string; status: "open" | "resolved" | "all"; under: boolean }
-
-async function list(context: FunctionContext, args: ListArgs): Promise<FunctionOutput> {
-  if (args.under) return listUnder(context, args)
-  const { db, identity } = context
-  const node = await commentedNode(db, identity, args.path)
-  const view = await listComments(db, identity, node.path)
-  const wanted = args.status === "all" ? view.threads : view.threads.filter((thread) => thread.status === args.status)
-  const shown = wanted.slice(0, THREADS_LISTED)
-  const served = await servedThreads(context, node, shown)
-  const which = args.status === "all" ? "" : `${args.status} `
-  const more = wanted.length - shown.length
-  const text = [
-    wanted.length === 0
-      ? `No ${which}comment thread on ${node.path}.`
-      : `${wanted.length} ${which}comment ${plural(wanted.length, "thread")} on ${node.path} (${waitingCount(wanted)} waiting for an assistant), ${NOT_PAGE_CONTENT}`,
-    ...shown.map((thread) => threadText(thread, served)),
-    ...(more > 0 ? [`… and ${more} more: resolve some, or read the others on the screen.`] : []),
-  ].join("\n\n")
-  const data = {
-    path: node.path,
-    threads_total: wanted.length,
-    waiting_assistant: waitingCount(wanted),
-    threads: shown.map((thread) => threadData(thread, served)),
-  }
-  return { text, data }
-}
-
-/**
- * `comment.list` avec `under` : les fils des pages lues sous le chemin (`threadsUnder`), groupés par page, chacun avec ses
- * appels à l'adresse de sa page, puis le compte de ceux qui ne sont pas servis et comment les lire.
- */
-async function listUnder(context: FunctionContext, args: ListArgs): Promise<FunctionOutput> {
-  const { db, identity } = context
-  const found = await threadsUnder(db, identity, args.path, args.status === "all" ? null : args.status)
-  const which = args.status === "all" ? "" : `${args.status} `
-  const pages: { path: string; served: ServedThreads; threads: CommentThreadView[] }[] = []
-  for (const page of found.pages) pages.push({ path: page.node.path, served: await servedThreads(context, page.node, page.threads), threads: page.threads })
-  const shown = pages.reduce((count, page) => count + page.threads.length, 0)
-  const more = found.total - shown
-  const listOne = `${identity.org.prefix}_call {"function": "comment.list", "arguments": {"path": "<page>"}}`
-  const text = [
-    found.total === 0
-      ? `No ${which}comment thread under ${found.path}.`
-      : `${found.total} ${which}comment ${plural(found.total, "thread")} under ${found.path}, on the pages the user reads, ${NOT_PAGE_CONTENT}`,
-    ...pages.flatMap((page) => [`On ${page.path}:`, ...page.threads.map((thread) => threadText(thread, page.served))]),
-    ...(more > 0 ? [`… and ${more} more: list a page with ${listOne}, or a folder below with under: true.`] : []),
-  ].join("\n\n")
-  const data = {
-    path: found.path,
-    under: true,
-    threads_total: found.total,
-    threads_shown: shown,
-    pages: pages.map((page) => ({ path: page.path, threads: page.threads.map((thread) => threadData(thread, page.served)) })),
-  }
-  return { text, data }
-}
-
 export const commentList = defineFunction({
   name: "comment.list",
   connector: "comment",
   class: "read",
   origin: "paquet",
   description:
-    "Lists the comment threads of a page, procedure or table, the open ones by default: where each thread sits (a block by its short reference, or the page), its quote, its comments with their author and date, whether it waits for an assistant, and the exact calls to reply and to resolve. Use it when the user asks what was commented or what is left to handle on a page, or, with under: true on a folder, on all the pages it holds; or to get the id of one of their comments before comment.edit or comment.delete. Reading the page already serves its open threads. In French: commentaires, fils, remarques, relecture, propositions de modification.",
+    "Lists the comment threads of a page, procedure or table, the open ones by default, or, without a path, the open threads meant for the user on all pages, the unread ones first. For one page: where each thread sits (a block by its short reference, or the page), its quote, its comments with their author and date, whether it waits for an assistant, and the exact calls to reply and to resolve. Without a path, or with under: true on a folder: one line per thread, with its page, last comment, author, date and link. Use it without a path when the user asks for their new comments or for those waiting for their reply (awaiting_reply), and with since for what is new since the last time; with one, when they ask what was commented or what is left to handle on a page or in a folder, or to get the id of one of their comments before comment.edit or comment.delete. Reading the page already serves its open threads. In French: mes nouveaux commentaires, commentaires récents, en attente de ma réponse, fils, remarques, relecture, propositions de modification.",
   schema: commentListArgsSchema,
-  examples: [{ path: "ventes/devis" }, { path: "ventes/devis", status: "all" }, { path: "ventes", under: true }],
-  refusals: [UNKNOWN_PATH],
+  examples: [{}, { awaiting_reply: true, since: "2026-12-29T08:00:00Z" }, { path: "ventes/devis" }, { path: "ventes/devis", status: "all" }, { path: "ventes", under: true }],
+  refusals: [UNKNOWN_PATH, "A cursor of another list, or unreadable: start again without cursor."],
   next: ["comment.add", "comment.resolve"],
-  run: (context, args) => list(context, args),
+  run: listThreads,
 })
 
 /** Le bloc publié que désigne une référence courte, par son identifiant ; inconnue ou partagée par plusieurs blocs : refusée. */
@@ -151,6 +56,7 @@ async function add(context: FunctionContext, args: CommentAddArgs): Promise<Func
   const block = args.block === undefined ? undefined : await blockOf(context, node, args.block)
   const { data, teamId } = await postComment(db, identity, { path: node.path, thread: args.thread, block, quote: args.quote, text: args.text }, "assistant")
   const served = await servedThreads(context, node, [data.thread])
+  await handed(context, [data.thread])
   const done = data.created ? `Comment thread ${data.thread.id} opened on ${node.path}.` : `Reply added to thread ${data.thread.id} of ${node.path}.`
   return {
     text: `${done}\n\n${threadText(data.thread, served)}`,

@@ -18,7 +18,7 @@ import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { spyDb, SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261113180000"
+const VERSION = "20261229192000"
 const pending = (await pendingMigrations()).includes(VERSION)
 
 const NETWORK_TIMEOUT = 60_000
@@ -113,6 +113,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       excerpt: `@${o.people.lea.name} peux-tu confirmer la remise ?`,
       at: null,
       unread: true,
+      assistantReadAt: null,
     })
   })
 

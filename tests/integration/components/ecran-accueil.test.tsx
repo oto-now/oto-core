@@ -300,6 +300,7 @@ describe("home comments", () => {
     excerpt: "Le tarif de base est-il à jour ?",
     at: "2026-09-26T08:00:00Z",
     unread: false,
+    assistantReadAt: null,
     ...surcharge,
   })
 
@@ -330,6 +331,17 @@ describe("home comments", () => {
     expect(gauche).toContainElement(principal)
     expect(gauche).not.toContainElement(ilotDesCommentaires)
     expect(droite).toContainElement(ilotDesCommentaires)
+  })
+
+  it("should keep a thread unread once the assistant read it, and say so in words; a thread the person read says nothing of it", () => {
+    const lus = { assistantReadAt: "2026-09-26T09:00:00Z" }
+    monter({ data: { ...DONNEES, commentaires: { data: { threads: [fil("a", { ...lus, unread: true }), fil("b", lus)], more: 0 } } } })
+
+    const liens = within(screen.getByRole("region", { name: "Commentaires" })).getAllByRole("link")
+    expect(liens.map((lien) => [/Non lu/.test(lien.textContent ?? ""), /Lu par votre assistant/.test(lien.textContent ?? "")])).toEqual([
+      [true, true],
+      [false, false],
+    ])
   })
 
   it.each([

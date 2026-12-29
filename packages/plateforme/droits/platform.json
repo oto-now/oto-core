@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229170900_v4_0_0",
+  "derniere_migration": "20261229192000_platform_commentaires_lus_par_l_assistant",
   "roles": [
     "PUBLIC",
     "anon",
@@ -151,6 +151,23 @@
             "text",
             "type",
             "updated_by"
+          ]
+        }
+      }
+    },
+    "platform.comment_assistant_reads": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "last_comment_at",
+            "org_id",
+            "thread_id",
+            "user_id"
+          ],
+          "UPDATE": [
+            "last_comment_at",
+            "read_at"
           ]
         }
       }

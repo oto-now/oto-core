@@ -14,9 +14,13 @@ import { inTransaction } from "../errors"
 import type { Identity } from "../identity"
 import { cut } from "../journal"
 import { memberNames } from "../nodes/view"
+import { assistantReadAt, writtenAfter } from "./assistant-reads"
 
 /** Fils lus au plus, les plus récemment ouverts, avant la règle et le filtre de lecture. */
 const FOLLOWED_THREADS = 200
+
+/** Le même plafond pour `comment.list`, qui parcourt tout par parties. */
+export const LISTED_THREADS = 1000
 
 /** Un commentaire d'un fil, tel que la règle le lit. */
 type RuledComment = { author: string | null; mentions: readonly string[] }
@@ -59,8 +63,12 @@ export function unreadBy(person: string, thread: SeenThread): boolean {
  */
 export type OtherComment = { author: string | null; viaAssistant: boolean; text: string; at: string; unseen: boolean; fresh: boolean }
 
-/** Un fil ouvert destiné à la personne, sur une page qu'elle lit : les commentaires des autres, du plus ancien au plus récent. */
-export type FollowedThread = { id: string; node: { id: string; path: string; kind: string; title: string }; others: OtherComment[] }
+/**
+ * Un fil ouvert destiné à la personne, sur une page qu'elle lit : les commentaires des autres, du plus ancien au plus
+ * récent ; `assistantReadAt` : quand son assistant les a tous reçus, nul s'il lui en reste un à lire ; `awaiting` : le
+ * dernier commentaire est d'un autre, ni d'elle ni de son assistant.
+ */
+export type FollowedThread = { id: string; node: { id: string; path: string; kind: string; title: string }; others: OtherComment[]; assistantReadAt: string | null; awaiting: boolean }
 
 type Row = {
   thread_id: string
@@ -80,6 +88,7 @@ type Row = {
   at: string
   unseen: boolean
   fresh: boolean
+  assistant_read_at: string | null
 }
 
 /**
@@ -88,9 +97,10 @@ type Row = {
  * `node_owner`, l'équipe qu'il mène, une règle « Accès complet » de la page ou d'un ancêtre qui le vise),
  * `FOLLOWED_THREADS` au plus, avec leurs commentaires dans l'ordre et sa dernière visite de chaque page ; puis la règle
  * (`concerns`) et les niveaux en un lot. `since` : la borne de `fresh` (texte, converti dans la requête), nulle pour
- * l'accueil, qui ne la lit pas.
+ * l'accueil, qui ne la lit pas. `within` élargit le plafond et ne garde que les fils où l'on a écrit depuis `writtenSince`
+ * (`writtenAfter`, dans la requête : le plafond ne compte qu'eux).
  */
-export async function followedThreads(db: PlatformDb, identity: Identity, since: string | null): Promise<FollowedThread[]> {
+export async function followedThreads(db: PlatformDb, identity: Identity, since: string | null, within: { limit: number; writtenSince: string | null } = { limit: FOLLOWED_THREADS, writtenSince: null }): Promise<FollowedThread[]> {
   const org = identity.org.id
   const me = identity.user.id
   const led = identity.teams.filter((team) => team.role === "lead").map((team) => team.id)
@@ -115,15 +125,18 @@ export async function followedThreads(db: PlatformDb, identity: Identity, since:
          and (t.created_by = ${me} or (o.owner_kind = 'org' and ${admin}::boolean) or (o.owner_kind = 'team' and o.owner_team_id = any(${led}::uuid[]))
               or (o.owner_kind = 'user' and o.owner_user_id = ${me}) or fa.full_access
               or exists (select 1 from platform.comments c where c.thread_id = t.id and (c.author = ${me} or ${me}::uuid = any(c.mentions))))
+         and ${writtenAfter(sql, me, within.writtenSince)}
        order by t.created_at desc, t.id
-       limit ${FOLLOWED_THREADS}
+       limit ${within.limit}
     )
     select f.id as thread_id, f.created_by as thread_author, f.node_id, f.path, f.kind, f.title, f.owner_kind, f.owner_user, f.led, f.full_access,
            c.author, c.mentions::text[] as mentions, c.text, c.via_assistant, to_json(c.created_at) #>> '{}' as at,
            (f.seen_at is null or c.created_at > f.seen_at) as unseen,
-           coalesce(c.created_at > ${since}::text::timestamptz, false) as fresh
+           coalesce(c.created_at > ${since}::text::timestamptz, false) as fresh,
+           case when c.created_at <= r.last_comment_at then to_json(r.read_at) #>> '{}' end as assistant_read_at
       from followed f
       join platform.comments c on c.thread_id = f.id
+      left join platform.comment_assistant_reads r on r.thread_id = f.id and r.user_id = ${me}
      order by c.created_at, c.id`)
   const byThread = new Map<string, Row[]>()
   for (const row of rows) byThread.set(row.thread_id, [...(byThread.get(row.thread_id) ?? []), row])
@@ -152,6 +165,8 @@ export async function followedThreads(db: PlatformDb, identity: Identity, since:
       others: comments
         .filter((comment) => comment.author !== me)
         .map((comment) => ({ author: comment.author, viaAssistant: comment.via_assistant, text: comment.text, at: comment.at, unseen: comment.unseen, fresh: comment.fresh })),
+      assistantReadAt: assistantReadAt(me, comments),
+      awaiting: comments[comments.length - 1].author !== me,
     }))
 }
 
@@ -175,6 +190,7 @@ export function homeCommentsOf(threads: readonly FollowedThread[], nameOf: (user
         excerpt: cut(last.text.replace(/\s+/g, " ").trim(), HOME_COMMENT_EXCERPT_CHARS),
         at: last.at,
         unread: thread.others.some((comment) => comment.unseen),
+        assistantReadAt: thread.assistantReadAt,
       },
     ]
   })

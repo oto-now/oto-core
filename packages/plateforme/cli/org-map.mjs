@@ -189,6 +189,7 @@ export const LEFT = {
   ctx: 'les codes des conversations, qui ne servent plus',
   lexicon: 'les mots de la recherche, tirés du contenu exporté',
   jobs: 'tâches techniques en cours, chiffrées',
+  comment_assistant_reads: 'ce que l’assistant de chacun a lu des commentaires, que la personne seule peut voir',
   comment_mails: 'suivi technique des courriels',
   comment_mail_items: 'suivi technique des courriels',
   file_removals: 'file technique du stockage',
