@@ -31,6 +31,11 @@ export const placeNodeSchema = z.strictObject({ path: nodePathSchema, after: nod
 
 export type PlaceNodeInput = z.infer<typeof placeNodeSchema>
 
+/** `POST nodes/favorite` : garder un contenu dans ses favoris, ou l'en retirer. */
+export const nodeFavoriteSchema = z.strictObject({ path: nodePathSchema, favorite: z.boolean() })
+
+export type NodeFavoriteInput = z.infer<typeof nodeFavoriteSchema>
+
 /** `GET nodes/impact?path=&new_path=` (AC-b7) : le déplacement dont on veut l'effet, comme `nodes/move`. */
 export const moveImpactQuerySchema = z.strictObject({ path: nodePathSchema, new_path: nodePathSchema })
 

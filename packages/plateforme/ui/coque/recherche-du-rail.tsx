@@ -17,14 +17,16 @@ export type RechercheDuRailProps = {
   handle: string | null
   adresses: AdressesDuRail
   administre: boolean
+  /** La loupe seule, sur la ligne de l'organisation ; absent, le champ. */
+  compact?: boolean
 }
 
-export function RechercheDuRail({ arbre, handle, adresses, administre }: RechercheDuRailProps) {
+export function RechercheDuRail({ arbre, handle, adresses, administre, compact }: RechercheDuRailProps) {
   const [ouverte, setOuverte] = useState(false)
   const sections = arbre ? sectionsDeLArbre(arbre.tree, arbre.equipes, handle) : null
   return (
     <>
-      <RailSearch onOpen={() => setOuverte(true)} />
+      <RailSearch compact={compact} onOpen={() => setOuverte(true)} />
       <PaletteDeRecherche open={ouverte} onClose={() => setOuverte(false)} ecrans={ecransPermis(adresses, administre)} sections={sections} prefixe={adresses.pages} />
     </>
   )

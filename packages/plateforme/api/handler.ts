@@ -113,7 +113,10 @@ type Route = {
   handle: (context: RouteContext) => Promise<RouteResult>
   /** Cible journalisée quand le service échoue : celle de la requête validée, sinon `null`. */
   target?: (request: { params: string[]; body: unknown; db: PlatformDb; identity: Identity }) => string | null | Promise<string | null>
-  /** Une lecture (`GET`) qui écrit pourtant : sa ligne de journal part comme celle d'une mutation. */
+  /**
+   * Sans elle, une mutation se journalise et une lecture non. `true` : une lecture (`GET`) qui écrit pourtant. `false` :
+   * un geste privé, que le journal lu par qui administre ne doit pas dire (les favoris).
+   */
   journaled?: boolean
   /**
    * Liste blanche des arguments journalisés, tirée de l'adresse, du corps et, servie, de la réponse, au lieu du corps
@@ -386,7 +389,7 @@ export async function handlePlateforme(request: Request, options: PlatformReques
     const links = await requestLinks(options, key, identity.org)
     const context = { db, identity, request, origin, linkOrigin: links.origin, ...(links.params ? { linkParams: links.params } : {}), defer: options.defer }
     const called = { method, tool: match.tool, identity, started, userAgent: request.headers.get("user-agent") }
-    const journals = MUTATIONS.has(method) || match.route.journaled === true
+    const journals = match.route.journaled ?? MUTATIONS.has(method)
     let mark: string | undefined
     const begin = async (body: Json | undefined, target: string | null) => {
       mark = await startGesture(db, startedLine(body, target, called))

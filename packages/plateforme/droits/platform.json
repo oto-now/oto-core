@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229190000_platform_taches_sous_le_role_du_serveur",
+  "derniere_migration": "20261229191000_platform_favoris",
   "roles": [
     "PUBLIC",
     "anon",
@@ -461,6 +461,18 @@
             "summary",
             "title",
             "updated_by"
+          ]
+        }
+      }
+    },
+    "platform.node_favorites": {
+      "authenticated": ["DELETE", "SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "node_id",
+            "org_id",
+            "user_id"
           ]
         }
       }

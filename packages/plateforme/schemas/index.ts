@@ -254,8 +254,8 @@ export type {
   ShareView,
   TrashItem,
 } from "./node-gestures"
-export type { NodeSpaceInput, PublicTable, SpaceChangeImpact, SpacePass } from "./node-gestures"
-export { nodeSpaceSchema, PUBLIC_TABLE_ROWS_MAX } from "./node-gestures"
+export type { NodeFavoriteInput, NodeSpaceInput, PublicTable, SpaceChangeImpact, SpacePass } from "./node-gestures"
+export { nodeFavoriteSchema, nodeSpaceSchema, PUBLIC_TABLE_ROWS_MAX } from "./node-gestures"
 export { nodeAccessArgsSchema, nodePublicLinkArgsSchema, nodeShareArgsSchema } from "./share-functions"
 export type { NodePublicLinkArgs, NodeShareArgs } from "./share-functions"
 // E10-S01 : Markdown et CSV. Le fichier d'une page (export et import), la lecture, la déduction, le contrôle et

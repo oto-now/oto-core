@@ -1111,6 +1111,10 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   organisation, un membre ou un commentaire supprimé au même instant n'y écrit rien, sans arrêter le passage. Additif ;
   aucune table, colonne, policy ni index. Le paquet sans elle échoue sur ces deux commandes seules ; un paquet plus ancien
   avec elle ne les appelle pas. Rien à relancer avant. Rollback dans le fichier.
+- `20261229191000_platform_favoris.sql` (écrans et coque, § Rail et menus) : table `node_favorites`, une ligne par personne
+  et par contenu, lue, ajoutée et retirée par elle seule, sur un contenu qu'elle lit ; elle part avec la personne ou le
+  contenu (cascades). Additive, aucune ligne réécrite : le paquet précédent marche avec, sauf `org export`, qui refuse une
+  table inconnue. **Elle s'applique avant que le nouveau code serve** : sans elle, l'arbre du rail ne se lit pas. Rien à relancer avant. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
