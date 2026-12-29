@@ -161,6 +161,16 @@ describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the
     expect([url, JSON.parse(String(init?.body))]).toEqual(["/api/platform/hosted-link", { connector: "reseau", return_to: ICI, terms: { version: "v1", locale: "en", checks: ["mien", "lu"] } }])
   })
 
+  it("should turn each https address of the text into a link, the punctuation after it left out, every word unchanged", () => {
+    const text = "Lisez https://exemple.test/conditions?langue=fr.\nPuis (https://exemple.test/regles), jamais http://exemple.test/a."
+    const { container } = render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape({ ...TEXTE, text })} reessayer={ICI} />)
+    const paragraph = container.querySelector("p[lang]")
+    expect([...(paragraph?.querySelectorAll("a") ?? [])].map((link) => [link.getAttribute("href"), link.textContent, link.target, link.rel])).toEqual(
+      ["https://exemple.test/conditions?langue=fr", "https://exemple.test/regles"].map((address) => [address, address, "_blank", "noopener noreferrer"]),
+    )
+    expect(paragraph?.textContent).toBe(text)
+  })
+
   it("should show the title and the button of the host, no box ticked in advance, and close the button again when one is unticked", () => {
     render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape({ ...TEXTE, title: "Relier votre compte", button: "Relier" })} reessayer={ICI} />)
     expect(screen.getByRole("heading", { name: "Relier votre compte" })).toBeInTheDocument()
