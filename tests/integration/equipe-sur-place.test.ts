@@ -8,6 +8,7 @@ import path from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { nodeDecisions } from "../../packages/plateforme/server/access"
 import type { FunctionContext } from "../../packages/plateforme/server/catalog/define"
+import { transferOwner } from "../../packages/plateforme/server/admin/nodes"
 import { resolveIdentity } from "../../packages/plateforme/server/identity"
 import { duplicateNode } from "../../packages/plateforme/server/nodes/duplicate"
 import { findNode } from "../../packages/plateforme/server/nodes/lookup"
@@ -236,6 +237,19 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "folder turned into a team" : `f
     await seed.admin`update platform.node_shares set revoked_at = now() where org_id = ${ref.org.id}`
     expect(await share(true)).toMatchObject({ reason: "holds_team" })
     expect(await share(false)).toBeNull()
+  })
+
+  it("should keep the folder of a team and its Contexte in its space at any level, for the administrator too", async () => {
+    const ref = await fresh([])
+    const ada = await session(ref, "ada")
+    await teamFromFolder(ada.db, ada.identity, { folder: FOLDER, organisation_reads: false })
+    const after = await session(ref, "ada")
+    const mine = `user:${ref.people.ada.email}`
+    const moved = (one: string, owner: string) => refusalOf(transferOwner(after.db, after.identity, { path: one, owner }))
+    for (const owner of ["org", "inherit", mine]) expect(await moved(FOLDER, owner)).toMatchObject({ code: "invalid_arguments", reason: "team_folder" })
+    for (const owner of ["org", mine]) expect(await moved(`${FOLDER}/contexte`, owner)).toMatchObject({ code: "invalid_arguments", reason: "context" })
+    // Une page rangée dedans change d'espace comme avant.
+    expect(await moved(`${FOLDER}/plans`, "org")).toBeNull()
   })
 
   it("should count the pages their own rules leave open to the whole organisation when the folder stops being read", async () => {
