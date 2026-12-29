@@ -9,9 +9,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vites
 import type { AdminDeps } from "../../packages/plateforme/mcp/admin/ops"
 import { CONNECTOR_OPS } from "../../packages/plateforme/mcp/admin/tools/connector"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
+import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { deleteAccount, departedAccountsView } from "../../packages/plateforme/server/connectors/departed-accounts"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { listAccountRules, removeAccountRule, setAccountRule } from "../../packages/plateforme/server/rules"
+import { hostedConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { refusalOf } from "../helpers/porte-d-un-connecteur"
@@ -21,6 +23,8 @@ import { SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg, type SqlUser } fr
 const VERSION = "20261229153000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const [CLOSED, OPEN] = ["gmail", "mail"]
+/** Un connecteur ouvert à l'équipe, aux comptes hébergés. */
+const HOSTED = "crm"
 const WITHHELD =
   "Some accounts of former members are not shown: their connector is closed to the platform team. An administrator of the organisation sees and manages them from their own session."
 
@@ -78,7 +82,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
   beforeAll(async () => {
     vi.spyOn(console, "error").mockImplementation(() => {})
     fx = createLocalFixtures()
-    await fx.admin`insert into platform.connectors (name, label) values ('gmail', 'Gmail'), ('mail', 'Mail') on conflict do nothing`
+    await fx.admin`insert into platform.connectors (name, label) values ('gmail', 'Gmail'), ('mail', 'Mail'), ('crm', 'Hosted Crm') on conflict do nothing`
     o = await fx.buildReferenceOrg()
     const [one, two] = [await fx.createUser({ fullName: "Sam Staff" }), await fx.createUser({ fullName: "Tom Staff" })]
     for (const user of [one, two]) await fx.makeStaff(user.id)
@@ -174,5 +178,19 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
     const own = await left(CLOSED, guest.user.id)
     expect((await listed(guest)).ids).toEqual([open.id, own.id].sort())
     expect(await deleteAccount(guest.db, guest.identity, own.id)).toEqual({ id: own.id, label: own.label })
+  })
+
+  it("should tell the platform team nothing of the hosted account of a member, whose person alone shares it, even with a rule that manages it", async () => {
+    try {
+      registerConnectors([hostedConnector(CLOSED), hostedConnector(HOSTED)])
+      for (const [connector, code, reason] of [[CLOSED, "not_found", undefined], [HOSTED, "forbidden", "owner_only_share"]] as const) {
+        const { id, label } = await left(connector, ada.user.id)
+        await fx.admin`insert into platform.access_rules (org_id, account_id, subject_user_id, level) values (${o.org.id}, ${id}, ${seated.user.id}, 'manage')`
+        const refused = await refusalOf(setAccountRule(seated.db, seated.identity, { accountId: id, subject: { kind: "org" }, level: "read" }))
+        expect([refused.code, refused.details?.reason, refused.message.includes(label)]).toEqual([code, reason, connector === HOSTED])
+      }
+    } finally {
+      registerConnectors([])
+    }
   })
 })
