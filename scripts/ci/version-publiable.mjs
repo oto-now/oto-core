@@ -4,11 +4,13 @@
 // ne peut pas être publié ne se retire qu'à la main : l'erreur doit se voir avant.
 //
 // Usage :
-//   node scripts/ci/version-publiable.mjs --ref <commit> --base <sha> --head <sha>   (pull request : avant le tag)
+//   node scripts/ci/version-publiable.mjs --ref <commit> --head <sha>      (pull request : avant le tag)
 //   node scripts/ci/version-publiable.mjs --ref <commit> --tag v<x.y.z>               (publication : sur le tag)
-// `--ref` : le commit publié (fusion de la pull request, ou commit du tag). Avec `--base` et `--head`, la version
-// est celle du dernier commit de la pull request ; inchangée depuis le point où elle part, rien n'est contrôlé
-// (code 0, aucune sortie `tag`). Sinon : la version du commit publié est celle de la pull request, son tag
+// `--ref` : le commit publié (fusion de la pull request, ou commit du tag). Avec `--head`, la version est celle du
+// dernier commit de la pull request ; inchangée depuis le point où elle part, rien n'est contrôlé (code 0, aucune
+// sortie `tag`). Ce point se calcule, `git merge-base <ref>^1 <head>` : `<ref>^1` est la branche visée telle que la
+// fusion la trouve. `pull_request.base.sha` de GitHub n'est pas lu : il reste en arrière quand la branche visée
+// avance, et une pull request qui la contient déjà passerait pour celle qui monte la version. Sinon : la version du commit publié est celle de la pull request, son tag
 // n'existe pas encore. Dans les deux cas : une seule migration ajoutée depuis le tag précédent (database-patterns.md
 // § Règles, fiche D124), une section `## <version> — ` au CHANGELOG du paquet, rien sous `## Unreleased` et aucun
 // fragment dans `packages/plateforme/changelog.d/` (versés par `pnpm changelog:version`). Sous GitHub Actions, écrit
@@ -52,12 +54,12 @@ export function tagPrecedent(depot, version) {
  * Le verdict d'une version : `{ etat: "inchangee", version }`, `{ etat: "publiable", tag, precedent, migrations }`
  * ou `{ etat: "refusee", raison }`.
  * @param {string} depot
- * @param {{ ref: string, base?: string, head?: string, tag?: string }} options
+ * @param {{ ref: string, head?: string, tag?: string }} options
  */
-export function controler(depot, { ref, base, head, tag }) {
+export function controler(depot, { ref, head, tag }) {
   const version = versionA(depot, ref)
-  if (base && head) {
-    const avant = versionA(depot, git(depot, ["merge-base", base, head]))
+  if (head) {
+    const avant = versionA(depot, git(depot, ["merge-base", `${ref}^1`, head]))
     const apres = versionA(depot, head)
     if (avant === apres) return { etat: "inchangee", version: apres }
     if (version !== apres) return { etat: "refusee", raison: `le commit publié porte ${version}, la pull request ${apres}` }
@@ -92,18 +94,16 @@ function options(argv) {
   const lues = {}
   for (let i = 0; i < argv.length; i += 2) {
     const nom = argv[i]?.replace(/^--/, "")
-    if (!["ref", "base", "head", "tag"].includes(nom) || !argv[i + 1]) return null
+    if (!["ref", "head", "tag"].includes(nom) || !argv[i + 1]) return null
     lues[nom] = argv[i + 1]
   }
-  const pullRequest = lues.base && lues.head && !lues.tag
-  const publication = lues.tag && !lues.base && !lues.head
-  return lues.ref && (pullRequest || publication) ? lues : null
+  return lues.ref && Boolean(lues.head) !== Boolean(lues.tag) ? lues : null
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const lues = options(process.argv.slice(2))
   if (!lues) {
-    console.error("usage: version-publiable.mjs --ref <commit> (--base <sha> --head <sha> | --tag v<x.y.z>)")
+    console.error("usage: version-publiable.mjs --ref <commit> (--head <sha> | --tag v<x.y.z>)")
     process.exit(2)
   }
   const verdict = controler(process.cwd(), lues)
