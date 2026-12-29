@@ -799,7 +799,7 @@ registerConnectors([messagerie.connector], {
   laisser du clair. Les fichiers joints ne sont pas examinés : ils peuvent porter un secret.
 - **Import d'une organisation** : `pnpm exec oto-platform org import --in <dossier déchiffré> --org <slug> --prefix
   <préfixe>` vérifie l'export et dit ce qui viendrait, avec chaque personne rapprochée et son rôle, les
-  règles de gestion et d'écriture, et chaque connecteur privé avec ses hôtes ; `--yes --by <email>`
+  règles de gestion et d'écriture, et chaque connecteur privé avec ses hôtes, cherchés dans le DNS ; `--yes --by <email>`
   crée l'organisation, sous de nouveaux identifiants. Les personnes déjà connues de l'instance y entrent simples
   membres, sauf celles que `--admin <email>` nomme ; ni lien public, ni compte connecté, ni accès de l'équipe de
   l'instance n'est repris. Prévoir environ 700 Mo de mémoire pour 200 000 blocs.

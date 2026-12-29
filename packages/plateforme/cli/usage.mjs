@@ -197,7 +197,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     Crée une organisation neuve depuis l'export d'une autre, archive déchiffrée et ouverte dans un dossier. Vérifie
     tailles, empreintes et chaque ligne, puis dit ce qui viendrait : chaque personne rapprochée et son rôle dans le
     dossier, les règles de gestion et d'écriture qu'il donne, l'exigence du second facteur, chaque connecteur privé avec
-    ses hôtes. Un connecteur privé dont la définition serait refusée à l'enregistrement arrive retiré. Sans --yes,
+    ses hôtes, que l'essai cherche dans le DNS. Un connecteur privé dont la définition serait refusée à l'enregistrement arrive retiré. Sans --yes,
     n'écrit rien. Chaque contenu reçoit un nouvel identifiant. Une personne n'est rapprochée que
     par l'adresse sous laquelle elle s'est déjà connectée ici ; elle entre simple membre, et reprend sa place dans ses
     équipes. Ne reprend ni lien public, ni compte connecté, ni accès de l'équipe de l'instance. Aucun commentaire repris
