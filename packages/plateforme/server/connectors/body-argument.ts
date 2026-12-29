@@ -74,7 +74,8 @@ export function bodyArgumentProblem(fn: ConnectorFunctionDefinition): string | n
   const at = `${fn.name}: request.body ${argument}`
   const properties = isJsonObject(fn.schema.properties) ? fn.schema.properties : {}
   if (!Object.hasOwn(properties, argument)) return `${at} is not an argument of the schema (body_argument_unknown).`
-  if (!strictObject(properties[argument])) {
+  // Un fichier encodé dans le corps (`inlineFiles`, règle 29) : le corps est ce que bâtit son gabarit, pas un objet donné.
+  if (!Object.hasOwn(spec.inlineFiles ?? {}, argument) && !strictObject(properties[argument])) {
     return `${at} must be a strict object: type object, additionalProperties false or free keys { type: "string", personal: true } or { type: ["string", "number", "boolean"], personal: true }, at least one declared property, no patternProperties (body_argument_not_strict).`
   }
   const required = Array.isArray(fn.schema.required) ? fn.schema.required : []

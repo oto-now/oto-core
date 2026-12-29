@@ -25,8 +25,8 @@ import { relatedBody, relatedProblem } from "./multipart-related"
 export type TransitFiles = {
   /** L'adresse des fichiers de l'appelant (`<origine>/f`, relative sans origine), où se lit celui qu'une fonction rend. */
   route: string
-  /** La taille connue du fichier, sans lire ses octets. */
-  size(id: unknown): Promise<number>
+  /** La taille et le type connus du fichier, sans lire ses octets. */
+  about(id: unknown): Promise<{ size: number; mime: string }>
   read(id: unknown): Promise<CallerBytes>
   consume(id: string): Promise<void>
   keep(file: { name: string; bytes: Uint8Array }): Promise<TransitFile>
@@ -40,7 +40,10 @@ export type TransitFiles = {
 export function callerTransitFiles(context: Pick<FunctionContext, "db" | "identity" | "origin" | "ctx">, fn: string): TransitFiles {
   return {
     route: `${context.origin ?? ""}${FILE_ADDRESS}`,
-    size: async (id) => (await callerFile(context.db, context.identity, id)).size,
+    about: async (id) => {
+      const { size, mime } = await callerFile(context.db, context.identity, id)
+      return { size, mime }
+    },
     read: (id) => readCallerBytes(context.db, context.identity, id),
     consume: (id) => expireTransitFile(context.db, context.identity, id),
     keep: (file) => storeTransitFile(context.db, context.identity, { ...file, origin: { kind: "function", function: fn, ctx: context.ctx ?? null } }),
