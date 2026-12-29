@@ -162,6 +162,10 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(mine.data).toMatchObject({ nodes: 2, unreadable: 2, skipped: [] })
     expect(mine.text).toContain("Incomplete: 2 content(s)")
     expect(JSON.stringify(mine)).not.toContain("fermee")
+    // Une page Privée d'une autre personne, rangée sous un dossier partagé : ni comptée, ni dite.
+    await fx.admin`update platform.nodes set owner_kind = 'user', owner_user_id = ${o.people.ada.id}, owner_team_id = null where org_id = ${o.org.id} and path = ${`${base}/fermee/dessous`}`
+    const again = await nodeExportTree.run({ db: marc, identity, ctx: null, origin: `https://${o.host}` }, treeExportArgsSchema.parse({ paths: [base] }) as never)
+    expect(again.data).toMatchObject({ nodes: 2, unreadable: 1 })
     const whole = await exportTree({ paths: [base] })
     expect(whole.data).toMatchObject({ nodes: 4, unreadable: 0 })
     expect(whole.text).not.toContain("Incomplete")

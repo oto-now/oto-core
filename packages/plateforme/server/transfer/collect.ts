@@ -38,7 +38,8 @@ export type ExportReport = {
   files: { from: string; name: string }[]
   /**
    * Contenus sous les racines que la personne ne lit pas, avec ce qui est sous eux : un nombre, jamais un titre ni un
-   * chemin. Le Privé des autres personnes (`private/…`) n'y compte pas : nul ne s'attend à l'emporter, et son volume ne se dit pas.
+   * chemin. Le Privé des autres personnes n'y compte pas, où qu'il soit rangé :
+   * nul ne s'attend à l'emporter, et rien ne dit qu'il existe.
    */
   unreadable: number
 }
@@ -66,7 +67,8 @@ async function splitSubtree(db: PlatformDb, identity: Identity, root: NodeRow): 
       subtree.push(row)
     }
   }
-  const unreadable = rows.filter((row) => !kept.has(row.id) && !row.path.startsWith("private/")).length
+  // Une page Privée rangée sous un dossier partagé n'y compte pas : le nombre dirait qu'elle existe.
+  const unreadable = rows.filter((row) => !kept.has(row.id) && (row.owner_kind === "org" || row.owner_kind === "team") && !row.path.startsWith("private/")).length
   return { subtree, unreadable }
 }
 
