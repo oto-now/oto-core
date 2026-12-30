@@ -1341,6 +1341,58 @@ describe("EcranConnecteurs, blocking a tool for the organisation (administrator)
     expect(envois()).toEqual([{ url: "/api/platform/admin/connectors/agenda/activation", methode: "POST", corps: {} }])
   })
 
+  describe("a tool that goes through a provider the host names", () => {
+    const PRESTATAIRE = {
+      title: { fr: "Cet outil passe par un prestataire d'essai", en: "This tool goes through a test provider" },
+      description: { fr: "Relais, Allemagne. Il relie votre agenda.", en: "Relais, Germany. It links your calendar." },
+      authorization: { fr: "En ouvrant cet outil, vous acceptez ce prestataire d'essai.", en: "By opening this tool, you accept this test provider." },
+      digest: "a".repeat(64),
+    }
+    const [TITRE, DESCRIPTION, AUTORISATION] = [PRESTATAIRE.title.fr, PRESTATAIRE.description.fr, PRESTATAIRE.authorization.fr]
+    const FICHE = `${TITRE}${DESCRIPTION}`
+
+    it("should name the provider before adopting, send nothing if the administrator gives up, and say a refusal in place", async () => {
+      rendre({ connectors: [CRM, { ...A_ADOPTER, provider: PRESTATAIRE }], formulaires: [FORMULAIRE_CRM, FORMULAIRE_AGENDA], ...ADMINISTRE })
+      const admin = ouvrirLaFenetre()
+      fireEvent.click(admin.getByRole("button", { name: /^Agenda/ }))
+      expect(admin.getByText((_, noeud) => noeud?.tagName === "P" && noeud.textContent === FICHE)).toBeInTheDocument()
+      const adopter = () => fireEvent.click(admin.getByRole("button", { name: "Adopter Agenda" }))
+      const question = () => within(screen.getByRole("alertdialog", { name: TITRE }))
+      adopter()
+      expect(screen.getByRole("alertdialog", { name: TITRE })).toHaveAccessibleDescription(`${DESCRIPTION} ${AUTORISATION}`)
+      fireEvent.click(question().getByRole("button", { name: "Annuler" }))
+      expect(screen.queryByRole("alertdialog")).toBeNull()
+      expect(envois()).toEqual([])
+
+      adopter()
+      fetchMock.mockImplementationOnce(async () => reponse(403, { error: { code: "forbidden" } }))
+      fireEvent.click(question().getByRole("button", { name: "Adopter Agenda" }))
+      expect(await question().findByText("Vous n'avez pas le droit de faire cela.")).toBeInTheDocument()
+      fetchMock.mockImplementation(async () => reponse(200, { data: { connector: JAMAIS } }))
+      fireEvent.click(question().getByRole("button", { name: "Adopter Agenda" }))
+      await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+      expect(envois().at(-1)).toEqual({ url: "/api/platform/admin/connectors/agenda/activation", methode: "POST", corps: { providerDigest: PRESTATAIRE.digest } })
+      expect(screen.queryByRole("alertdialog")).toBeNull()
+    })
+
+    it("should name it again before unblocking, from the catalogue and from the detail, and show it to whoever opens the detail", () => {
+      const avec = (connecteur: OrgConnector) => ({ ...connecteur, provider: PRESTATAIRE })
+      const { unmount } = rendre({ connectors: [MAIL, avec(BLOQUE)], ...ADMINISTRE })
+      fireEvent.click(ouvrirLaFenetre().getByRole("button", { name: "Débloquer Crm Pro" }))
+      expect(within(screen.getByRole("alertdialog", { name: TITRE })).getByText(AUTORISATION)).toBeInTheDocument()
+      unmount()
+
+      const ferme = rendre({ connectors: [MAIL, avec(BLOQUE)], ...ADMINISTRE }, { vue: { compte: BANQUE.id } })
+      fireEvent.click(detailDe(BANQUE).getByRole("button", { name: "Débloquer Crm Pro" }))
+      expect(within(screen.getByRole("alertdialog", { name: TITRE })).getByRole("button", { name: "Débloquer Crm Pro" })).toBeInTheDocument()
+      expect(envois()).toEqual([])
+      ferme.unmount()
+
+      rendre({ connectors: [MAIL, avec(CRM)] }, { vue: { compte: BANQUE.id } })
+      expect(detailDe(BANQUE).getByText((_, noeud) => noeud?.tagName === "P" && noeud.textContent === FICHE)).toBeInTheDocument()
+    })
+  })
+
   it("should say to the owner that an administrator blocked the tool of their connector, put it last, and offer the administrator to unblock it in the detail", () => {
     const { unmount } = rendre({ connectors: [MAIL, { ...BLOQUE, closedBy: { userId: "user-claire", name: "Claire Morel" } }] })
     expect(screen.getAllByRole("row").at(-1)).toHaveTextContent(/Banque.*Bloqué par un administrateur.*Par Claire Morel\. Plus aucun assistant ne s'en sert ; rien n'est effacé\./)

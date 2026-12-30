@@ -12,6 +12,7 @@ import { disableAccount } from "../../../server/connectors/account-changes"
 import { quotedDescription } from "../../../server/connectors/account-refusals"
 import { createAccount, listOrgAccounts, markWords } from "../../../server/connectors/accounts"
 import { activateConnector, deactivateConnector, deactivationImpact, listConnectorsForOrg } from "../../../server/connectors/activations"
+import { activationPage } from "../../../server/connectors/connect-link"
 import { modeLabel } from "../../../server/connectors/modes"
 import { namedConnector } from "../../../server/private-connectors/served"
 import { isPlatformError } from "../../../server/errors"
@@ -53,7 +54,12 @@ async function activate(call: OpCall): Promise<AdminOutput> {
   const current = await stateOf(call, connector)
   // Ouvert par défaut sans adoption : l'activation l'adopte (une ligne active) ; adopté, rien ne change.
   if (current?.state === "active" && current.activatedAt !== null) return { text: `${connector} is already active in ${org}; nothing changed.`, data: { connectors: [activableData(current)] }, target: connector, nextActions: next }
-  const activated = await activateConnector(call.deps.db, identity, { connector })
+  // Un connecteur dont l'hôte nomme le prestataire ne s'ouvre pas ici : le refus donne la page où un administrateur l'ouvre.
+  const page = async () => {
+    const origin = await accountOrigin(call, `${connector} is opened by an administrator from their own web session, on an address ${org} does not have.`)
+    return activationPage({ db: call.deps.db, identity, origin }, connector)
+  }
+  const activated = await activateConnector(call.deps.db, identity, { connector }, { holder: "assistant", page })
   return { text: `${connector} is now active in ${org}: its functions are callable at once.`, data: { connectors: [activableData(activated)] }, target: connector, nextActions: next }
 }
 
@@ -233,9 +239,9 @@ export const CONNECTOR_OPS: OpTable = {
     schema: z.object(onConnector),
     org: "target",
     twoStep: false,
-    summary: "Activates a connector in the organisation: its functions are callable at once.",
+    summary: "Activates a connector in the organisation: its functions are callable at once. A connector whose technical provider the host names is opened by an administrator from their own web session: the refusal gives the address of the page.",
     example: { org: "acme", connector: "mail" },
-    refusals: [unknownConnector, builtIn, "forbidden: Activating or deactivating connectors at <org> is reserved to its administrators."],
+    refusals: [unknownConnector, builtIn, "forbidden: Activating or deactivating connectors at <org> is reserved to its administrators.", "forbidden: Only an administrator of <org> opens this connector, from their own web session. Nothing was opened. Give them the address of the page: <url>"],
     run: activate,
   },
   deactivate: {

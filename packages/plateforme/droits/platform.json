@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261230220000_platform_google_ferme_a_l_equipe",
+  "derniere_migration": "20261230233000_platform_trace_des_prestataires",
   "roles": [
     "PUBLIC",
     "anon",
@@ -654,6 +654,22 @@
         }
       }
     },
+    "platform.provider_authorizations": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "platform_server": {
+          "INSERT": [
+            "connector",
+            "content",
+            "digest",
+            "gesture",
+            "org_id",
+            "user_email",
+            "user_id"
+          ]
+        }
+      }
+    },
     "platform.pseudonym_orgs": {
       "authenticated": ["SELECT"]
     },
@@ -969,6 +985,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.may_clean_departed_account(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.may_open_provider(uuid)": {
       "authenticated": ["EXECUTE"]
     },
     "platform.member_directory(uuid)": {

@@ -4,7 +4,8 @@
 // du MCP, et quand nul ne le dit. Émetteurs en mémoire, aucun réseau.
 import { createLocalJWKSet } from "jose"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { makeVerifyToken, tokenHolder, type TokenHolder } from "../../packages/plateforme/mcp/auth"
+import { makeVerifyToken, tokenHolder } from "../../packages/plateforme/mcp/auth"
+import type { TokenHolder } from "../../packages/plateforme/server/web-session"
 import { requireWebSession } from "../../packages/plateforme/api/session"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { AGREEMENT, describedConnector, TERMS } from "../factories/described-connector"

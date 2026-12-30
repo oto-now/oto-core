@@ -286,6 +286,7 @@ function Detail({ donnees, moi, vue, ici }: VueProps) {
       logo={logoDe(compte.connector, donnees.connectors)}
       fonctions={fonctionsDe(compte.connector, donnees.connectors)}
       bloquePar={bloquePar(compte.connector, donnees.connectors)}
+      prestataire={donnees.connectors.find(({ connector }) => connector === compte.connector)?.provider}
       sansSonAcces={sansAcces(formulaires, compte)}
       gouvernance={administration ? { impact: administration.impacts[compte.connector], actif } : undefined}
       partages={donnees.partages[compte.id]}

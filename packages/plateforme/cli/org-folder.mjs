@@ -148,6 +148,7 @@ export const ABOUT = {
   node_shares: 'les liens publics, sans leur jeton',
   account_share_events: 'l’historique des partages de comptes',
   connector_activations: 'les connecteurs ouverts',
+  provider_authorizations: 'les prestataires autorisés',
   connector_seats: 'les places des connecteurs',
   invitations: 'les invitations',
   invitation_teams: 'les équipes de chaque invitation',

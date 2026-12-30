@@ -57,7 +57,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "who shares a personal hosted ac
   it("should refuse by the route, for oneself, a team or everyone, at every level of the caller below the owner", async () => {
     const { db, identity } = door.people.claire
     const post = (subject: object, level = "read") =>
-      accountRuleSettingRoute.handle({ db, identity, params: ["account-rules"], body: { accountId: account, subject, level }, request: new Request(door.origin), origin: door.origin, linkOrigin: door.origin })
+      accountRuleSettingRoute.handle({ db, identity, params: ["account-rules"], body: { accountId: account, subject, level }, request: new Request(door.origin), origin: door.origin, holder: "web", linkOrigin: door.origin })
     for (const subject of [{ kind: "org" }, { kind: "team", id: door.o.teams.ventes }, { kind: "user", id: door.o.people.claire.id }]) {
       expect((await refusalOf(post(subject))).details?.reason, subject.kind).toBe("owner_only_share")
     }

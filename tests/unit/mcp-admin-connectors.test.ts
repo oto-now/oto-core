@@ -12,11 +12,13 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { resolveAdminOrg } from "../../packages/plateforme/server/admin/context"
 import { defineErpFunction, registerFunctions } from "../../packages/plateforme/server/catalog/erp"
 import { catalogFunctions } from "../../packages/plateforme/server/catalog/registry"
+import { providerOf } from "../../packages/plateforme/server/catalog/connector-source"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { listAccountRules } from "../../packages/plateforme/server/rules"
-import { asNeverShared, describedConnector, AGREEMENT, hostedConnector } from "../factories/described-connector"
+import { asNeverShared, describedConnector, AGREEMENT, hostedConnector, PROVIDER } from "../factories/described-connector"
 import { adminTree, codes, connectAdminMcp, NODES, ORGS, PERSONS, TEAMS, type AdminPerson } from "../helpers/mcp-admin"
 import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
+import { hex } from "../helpers/plateforme"
 import type { Row, Tables } from "../helpers/simulated-db"
 import { isoInstants, sqlConfigured, seedWithAdmin, type SeededData, portable } from "../helpers/sql"
 import { recordRequests, requestedWrites, undoAll, type RecordedRequest } from "../helpers/spy-t1-d2a"
@@ -338,6 +340,26 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
       expect((await connector({ op: "activate", connector: "fax" })).text).toBe("Unknown connector fax. Connectors you can activate: mail.")
       expect((await connector({ op: "activate", connector: "table" })).text).toBe("table is built in: it is always active and has no accounts.")
       expect(codes(journal)).toEqual([null, null, "not_found", "invalid_arguments"])
+    })
+  })
+
+  describe("admin_connector activate, a connector whose provider the host names", () => {
+    it("should always refuse, by the page an administrator opens, and leave neither activation nor trace", async () => {
+      const name = `t${hex(4)}`
+      registerConnectors([hostedConnector(name)], {
+        hostCredentials: { [name]: () => ({ api_key: "k" }) },
+        providers: { [name]: PROVIDER },
+      })
+      undo.push(async () => {
+        await seed.admin`delete from platform.connector_activations where connector = ${name}`
+        await seed.admin`delete from platform.connectors where name = ${name}`
+      })
+      const { connector } = await session()
+      const states = async () => (await seed.admin<{ state: string }[]>`select state from platform.connector_activations where connector = ${name}`).map(({ state }) => state)
+      const refused = await connector({ op: "activate", connector: name })
+      expect(refused.text).toMatch(new RegExp(`opens this connector, from their own web session\\. Nothing was opened\\. Give them the address of the page: https://\\S+/connect/${name}\\?\\S*activate=1`))
+      expect(refused.text).not.toContain(providerOf(name)!.digest)
+      expect([await states(), await seed.admin`select 1 from platform.provider_authorizations where connector = ${name}`]).toEqual([[], []])
     })
   })
 

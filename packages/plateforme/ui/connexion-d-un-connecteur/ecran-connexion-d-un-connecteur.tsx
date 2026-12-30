@@ -130,11 +130,18 @@ function Etape({ etape, retour }: { etape: EtapeAffichee; retour: string }) {
       return (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-ink">{MOTS.activation(etape.label)}</p>
+          {etape.provider && (
+            <div className="flex flex-col gap-2 text-sm text-ink">
+              <p className="font-medium">{etape.provider.title.fr}</p>
+              <p>{etape.provider.description.fr}</p>
+              <p>{etape.provider.authorization.fr}</p>
+            </div>
+          )}
           <div>
             <ActionPlateforme
               libelle={MOTS.activer(etape.label)}
               nomAccessible={MOTS.activer(etape.label)}
-              requete={{ methode: "POST", ressource: `admin/connectors/${encodeURIComponent(etape.connector)}/activation`, corps: {} }}
+              requete={{ methode: "POST", ressource: `admin/connectors/${encodeURIComponent(etape.connector)}/activation`, corps: etape.provider ? { providerDigest: etape.provider.digest } : {} }}
               ancre={MOTS.ancre}
             />
           </div>

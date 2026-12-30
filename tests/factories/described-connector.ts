@@ -13,7 +13,7 @@ import { declaredConnector } from "../../packages/plateforme/server/catalog/conn
 import { askOf } from "../../packages/plateforme/server/connectors/agreement"
 import type { Agreement } from "../../packages/plateforme/server/connectors/agreement-declaration"
 import { composedAgreement } from "../../packages/plateforme/server/connectors/agreement-text"
-import type { AccountMark, AccountMarkReason } from "../../packages/plateforme/schemas"
+import type { AccountMark, AccountMarkReason, ConnectorProvider } from "../../packages/plateforme/schemas"
 import { unlockedExclusive, type AccountMarker, type ConsentCredential, type StoredToken, type TokenStore } from "../../packages/plateforme/server/connectors/auth"
 import type { ConnectorAuth, ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import type { HostedLinkProvider } from "../../packages/plateforme/server/connectors/hosted-link-provider"
@@ -453,6 +453,13 @@ export function hostedConnector(name = "crm"): ConnectorView {
     modes: ["platform"],
     accountIdentity: { name: "account_id", label: "Account", pattern: HOSTED_ID_PATTERN },
   }
+}
+
+/** Le prestataire d'un connecteur payé par la clé de l'hôte, dans des mots de test ; son empreinte vient de la déclaration (`providerOf`). */
+export const PROVIDER: ConnectorProvider = {
+  title: { fr: "Cet outil passe par un prestataire d'essai", en: "This tool goes through a test provider" },
+  description: { fr: "Relais, Allemagne. Il relie votre compte.", en: "Relais, Germany. It links your account." },
+  authorization: { fr: "En ouvrant cet outil, vous acceptez ce prestataire d'essai.", en: "By opening this tool, you accept this test provider." },
 }
 
 /** `connector`, ses comptes jamais partagés : chaque fonction sensible, sans marque, dit alors qu'elle n'envoie rien à personne. */

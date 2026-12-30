@@ -225,6 +225,7 @@ export { filePickerStep } from "./connectors/picked-files"
 // (`terms` d'une définition), et l'accord sans rien rebrancher.
 export type { Agreement, AgreementCheck, AgreementWords } from "./connectors/agreement-declaration"
 export type { ConnectorTerms } from "./connectors/connector-terms"
+export type { ConnectorProvider } from "../schemas/connector-provider"
 export type { SharingNotice } from "./connectors/sharing-notice"
 export type { TranslatedDescription } from "./connectors/translated-description"
 export type { HostSendLimits } from "./connectors/send-declaration"

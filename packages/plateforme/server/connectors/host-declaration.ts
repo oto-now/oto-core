@@ -8,6 +8,7 @@ import type { PrivateApplication } from "../catalog/connector-source"
 import { CatalogRegistrationError } from "../catalog/registration-error"
 import { isJsonObject } from "../json"
 import type { AgreementDetails } from "../../schemas/agreement"
+import type { ConnectorProvider, ShownProvider } from "../../schemas/connector-provider"
 import { isLinkOrigin } from "../../schemas/link-origin"
 import { isConsentBinding, PRIVATE_KEY } from "../private-connectors/binding"
 import { checkedAgreement, checkedAgreementDetails, checkedSharesKeep, type Agreement } from "./agreement-declaration"
@@ -15,6 +16,7 @@ import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView, H
 import type { HostedLinkProvider } from "./hosted-link-provider"
 import { accessesOf } from "./definition-accesses"
 import type { FilePickersOption } from "./file-picker"
+import { checkedProviders } from "./provider-notice"
 import type { ServerOnlyOption } from "./server-only"
 import type { SharingNotice } from "./sharing-notice"
 import type { TranslatedDescription } from "./translated-description"
@@ -112,6 +114,13 @@ export type HostOptions = {
    */
   sharingNotices?: Readonly<Record<string, SharingNotice>>
   /**
+   * Le prestataire technique par qui passe un connecteur à champ `holder: host`, par nom de connecteur : le titre, la
+   * description et la phrase d'autorisation, écrits par l'hôte en français et en anglais. Avec lui, l'écran, l'API et le MCP
+   * d'administration n'ouvrent le connecteur (adopter, débloquer) que sur l'empreinte du texte montré, et chaque ouverture
+   * garde sa trace (`provider_authorizations`). Sans lui, rien n'est demandé ni gardé.
+   */
+  providers?: Readonly<Record<string, ConnectorProvider>>
+  /**
    * Les plafonds d'envoi que l'hôte change, par nom de connecteur, sans nouvelle version du connecteur : chaque valeur
    * donnée remplace celle de sa déclaration (`sendLimits`), les autres restent.
    */
@@ -172,9 +181,10 @@ export type GivenAgreement = { agreement: Agreement | null; details: Map<string,
 
 /**
  * Les lecteurs des champs de l'hôte, les ports du branchement hébergé et le texte à accepter, contrôlés : chaque lecteur et chaque port d'un connecteur déclaré qui
- * déclare un champ `holder: host` (un lecteur, une fonction) ou une `accountIdentity` (un port, ses trois méthodes).
+ * déclare un champ `holder: host` (un lecteur, une fonction) ou une `accountIdentity` (un port, ses trois méthodes) ; et
+ * les prestataires (`provider-notice.ts`).
  */
-export function checkedHostGifts(definitions: readonly ConnectorDefinition[], options: HostOptions): { readers: Map<string, HostCredentialReader>; ports: Map<string, HostedLinkProvider>; asked: GivenAgreement } {
+export function checkedHostGifts(definitions: readonly ConnectorDefinition[], options: HostOptions): { readers: Map<string, HostCredentialReader>; ports: Map<string, HostedLinkProvider>; providers: Map<string, ShownProvider>; asked: GivenAgreement } {
   const readers = new Map<string, HostCredentialReader>()
   for (const [name, reader] of Object.entries(options.hostCredentials ?? {})) {
     const definition = definitions.find((candidate) => candidate.name === name)
@@ -193,7 +203,7 @@ export function checkedHostGifts(definitions: readonly ConnectorDefinition[], op
     ports.set(name, port)
   }
   const asked = { agreement: checkedAgreement(options.agreement), details: checkedAgreementDetails(definitions, options.agreementDetails), sharesKeep: checkedSharesKeep(definitions, options.sharesKeep) }
-  return { readers, ports, asked }
+  return { readers, ports, providers: checkedProviders(definitions, options.providers), asked }
 }
 
 const filled = (value: unknown): value is string => typeof value === "string" && value.trim() !== ""

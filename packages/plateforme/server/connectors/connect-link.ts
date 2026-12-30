@@ -10,7 +10,7 @@
 // personne cherchait l'écran et la clé à la main.
 import type { ConnectAccessChoice } from "../../schemas/connectors"
 import { ACCOUNT_LEVELS, accountLevel, administratorNames, describeOwner, isOrgAdmin } from "../access"
-import type { ConnectorScope, DeclaredAccess } from "../catalog/connector-source"
+import { providerOf, type ConnectorScope, type DeclaredAccess } from "../catalog/connector-source"
 import { instanceScope } from "../catalog/registry"
 import type { PlatformDb } from "../db"
 import { memberDirectory, teamsWithLeads } from "../directory"
@@ -28,6 +28,7 @@ import { mayCreateAccountFor } from "./creation-right"
 import { HOST_CONSENT_CONNECTOR } from "./definition"
 import { accountFieldNames } from "./host-fields"
 import { paidByHostKey } from "./adoption"
+import { mayOpenProvider } from "./provider-notice"
 
 /**
  * Le geste qui reste à faire : consentir chez le tiers, coller une clé, brancher son compte, activer le connecteur, ou
@@ -214,7 +215,9 @@ export async function planConnection(where: ConnectWhere, input: { connector: st
   const label = connectorLabel(connector, scope)
   const application = served === null ? null : await applicationGap(db, identity, { key: connector, origin: served, label }, () => checkedOrigin(origin))
   const gesture: ConnectGesture = off ? "admin_activation" : application ? "admin_application" : base
-  const byCaller = off || application ? isOrgAdmin(identity) : problem === null
+  // Un connecteur dont l'hôte nomme le prestataire a sa propre règle, que juge la base.
+  const opens = off && providerOf(connector) ? await inTransaction(db, "planConnection: may_open_provider", (sql) => mayOpenProvider(sql, identity)) : isOrgAdmin(identity)
+  const byCaller = off || application ? opens : problem === null
   const { administrators, names } = byCaller ? { administrators: [], names: "" } : await administratorsOf(db, identity)
   return {
     connector,
@@ -230,6 +233,11 @@ export async function planConnection(where: ConnectWhere, input: { connector: st
     team: team ? { id: team.id, name: team.name } : null,
     ...(application ? { application } : {}),
   }
+}
+
+/** La page où un administrateur ouvre ce connecteur, à lui remettre quand la porte ne le peut pas. */
+export async function activationPage(where: ConnectWhere, connector: string): Promise<string> {
+  return (await planConnection(where, { connector })).url
 }
 
 /** Les administrateurs de l'organisation, par nom, en français, et la phrase qui les nomme. */

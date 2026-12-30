@@ -1140,6 +1140,13 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
 - `20261230220000_platform_google_ferme_a_l_equipe.sql` (accès de l'équipe plateforme, § Les connecteurs fermés) : `gemini` et
   `google_drive_files` dans `staff_closed_connectors`. Additive : deux lignes ; le paquet d'avant marche avec, et ce paquet
   sans elle. Rollback dans le fichier.
+- `20261230233000_platform_trace_des_prestataires.sql` (connecteurs et comptes, § Prestataire montré à l'adoption) : table
+  `provider_authorizations`, une ligne par ouverture d'un connecteur dont l'hôte nomme le prestataire (organisation, administrateur,
+  date, texte montré et son empreinte), ajoutée sous `platform_server` par qui peut ouvrir, jamais modifiée, partie avec
+  l'organisation ; fonction `may_open_provider` (membre au rôle administrateur, hors de l'équipe plateforme sauf dans ses propres
+  organisations), que le service interroge aussi. Hors de `forget_user` : l'administrateur y reste nommé, comme dans `terms_agreements`. Additive : une table et une fonction neuves ;
+  le paquet d'avant marche avec, sauf `org export`, qui refuse une table qu'il ne connaît pas ; ce paquet sans elle : un
+  connecteur à prestataire ne s'ouvre pas. **À appliquer avant le code.** Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

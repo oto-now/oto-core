@@ -39,7 +39,7 @@ const ADMIN_OR_LEAD = ["invitation_teams"]
 const SELECT_ONLY = ["links", "node_aliases", "node_versions"]
 
 /** Les tables exportées que cette suite ne sème pas : aucune session n'y écrit, ou une autre suite en prouve l'isolement. */
-const ELSEWHERE = ["account_share_events", "connector_seats", "host_apis", "member_exclusions", "node_origins", "node_views", "private_connector_applications", "private_connector_versions", "private_connectors", "row_origins", "second_factor_orgs", "usage_ledger"]
+const ELSEWHERE = ["account_share_events", "connector_seats", "host_apis", "member_exclusions", "node_origins", "node_views", "private_connector_applications", "private_connector_versions", "private_connectors", "provider_authorizations", "row_origins", "second_factor_orgs", "usage_ledger"]
 /** Le journal d'administration n'est pas exporté : son isolement se prouve ici quand même. */
 const ADMIN_JOURNAL = { name: "admin_journal", parent: null, key: ["id"], columns: ["ts", "org_id", "user_id", "method", "tool", "op", "target", "is_error", "duration_ms"] }
 const TABLES: Pick<(typeof EXPORTED)[number], "name" | "parent" | "key" | "columns">[] = [...EXPORTED.filter((table) => !ELSEWHERE.includes(table.name)), ADMIN_JOURNAL]

@@ -108,7 +108,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const { db, identity } = door.people.lea
     const get = async (cursor?: string) => {
       const request = new Request(`${door.origin}/api/platform/connector-sends/${CONNECTOR}${cursor === undefined ? "" : `?cursor=${encodeURIComponent(cursor)}`}`)
-      const { status, data } = await (connectorSendsRoutes.GET as Route).handle({ db, identity, params: [CONNECTOR], body: undefined, request, origin: door.origin, linkOrigin: door.origin })
+      const { status, data } = await (connectorSendsRoutes.GET as Route).handle({ db, identity, params: [CONNECTOR], body: undefined, request, origin: door.origin, holder: "web", linkOrigin: door.origin })
       expect(status).toBe(200)
       return data as SendsPage
     }

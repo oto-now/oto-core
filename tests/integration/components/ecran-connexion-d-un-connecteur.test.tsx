@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { AccountView, AgreementView, ConnectorAccountForm } from "@otomata_tech/oto_platform/schemas"
+import type { AccountView, AgreementView, ConnectorAccountForm, ShownProvider } from "@otomata_tech/oto_platform/schemas"
 import { ContexteDeRafraichissement, EcranConnexionDUnConnecteur } from "@otomata_tech/oto_platform/ui"
 
 // La page de connexion d'un connecteur, à l'étape de la clé d'un compte existant (`account_key`) : l'adresse d'une clé
@@ -44,6 +44,35 @@ beforeEach(() => {
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
+})
+
+describe("EcranConnexionDUnConnecteur, the activation by an administrator", () => {
+  const activer = async (provider?: ShownProvider) => {
+    fetchMock.mockResolvedValue(reponse(200, { data: {} }))
+    render(
+      <ContexteDeRafraichissement.Provider value={rafraichir}>
+        <EcranConnexionDUnConnecteur outil="crm" resultat={{ data: { kind: "activate", connector: "crm", label: "Crm Pro", space: "me", ...(provider ? { provider } : {}) } }} reessayer="/connect/crm?space=me" />
+      </ContexteDeRafraichissement.Provider>,
+    )
+    const textes = provider ? [provider.title.fr, provider.description.fr, provider.authorization.fr].map((texte) => screen.getByText(texte).textContent) : []
+    fireEvent.click(screen.getByRole("button", { name: "Activer Crm Pro" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    return { textes, corps: JSON.parse(String(fetchMock.mock.calls[0][1]?.body)) }
+  }
+
+  it("should name the provider above the button, which then sends back the digest of what was shown", async () => {
+    const provider = {
+      title: { fr: "Cet outil passe par un prestataire d'essai", en: "This tool goes through a test provider" },
+      description: { fr: "Relais, Allemagne. Il relie votre compte.", en: "Relais, Germany. It links your account." },
+      authorization: { fr: "En ouvrant cet outil, vous acceptez ce prestataire d'essai.", en: "By opening this tool, you accept this test provider." },
+      digest: "b".repeat(64),
+    }
+    expect(await activer(provider)).toEqual({ textes: [provider.title.fr, provider.description.fr, provider.authorization.fr], corps: { providerDigest: provider.digest } })
+  })
+
+  it("should confirm nothing for a connector without a provider", async () => {
+    expect(await activer()).toEqual({ textes: [], corps: {} })
+  })
 })
 
 describe("EcranConnexionDUnConnecteur, the key of an existing account", () => {

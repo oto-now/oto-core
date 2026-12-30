@@ -91,6 +91,8 @@ type RouteContext = Pick<PlatformRequestOptions, "defer"> & {
   linkOrigin: string
   /** Les paramètres que l'hôte ajoute à chaque lien de l'organisation (`links`, `{ espace: "acme" }`) ; absents : aucun. */
   linkParams?: Readonly<Record<string, string>>
+  /** À qui le jeton a été émis, pour un geste que son service réserve, selon son objet, à la session web. */
+  holder: VerifiedSession["holder"]
 }
 
 type RouteResult = {
@@ -319,8 +321,8 @@ function redirection(location: string, status: number): Response {
 }
 
 /** `begin` : pour une route journalisée, écrit la ligne « commencé » avant le service ; elle lève, et rien n'est fait, quand la ligne ne s'écrit pas. */
-async function serve(match: MatchedRoute, context: Omit<RouteContext, "params" | "body">, holder: VerifiedSession["holder"], begin?: (body: Json | undefined, target: string | null) => Promise<void>): Promise<Served> {
-  const { request, db, identity } = context
+async function serve(match: MatchedRoute, context: Omit<RouteContext, "params" | "body">, begin?: (body: Json | undefined, target: string | null) => Promise<void>): Promise<Served> {
+  const { request, db, identity, holder } = context
   let body: Json | undefined
   try {
     if (request.method === "POST" || request.method === "PATCH") body = await readJson(request)
@@ -404,14 +406,14 @@ export async function handlePlateforme(request: Request, options: PlatformReques
     }
 
     const links = await requestLinks(options, key, identity.org)
-    const context = { db, identity, request, origin, linkOrigin: links.origin, ...(links.params ? { linkParams: links.params } : {}), defer: options.defer }
+    const context = { db, identity, request, origin, holder: session.holder, linkOrigin: links.origin, ...(links.params ? { linkParams: links.params } : {}), defer: options.defer }
     const called = { method, tool: match.tool, identity, started, userAgent: request.headers.get("user-agent") }
     const journals = match.route.journaled ?? MUTATIONS.has(method)
     let mark: string | undefined
     const begin = async (body: Json | undefined, target: string | null) => {
       mark = await startGesture(db, startedLine(body, target, called))
     }
-    const served = await serve(match, context, session.holder, journals ? begin : undefined)
+    const served = await serve(match, context, journals ? begin : undefined)
     if (journals) {
       const line = { ...journalLine(served, called), started: mark }
       // L'écrivain commun des portes (H07) : il ne lève jamais, un journal en panne ne change rien.

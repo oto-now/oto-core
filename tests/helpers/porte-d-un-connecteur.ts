@@ -23,6 +23,8 @@ export type ConnectorDoor = {
   gate(caller: Caller, path: string, body?: unknown, method?: string): Promise<Answer>
   /** Le même `POST`, avec le jeton d'un assistant que la personne a autorisé. */
   asAssistant(caller: Caller, path: string, body: unknown): Promise<Answer>
+  /** Le même `POST`, avec un jeton dont nul ne dit à qui il a été émis (le vérificateur propre d'un hôte). */
+  asUnknown(caller: Caller, path: string, body: unknown): Promise<Answer>
   cleanup(): Promise<void>
 }
 
@@ -51,14 +53,14 @@ export async function connectorDoor(connector: string, label: string): Promise<C
   }
   const people = { ada: await personOf("ada"), lea: await personOf("lea"), claire: await personOf("claire"), paul: await personOf("paul") }
   /** Un appel de la porte sous ce jeton, ses tâches d'après réponse jouées. */
-  const call = async (accessToken: string, path: string, { method, body }: { method: string; body: unknown }): Promise<Answer> => {
+  const call = async (accessToken: string, path: string, { method, body, verifyToken = fx.verifyToken }: { method: string; body: unknown; verifyToken?: typeof fx.verifyToken }): Promise<Answer> => {
     const tasks: (() => Promise<void>)[] = []
     const request = new Request(`${origin}/api/platform/${path}`, {
       method,
       body: body === undefined ? undefined : JSON.stringify(body),
       headers: { origin, "x-forwarded-proto": "https", "content-type": "application/json", "user-agent": "connector-door-test" },
     })
-    const response = await handlePlateforme(request, { accessToken, host: o.host, verifyToken: fx.verifyToken, defer: (task) => tasks.push(task) })
+    const response = await handlePlateforme(request, { accessToken, host: o.host, verifyToken, defer: (task) => tasks.push(task) })
     for (const task of tasks) await task()
     const location = response.headers.get("location")
     const answer = location ? {} : ((await response.json()) as Omit<Answer, "status" | "location">)
@@ -72,6 +74,13 @@ export async function connectorDoor(connector: string, label: string): Promise<C
     people,
     gate: (caller, path, body, method = body === undefined ? "GET" : "POST") => call(people[caller].accessToken, path, { method, body }),
     asAssistant: async (caller, path, body) => call((await fx.sessionFor(o.people[caller], "assistant-client")).accessToken, path, { method: "POST", body }),
+    asUnknown: (caller, path, body) => {
+      const verifyToken: typeof fx.verifyToken = async (...given) => {
+        const verified = await fx.verifyToken(...given)
+        return verified && { ...verified, clientId: "", extra: { ...verified.extra, issuer_kind: undefined } }
+      }
+      return call(people[caller].accessToken, path, { method: "POST", body, verifyToken })
+    },
     async cleanup() {
       try {
         await fx.cleanup()

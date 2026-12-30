@@ -3,6 +3,7 @@
 // l'origine de retour commune de leurs consentements, lue par le consentement (`connectors/consent.ts`). Module à
 // part, sans import à l'exécution, comme `erp-source.ts` : logée dans `declaration.ts`, qui lit le registre pour
 // valider, elle ferait s'importer registre et déclaration.
+import type { ShownProvider } from "../../schemas/connector-provider"
 import type { Agreement } from "../connectors/agreement-declaration"
 import type { PreparedAuth } from "../connectors/auth"
 import type { ConnectorDefinition, ConnectorView, HostCredentialReader, OAuthApplication } from "../connectors/definition"
@@ -39,7 +40,8 @@ export type DeclaredAccess = {
 /**
  * Un connecteur déclaré : sa définition telle que l'hôte l'a passée, ses accès (un seul, sans nom, ou chacun de ceux
  * de `accesses`, dans leur ordre) et ses fonctions au contrat du catalogue, communes à ses accès. `sharingNotice` : le
- * rappel de l'hôte à confirmer avant de partager un compte ; absent d'un connecteur privé. `filePicker` : le
+ * rappel de l'hôte à confirmer avant de partager un compte ; absent d'un connecteur privé. `provider` : le
+ * prestataire que l'hôte nomme à qui ouvre le connecteur ; absent d'un connecteur privé. `filePicker` : le
  * sélecteur de fichiers que l'hôte lui donne ; absent, rien n'en est servi. `translatedDescription` : sa description dans la langue des
  * écrans, donnée par l'hôte ; absente d'un connecteur privé.
  */
@@ -48,6 +50,7 @@ export type DeclaredConnector = {
   accesses: readonly DeclaredAccess[]
   functions: readonly CatalogFunction[]
   sharingNotice?: SharingNotice | null
+  provider?: ShownProvider | null
   translatedDescription?: string | null
   filePicker?: FilePicker
 }
@@ -98,6 +101,11 @@ export function accountsNeverShared(name: string): boolean {
 /** Le rappel de l'hôte à confirmer avant de partager un compte personnel de ce connecteur, ou `null`. */
 export function sharingNoticeOf(name: string): SharingNotice | null {
   return declaredConnector(name)?.sharingNotice ?? null
+}
+
+/** Le prestataire que l'hôte nomme à qui adopte ou débloque ce connecteur, ou `null`. */
+export function providerOf(name: string): ShownProvider | null {
+  return declaredConnector(name)?.provider ?? null
 }
 
 /** L'accès de ce nom d'un connecteur déclaré (`null` : celui d'un connecteur à un seul accès), ou `null`. */

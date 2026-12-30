@@ -10,7 +10,7 @@
 // ouvert). L'écran masque un geste, le service le décide : rien de ce qui est réservé à qui gère le compte ne s'offre
 // sous le niveau `manage`, rien de la gouvernance de l'outil à qui n'administre pas.
 import type { ReactNode } from "react"
-import type { AccountView, ConnectorAccountForm, OrgConnector } from "../../../schemas"
+import type { AccountView, ConnectorAccountForm, OrgConnector, ShownProvider } from "../../../schemas"
 import { Avatar } from "../../ds/react/primitives"
 import type { SujetsDeRegle } from "../../equipes/types"
 import { dateLisible } from "../../format/dates"
@@ -18,6 +18,7 @@ import { TiroirDeConversation } from "../../journal/tiroir-de-conversation"
 import { LogoDOrganisation } from "../../marque/logo-d-organisation"
 import { EtiquetteDeLigne } from "../../noeud/partage-visuel"
 import { AjoutePar } from "./ajoute-par"
+import { PrestataireDeLOutil } from "./blocage-de-l-outil"
 import { Section } from "./section-du-detail"
 import { TexteAAccepter } from "./texte-a-accepter"
 import { ConnexionParConsentement } from "./connexion-par-consentement"
@@ -227,6 +228,8 @@ type DetailDuConnecteurProps = {
   fonctions: OrgConnector["functions"]
   /** Qui a bloqué son outil pour l'organisation (`bloquePar`) ; `null` : il ne l'est pas. */
   bloquePar: Blocage
+  /** Le prestataire par qui l'outil passe (`OrgConnector.provider`), que l'hôte déclare. */
+  prestataire?: ShownProvider
   /** Vrai pour un compte sans accès d'un outil qui s'ouvre maintenant de plusieurs façons (`sansAcces`) : il est à remplacer. */
   sansSonAcces: boolean
   /** Pour un administrateur : bloquer ou débloquer l'outil. Absent pour un membre. */
@@ -243,7 +246,7 @@ type DetailDuConnecteurProps = {
   partagerDAbord?: boolean
 }
 
-export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions, bloquePar, sansSonAcces, gouvernance, partages, sujets, moi, ici, fermer, partagerDAbord = false }: DetailDuConnecteurProps) {
+export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions, bloquePar, prestataire, sansSonAcces, gouvernance, partages, sujets, moi, ici, fermer, partagerDAbord = false }: DetailDuConnecteurProps) {
   const etat = etatDuCompte(compte, formulaire, moi, { bloquePar, sansSonAcces })
   const gere = compte.viewerLevel === "manage"
   // À remplacer : aucun geste sur lui, sauf le désactiver (« Arrêter ») ; le partager ne servirait à personne.
@@ -263,6 +266,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
       <span className="text-sm text-ink">{aRemplacer || compte.outdated === "mode" ? outil : contexte(compte, formulaire, outil, moi)}</span>
       <AjoutePar compte={compte} moi={moi} />
       {compte.description && <p className="oto-caption">{compte.description}</p>}
+      {prestataire && <PrestataireDeLOutil prestataire={prestataire} />}
     </div>
   )
   return (
@@ -301,7 +305,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
         <FonctionsDuConnecteur titre="Ce que votre assistant IA peut faire" fonctions={fonctions} classes={classesDuNiveau(compte.viewerLevel)} pied={!gere && !eteint && <NiveauAManquer compte={compte} />} />
         {(gere || gouvernance) && (
           <Section titre="Arrêter" zone>
-            <GestesDArret compte={compte} formulaire={formulaire} outil={outil} moi={moi} partages={partages} fermer={fermer} bloquePar={bloquePar} gouvernance={gouvernance} />
+            <GestesDArret compte={compte} formulaire={formulaire} outil={outil} moi={moi} partages={partages} fermer={fermer} bloquePar={bloquePar} gouvernance={gouvernance} prestataire={prestataire} />
           </Section>
         )}
       </div>

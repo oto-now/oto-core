@@ -42,7 +42,8 @@ function canonical(value: unknown): string {
   return `{${entries.map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`).join(",")}}`
 }
 
-const fingerprint = (content: AgreementContent) => createHash("sha256").update(canonical(content), "utf8").digest("hex")
+/** L'empreinte d'un texte montré, dans toutes ses langues. */
+export const fingerprint = (content: object) => createHash("sha256").update(canonical(content), "utf8").digest("hex")
 
 /** Ce qu'un accès demande à la personne : une clé, un consentement, son compte chez le tiers ; rien quand seule la clé de l'hôte sert. */
 export function asksAgreement(definition: Pick<ConnectorDefinition, "accountIdentity">, access: Partial<ConnectorAccessFields>): boolean {

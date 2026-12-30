@@ -793,6 +793,18 @@ registerConnectors([messagerie.connector], {
 - **Rappel avant un partage** : `sharingNotices: { messagerie: { person: { fr, en }, group: { fr, en } } }`, `{name}` dans chaque
   texte. Ouvrir un compte personnel à quelqu'un demande alors une confirmation, à l'écran, par l'API et par le MCP
   d'administration : `setAccountRule` lève `needs_confirmation` (raison `sharing_notice`, `details.notice`) sans `confirm: true`.
+- **Prestataire montré avant d'ouvrir un connecteur payé par votre clé** : `providers: { messagerie: { title: { fr, en },
+  description: { fr, en }, authorization: { fr, en } } }`, facultatif, pour un connecteur à champ `holder: host` seulement (sinon
+  `registerConnectors` lève). Tous les mots sont les vôtres : `title` (160 caractères au plus) titre la question, `description` (600)
+  dit qui est le prestataire (son nom, son pays, son rôle), `authorization` (600) se lit juste au-dessus du bouton. Adopter ou
+  débloquer le connecteur demande alors, à l'écran et par l'API, l'empreinte du texte montré
+  (`providerDigest`) : `activateConnector` lève sinon `needs_confirmation` (raison `provider_notice`, `details.provider`, le texte et son
+  `digest`). Seul un administrateur de l'organisation l'ouvre, depuis sa session web, jamais l'équipe plateforme hors de ses propres
+  organisations. Le jeton d'un assistant, ou d'origine inconnue, reçoit `forbidden` (raison `web_session_required`, la page à
+  remettre dans `details.url`) : chez un émetteur OIDC, renseignez `PLATFORM_OIDC_CLIENT_ID`. Un hôte qui appelle le service
+  lui-même passe `{ holder }`, à qui le jeton a été émis. Chaque ouverture garde l'administrateur, la date et le texte (`platform.provider_authorizations`, migration
+  `20261230233000`, à appliquer avant), aussi longtemps que l'organisation, dans son export. Une organisation qui l'a déjà adopté
+  continue sans rien confirmer, et lit le texte sur la fiche de l'outil. Changer un mot ne redemande rien à qui l'a déjà ouvert.
 - **Texte à accepter, obligatoire avec `hostedLinks`** : `agreement`, ci-dessous (§ Texte à accepter avant tout branchement). Sans
   lui, `registerConnectors` lève et **l'application ne démarre pas**.
 - **Partager un compte rattaché sous ce texte** : sans l'accord de sa personne au texte courant, un compte ne s'ouvre ni à quelqu'un
