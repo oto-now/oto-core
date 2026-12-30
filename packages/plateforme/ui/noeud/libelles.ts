@@ -48,8 +48,15 @@ export const DIAGRAMME = {
   legende: "Diagramme (texte)",
   invalide: "Diagramme invalide",
   voirLeCode: "Voir le code",
+  ouvrirEnGrand: "Ouvrir en grand",
+  legendeAgrandie: "Diagramme",
+  zoomer: "Zoomer",
+  ajuster: "Ajuster à l'écran",
   nom: (ligne: string) => (ligne === "" ? "Diagramme" : `Diagramme : ${ligne}`),
 } as const
+
+/** Le bouton d'un bloc de code. */
+export const CODE = { copier: "Copier", copie: "Copié", echec: "Copie impossible" } as const
 
 /** Le nom du cadre d'un tableau lu, qui défile en largeur et se prend donc au clavier : un tableau simple, un tableau écrit en texte. */
 export const CADRE_DU_TABLEAU = { simple: "Tableau", texte: "Tableau en texte" } as const

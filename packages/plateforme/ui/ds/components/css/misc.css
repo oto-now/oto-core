@@ -312,9 +312,25 @@
   text-transform: uppercase;
   color: var(--faint);
 }
-.oto-code-copy { margin-inline-start: auto; opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard); }
+.oto-code-copy { margin-inline-start: auto; display: inline-flex; align-items: center; gap: var(--space-2); opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard); }
 .oto-code:hover .oto-code-copy,
-.oto-code:focus-within .oto-code-copy { opacity: 1; }
+.oto-code:focus-within .oto-code-copy,
+.oto-editeur-code:hover > .oto-code-copy,
+.oto-editeur-code:focus-within > .oto-code-copy,
+.oto-block-pile:hover > .oto-code-copy,
+.oto-block-pile:focus-within > .oto-code-copy { opacity: 1; }
+/* Dans un éditeur, le bouton se pose dans le coin du bloc, sans rien déplacer. */
+.oto-code > .oto-code-copy { position: absolute; inset-block-start: var(--space-0-5); inset-inline-end: var(--space-1); }
+.oto-editeur-code { position: relative; }
+.oto-editeur-code > .oto-code-copy { position: absolute; inset-block-start: var(--space-0-5); inset-inline-end: var(--space-1); user-select: none; }
+.oto-block-pile > .oto-code-copy { justify-self: end; align-self: start; z-index: 1; margin: var(--space-1); }
+/* Au doigt, rien à survoler : le bouton reste là. */
+@media (hover: none) {
+  .oto-code-copy, .oto-diagramme-agrandir { opacity: 1 !important; }
+  /* Dans un éditeur, le coin du bloc porte déjà ses gestes : « Copier » se pose à leur gauche. */
+  .oto-editeur-code > .oto-code-copy { inset-inline-end: calc(var(--ctrl-h-sm) + var(--space-3)); }
+  .oto-block-pile > .oto-code-copy { margin-inline-end: calc(var(--ctrl-h-sm) + var(--space-3)); }
+}
 
 /* Un bloc de code ou de diagramme d'un contenu (`data-kind`) : fond sombre et coins arrondis, pour qu'il se lise comme du code. */
 .oto-code[data-kind] { border-color: var(--code-bd); background: var(--code-bg); color: var(--code-fg); }
@@ -347,6 +363,18 @@
   overflow-x: auto;
   text-align: center;
 }
+/* « Ouvrir en grand » dans le coin du dessin, au survol et au clavier ; la fenêtre prend l'écran, le dessin s'y ajuste, ou s'agrandit et défile. */
+.oto-diagramme-cadre { position: relative; }
+/* La place du bouton, au-dessus du dessin : posé sur lui, il en couvrait un nœud. */
+.oto-diagramme-cadre > .oto-diagramme-dessin { padding-block-start: calc(var(--ctrl-h-sm) + var(--space-3)); }
+.oto-diagramme-agrandir { position: absolute; inset-block-start: var(--space-2); inset-inline-end: var(--space-2); opacity: 0; transition: opacity var(--dur-fast) var(--ease-standard); }
+.oto-diagramme-cadre:hover .oto-diagramme-agrandir,
+.oto-diagramme-cadre:focus-within .oto-diagramme-agrandir { opacity: 1; }
+.oto-dialog.oto-dialog-diagramme { inline-size: calc(100vw - var(--space-8)); block-size: calc(100dvh - var(--space-8)); max-inline-size: none; max-block-size: none; }
+.oto-diagramme-grand { block-size: 100%; }
+/* mermaid pose sa largeur naturelle dans le style du SVG. */
+.oto-diagramme-grand > svg { display: block; inline-size: 100%; block-size: 100%; max-inline-size: none !important; }
+.oto-diagramme-grand[data-zoome] > svg { inline-size: 250%; block-size: auto; }
 .oto-repli { margin-block-start: var(--space-1-5); }
 .oto-repli > summary { inline-size: fit-content; cursor: pointer; }
 .oto-repli[open] > summary { margin-block-end: var(--space-1-5); }

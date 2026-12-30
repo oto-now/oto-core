@@ -39,6 +39,7 @@ import { EmbedCard } from "../ds/react/embed-card"
 import { ReaderHeading, ReaderList, ReaderParagraph } from "../ds/react/reader"
 import { AppelLu } from "./appel-lu"
 import { CadreIntegre } from "./cadre-integre"
+import { CopieDuCode } from "./copie-du-code"
 import { DiagrammeMermaid } from "./diagramme-mermaid"
 import { adresseSansIdentifiants, cibleDe, estUnTableau, libelleDUneAdresse, segmentsEnLigne, texteLu, titreDuLien, type CiblesDesLiens, type Segment } from "./en-ligne"
 import { CarteDeFichier, ImageAgrandissable } from "./fichier-du-bloc"
@@ -293,6 +294,7 @@ export function Preformate({ id, legende, texte, genre }: { id?: string; legende
   return (
     <figure id={id} data-kind={genre} className={`oto-code ${APRES}`}>
       <figcaption className="oto-code-head">{legende}</figcaption>
+      <CopieDuCode texte={texte} />
       <pre>
         <code>{texte}</code>
       </pre>

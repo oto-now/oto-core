@@ -15,6 +15,7 @@
 // changement de mode redessine.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react"
 import { RepliDiscret } from "../components/repli-discret"
+import { DessinDuDiagramme } from "./dessin-du-diagramme"
 import { DIAGRAMME } from "./libelles"
 
 type Etat = { genre: "texte" } | { genre: "invalide" } | { genre: "dessin"; svg: string }
@@ -104,8 +105,7 @@ export function DiagrammeMermaid({ id, texte, children }: Props) {
     <div id={id} ref={racine} className={etat.genre === "dessin" ? "mb-3.5" : undefined}>
       {etat.genre === "dessin" ? (
         <>
-          {/* Assaini par mermaid (`securityLevel: "strict"`, DOMPurify), voir l'en-tête. */}
-          <div role="img" aria-label={DIAGRAMME.nom(nomDuDiagramme(texte))} className="oto-diagramme-dessin" dangerouslySetInnerHTML={{ __html: etat.svg }} />
+          <DessinDuDiagramme svg={etat.svg} nom={DIAGRAMME.nom(nomDuDiagramme(texte))} />
           <RepliDiscret resume={DIAGRAMME.voirLeCode}>
             {children}
           </RepliDiscret>

@@ -56,6 +56,7 @@ import type { Resultat } from "../../api/resultat"
 import { aDesLiens, aDuBalisage, type CiblesDesLiens } from "../en-ligne"
 import { LIEN_DU_BLOC } from "../libelles"
 import { EnLigne } from "../rendu-des-blocs"
+import { CopieDuCode } from "../copie-du-code"
 import { tableauColle } from "./blocs-de-page"
 import { ChampAuRepos, DiagrammeAuRepos, rangAuClic } from "./champ-au-repos"
 import { ListeDesChoix, useChoixParBarre } from "./choix-de-bloc"
@@ -323,6 +324,7 @@ export function ChampDeBloc({ cle, texte, nom, decritPar, genre, debut, cases, l
             className="oto-block-field field-sizing-content focus-visible:outline-hidden!"
           />
         )}
+        {genre === "code" && texte !== "" && <CopieDuCode texte={texte} />}
         {auRepos && !enListe && <TexteAuRepos texte={texte} genre={genre} liens={liens} />}
         {miroir && !enListe && <MiroirDuChamp morceaux={masque.morceaux} genre={genre} />}
       </span>

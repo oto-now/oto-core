@@ -12,6 +12,7 @@ import { TextSelection } from "@tiptap/pm/state"
 import { NodeViewContent, NodeViewWrapper, type ReactNodeViewProps } from "@tiptap/react"
 import { RepliDiscret } from "../../components/repli-discret"
 import { dessinable, dessiner, nomDuDiagramme } from "../diagramme-mermaid"
+import { DessinDuDiagramme } from "../dessin-du-diagramme"
 import { DIAGRAMME } from "../libelles"
 import { Preformate } from "../rendu-des-blocs"
 import { EDITEUR_RICHE } from "./libelles"
@@ -105,18 +106,15 @@ export function VueDuDiagramme({ node, editor, getPos }: ReactNodeViewProps) {
     if (position === undefined || !noeud) return
     editor.chain().focus().setTextSelection(position + noeud.nodeSize - 1).run()
   }
-  const image = svg && (
-    // Assaini par mermaid (`securityLevel: "strict"`, DOMPurify), comme à la lecture (`diagramme-mermaid.tsx`).
-    <div role="img" aria-label={DIAGRAMME.nom(nomDuDiagramme(texte))} className="oto-diagramme-dessin" dangerouslySetInnerHTML={{ __html: svg }} />
-  )
+  const image = svg && <DessinDuDiagramme svg={svg} nom={DIAGRAMME.nom(nomDuDiagramme(texte))} />
   return (
     <NodeViewWrapper className="oto-editeur-diagramme" data-au-repos={auRepos ? "" : undefined}>
       <div ref={racine} contentEditable={false}>
         {auRepos ? (
           <div role="group" aria-label={DIAGRAMME.legende} tabIndex={0} className="oto-editeur-diagramme-lu" onMouseDown={(evenement) => {
-              // « Voir le code » se replie et se déplie seul ; ailleurs (le dessin, le code déplié), l'appui ouvre la
+              // « Voir le code » se replie et se déplie seul, les boutons et la fenêtre du dessin agrandi agissent seuls ; ailleurs (le dessin, le code déplié), l'appui ouvre la
               // source, sans laisser au navigateur poser sa sélection dans ce qui va disparaître (WebKit l'y gardait).
-              if (evenement.target instanceof Element && evenement.target.closest("summary")) return
+              if (evenement.target instanceof Element && evenement.target.closest("summary, button, dialog")) return
               evenement.preventDefault()
               ouvrir()
             }} onFocus={(evenement) => evenement.target === evenement.currentTarget && ouvrir()}>
