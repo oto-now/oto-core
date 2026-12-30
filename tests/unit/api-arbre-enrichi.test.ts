@@ -201,6 +201,24 @@ describe.skipIf(!sqlConfigured)(portable("GET nodes/tree?include="), { timeout: 
     expect(noeudDe(paul, "ventes/relance")).toBeUndefined()
   })
 
+  it("should follow a link written to an old path to the node now holding it", async () => {
+    const source = ref.nodeId("ventes/relance")
+    const cible = ref.nodeId("ventes/grille")
+    const [bloc] = await seed.admin<{ source_block_id: string }[]>`select source_block_id from platform.links where source_node_id = ${source} limit 1`
+    await seed.admin`insert into platform.node_aliases (org_id, old_path, node_id) values (${ref.org.id}, 'ventes/ancienne_grille', ${cible})`
+    await seed.admin`insert into platform.links (org_id, source_node_id, source_block_id, target_path, target_node_id)
+                     values (${ref.org.id}, ${source}, ${bloc.source_block_id}, 'ventes/ancienne_grille', ${cible})`
+    try {
+      expect(noeudDe(await arbreDe("lea", "?include=links"), "ventes/relance")?.links).toEqual([
+        { id: ref.nodeId("annonces"), path: "annonces" },
+        { id: cible, path: "ventes/grille" },
+      ])
+    } finally {
+      await seed.admin`delete from platform.links where org_id = ${ref.org.id} and target_path = 'ventes/ancienne_grille'`
+      await seed.admin`delete from platform.node_aliases where org_id = ${ref.org.id} and old_path = 'ventes/ancienne_grille'`
+    }
+  })
+
   it("should serve the three parts together, and no node the person does not read", async () => {
     const paul = await arbreDe("paul", "?include=rules,file,links")
     const chemins = paul.map((noeud) => noeud.path)
