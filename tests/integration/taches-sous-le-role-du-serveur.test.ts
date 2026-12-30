@@ -14,7 +14,7 @@ import { connectTask, taskSession } from "../../packages/plateforme/cli/server-t
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { codeOf, createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261229190000"
+const VERSION = "20261229193000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SUITE = "the scheduled tasks under the server role"
 const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE
@@ -26,6 +26,7 @@ const TASK_FUNCTIONS = [
   "platform.comment_digest_pending()",
   "platform.comment_digest_members(uuid[],uuid[])",
   "platform.comment_digest_readers(uuid[],uuid[])",
+  "platform.comment_digest_assistant_reads(uuid[])",
   "platform.comment_digest_orgs(uuid[])",
   "platform.comment_digest_claim(uuid,uuid,timestamp with time zone,timestamp with time zone)",
   "platform.comment_digest_failed(uuid,uuid,timestamp with time zone,timestamp with time zone,text,integer)",
@@ -39,6 +40,7 @@ const HARMLESS_CALLS = [
   "select count(*) from platform.comment_digest_pending()",
   "select * from platform.comment_digest_members('{}', '{}')",
   "select * from platform.comment_digest_readers('{}', '{}')",
+  "select * from platform.comment_digest_assistant_reads('{}')",
   "select * from platform.comment_digest_orgs('{}')",
   "select platform.comment_digest_claim(gen_random_uuid(), gen_random_uuid(), now(), now())",
   "select platform.comment_digest_mark(gen_random_uuid(), gen_random_uuid(), '{}', now())",

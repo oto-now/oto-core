@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229191500_platform_commentaires_lus_par_l_assistant",
+  "derniere_migration": "20261229193000_platform_email_sans_ce_que_l_assistant_a_lu",
   "roles": [
     "PUBLIC",
     "anon",
@@ -795,6 +795,9 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.closed_connectors_for(uuid,uuid)": {},
+    "platform.comment_digest_assistant_reads(uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.comment_digest_claim(uuid,uuid,timestamp with time zone,timestamp with time zone)": {
       "platform_server": ["EXECUTE"]
     },
