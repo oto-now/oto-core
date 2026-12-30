@@ -65,9 +65,9 @@ NEXT_PUBLIC_SITE_URL=
 # 2. pnpm lint
 # 3. pnpm test
 # Puis commit + push si tout passe.
-# La CI GitHub ne rejoue pas ces checks : elle vérifie les migrations et le build, le build d'un
-# hôte qui installe le paquet empaqueté (job packed-host-build), puis la portabilité sur un
-# Postgres nu (job bare-postgres : `db prepare`, la ligne de base et les suites portables).
+# La CI GitHub rejoue check:framework, type-check et lint (job style-et-types) ; elle vérifie aussi
+# les migrations et le build, le build d'un hôte qui installe le paquet empaqueté (job
+# packed-host-build), puis la portabilité sur un Postgres nu (job bare-postgres : `db prepare`, la ligne de base et les suites portables).
 ```
 
 ### Build comme un hôte

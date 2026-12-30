@@ -1,5 +1,5 @@
-# CI — contrôle des migrations et build
-# Type-check, lint et tests restent en local via commit-push ; la CI lance `check:migrations`
+# CI — contrôle des migrations, build, style et types
+# La CI lance `check:framework`, `type-check` et `lint` (job `style-et-types`), `check:migrations`
 # (FR-INST-04) puis `build`, le build d'un hôte qui installe le paquet empaqueté (`packed-host-build`), et
 # prouve la portabilité du schéma (E01-S09) : la ligne de base s'installe
 # sur un Postgres sans Supabase (`bare-postgres`) ; les suites propres à Supabase tournent sur un Supabase jetable
@@ -41,6 +41,33 @@ jobs:
 
       - name: Build
         run: pnpm build
+
+  # Les trois contrôles statiques de `pnpm verify`, rejoués sur l'arbre poussé : un commit qui les a sautés en local
+  # est vu avant la fusion. `type-check` génère le bundle des widgets s'il manque.
+  style-et-types:
+    name: Style et types
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Check framework
+        run: pnpm check:framework
+
+      - name: Type check
+        run: pnpm type-check
+
+      - name: Lint
+        run: pnpm lint
 
   # Les gestes de l'éditeur riche en navigateur réel (testing-strategy.md § Pas de spec de bout en bout) : Chromium,
   # Firefox et WebKit, contre le banc servi par Vite (`tests/editeur-riche/`), sans base ni service.
