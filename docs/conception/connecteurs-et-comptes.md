@@ -123,6 +123,10 @@ Le paquet porte un connecteur simulé, `mail`, les fonctions natives `table.*` e
 
 Le texte de l'hôte s'accepte avant de partir chez le tiers, comme avant toute clé (§ Texte à accepter). Pour un connecteur `oauth2_user`, `agreementDetails` y ajoute ce qui est lu, ce qui est modifié, pourquoi, à qui vont les données et l'adresse de la politique de confidentialité.
 
+### Avant de saisir une clé
+
+`registerConnectors(…, { translatedDescriptions })` : par connecteur, sa description (`connector.description`) traduite dans la langue des écrans, `{ source, text }`. Elle se montre au-dessus des champs, partout où la clé se saisit (l'ajout, la page de connexion, la clé d'un compte à remplacer). L'hôte traduit, il n'écrit pas un texte à lui : `source` redonne la description mot pour mot, et la déclaration est refusée si elle a changé depuis. Refusée aussi pour un connecteur sans clé à saisir. Sans traduction, la description reste en anglais, écrite pour l'assistant, et l'écran de saisie n'en montre rien. Jamais pour un connecteur privé. L'assistant lit toujours l'original.
+
 ### Déconnecter et supprimer
 
 - **Déclaration** : `auth.revoke` d'un `oauth2_user` (`url`, `token`, `clientAuth` dont `none`, `manageUrl` facultatif), adresses `https` fixes contrôlées comme celle du jeton, et `identity.subject`, le chemin de l'identifiant stable du compte dans la réponse d'identité (`sub`), lu sans second appel ; `revoke` exige `subject`. `OAuthApplication.name` : le nom que le tiers montre ; `OAuthApplication.provider` : le nom du tiers (« Google »), quand le libellé du connecteur nomme un de ses services ; `OAuthApplication.revocationGroup`, exigé avec `revoke` : ce que le tiers révoque d'un coup, chez Google le projet Cloud, dont tous les clients tombent ensemble.
@@ -272,7 +276,7 @@ Proposé le 29/12/2026, en attente de décision. L'hôte déclare un seul texte,
 
 ### Journal des accords
 
-Proposé le 28/12/2026, en attente de décision. La preuve de l'accord se garde à part du compte, et lui survit (`terms_agreements`, `terms_texts`, migrations `20261229170900` et `20261229192000`).
+Proposé le 28/12/2026, en attente de décision. La preuve de l'accord se garde à part du compte, et lui survit (`terms_agreements`, `terms_texts`, migrations `20261229170900` et `20261230200500`).
 
 - **Une ligne par accord donné** : la personne (identifiant, adresse e-mail à cette date), l'organisation, le connecteur, la version, les cases cochées, la langue où le texte s'est affiché (`locale`, `fr` ou `en`), la date, et la date du débranchement. Rien du compte : ni identifiant, ni libellé, ni numéro, ni message. Aucune ligne n'est écrasée ; un déclencheur refuse toute modification hors de la date du débranchement. Un accord repris au même texte n'écrit rien, dans une autre langue non plus. L'écran envoie la langue qu'il a affichée ; absente ou autre, la saisie est refusée.
 - **Le lien est du côté du compte** : `accounts.terms_agreements`, les accords sous lesquels il est branché, le dernier en fin de liste ; `hosted_link_requests.terms_agreement_id` et `connector_consents.terms_agreement_id` pour une demande. Il ne s'y range qu'à l'écriture d'une clé, d'un jeton ou d'un identifiant, à la réactivation, ou à l'accord donné pour un compte déjà branché (`attach_terms_agreement`, l'accord de l'appelant seul).

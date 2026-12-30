@@ -576,6 +576,8 @@ export type ConnectorAccountForm = {
    * branchement. Absent : rien à accepter. Dit par `orgConnectorAccountForms` seul.
    */
   agreement?: true
+  /** La description du connecteur dans la langue des écrans, à lire avant de saisir sa clé ; absente sans traduction de l'hôte, ou sans clé à saisir. */
+  description?: string
   /** Les propriétaires admis, d'après les `modes` de la déclaration : `byo_user` → `user`, `byo_org` → `org` et `team`. */
   ownerKinds: ("org" | "team" | "user")[]
   /** Le connecteur déclare une sonde : la sonde à blanc et « Tester » sont disponibles ; `balance` : elle lit un solde. */

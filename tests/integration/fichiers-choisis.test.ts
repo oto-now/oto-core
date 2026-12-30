@@ -26,10 +26,11 @@ import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, typ
 const [FILES, PLAIN] = [1, 2].map(() => `t${hex(4)}`)
 const NAMES = [FILES, PLAIN]
 const API = "https://crm.example.test/v2/contacts"
+// Des identifiants qu'un UUID ne peut pas contenir : le journal retire de sa cible, l'identifiant du compte, chaque valeur retenue.
 const OPENED = [
-  { id: "f-1", name: "Salaires confidentiels.xlsx", kind: "sheet", meta: { updated: "2026-12-01T08:00:00Z" } },
-  { id: "f-2", name: "Plan secret.pdf", kind: "pdf", meta: { updated: "2026-12-02T08:00:00Z" } },
-  { id: "f-3", name: "Sans date.txt" },
+  { id: "file-1", name: "Salaires confidentiels.xlsx", kind: "sheet", meta: { updated: "2026-12-01T08:00:00Z" } },
+  { id: "file-2", name: "Plan secret.pdf", kind: "pdf", meta: { updated: "2026-12-02T08:00:00Z" } },
+  { id: "file-3", name: "Sans date.txt" },
 ]
 
 /** Le tiers dit aussi par un 403 qu'un fichier n'est pas ouvert à l'application. */
@@ -173,21 +174,21 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
       body: {
         data: {
           files: [
-            { id: "f-1", name: "Salaires confidentiels.xlsx", mimeType: "sheet", modifiedAt: "2026-12-01T08:00:00Z" },
-            { id: "f-2", name: "Plan secret.pdf", mimeType: "pdf", modifiedAt: "2026-12-02T08:00:00Z" },
+            { id: "file-1", name: "Salaires confidentiels.xlsx", mimeType: "sheet", modifiedAt: "2026-12-01T08:00:00Z" },
+            { id: "file-2", name: "Plan secret.pdf", mimeType: "pdf", modifiedAt: "2026-12-02T08:00:00Z" },
           ],
           next: "2",
         },
       },
     })
-    expect(await list(lea, id, "2")).toEqual({ status: 200, body: { data: { files: [{ id: "f-3", name: "Sans date.txt", mimeType: null, modifiedAt: null }], next: null } } })
+    expect(await list(lea, id, "2")).toEqual({ status: 200, body: { data: { files: [{ id: "file-3", name: "Sans date.txt", mimeType: null, modifiedAt: null }], next: null } } })
     expect(asked().map((url) => new URL(url).searchParams.get("limit"))).toEqual(["2", "2"])
   })
 
   it("should answer which picked files the account opens, each asked once", async () => {
     const id = await connect(lea, FILES)
-    const picked = ["f-1", "g-1", "f-3", "g-2", "g-3", "g-4", "f-2", "f-1"]
-    expect(await check(lea, id, picked)).toEqual({ status: 200, body: { data: { accessible: ["f-1", "f-3", "f-2"] } } })
+    const picked = ["file-1", "g-1", "file-3", "g-2", "g-3", "g-4", "file-2", "file-1"]
+    expect(await check(lea, id, picked)).toEqual({ status: 200, body: { data: { accessible: ["file-1", "file-3", "file-2"] } } })
     expect(asked()).toHaveLength(7)
   })
 
@@ -200,7 +201,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
     for (const id of [theirs, outside, plain, randomUUID()]) {
       const unknown = { status: 404, body: { error: expect.objectContaining({ code: "not_found", message: `Unknown account ${id}.` }) } }
       expect(await list(lea, id)).toEqual(unknown)
-      expect(await check(lea, id, ["f-1"])).toEqual(unknown)
+      expect(await check(lea, id, ["file-1"])).toEqual(unknown)
     }
     expect(provider.sent).toHaveLength(before)
   })
@@ -208,7 +209,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
   it("should refuse malformed ids, too many of them and a malformed account, and ask the provider nothing", async () => {
     const id = await connect(lea, FILES)
     const before = provider.sent.length
-    const ids = [[], ["../me"], ["a/b"], ["f-1?x=1"], [""], Array.from({ length: 51 }, (_, index) => `f-${index}`), "f-1"]
+    const ids = [[], ["../me"], ["a/b"], ["file-1?x=1"], [""], Array.from({ length: 51 }, (_, index) => `f-${index}`), "file-1"]
     for (const bad of ids) expect(codeOf(await check(lea, id, bad)), JSON.stringify(bad)).toEqual([400, "invalid_arguments"])
     expect(codeOf(await list(lea, "x"))).toEqual([400, "invalid_arguments"])
     expect(codeOf(await list(lea, id, ""))).toEqual([400, "invalid_arguments"])
@@ -219,7 +220,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
     const id = await connect(lea, FILES)
     await admin`update platform.accounts set status = 'error', status_reason = 'withdrawn' where id = ${id}`
     const before = provider.sent.length
-    for (const answer of [await list(lea, id), await check(lea, id, ["f-1"])]) {
+    for (const answer of [await list(lea, id), await check(lea, id, ["file-1"])]) {
       expect(answer.body.error).toMatchObject({ code: "not_enabled", details: { reason: "reconnect", connector: FILES } })
     }
     expect(provider.sent).toHaveLength(before)
@@ -230,7 +231,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
     const id = await connect(lea, FILES)
     provider.revokeAll()
     provider.unauthorizedOnce()
-    const answer = await check(lea, id, ["f-1"])
+    const answer = await check(lea, id, ["file-1"])
     expect(answer.body.error).toMatchObject({ code: "not_enabled", details: { reason: "reconnect" } })
     expect((await step(lea, FILES)).accounts.map((account) => account.state)).toEqual(["reconnect"])
   })
@@ -238,7 +239,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
   it("should refuse a disabled account", async () => {
     const id = await connect(lea, FILES)
     await disableAccount(lea.db, lea.identity, { account_id: id })
-    for (const answer of [await list(lea, id), await check(lea, id, ["f-1"])]) expect(answer.body.error).toMatchObject({ code: "not_enabled", details: { reason: "disabled" } })
+    for (const answer of [await list(lea, id), await check(lea, id, ["file-1"])]) expect(answer.body.error).toMatchObject({ code: "not_enabled", details: { reason: "disabled" } })
     expect((await step(lea, FILES)).accounts.map((account) => account.state)).toEqual(["disabled"])
   })
 
@@ -246,8 +247,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
     const id = await connect(lea, FILES)
     for (const [status, code] of [[429, "rate_limited"], [503, "upstream_error"]] as const) {
       vi.stubGlobal("fetch", (async (address, init) =>
-        address === `${API}/f-2` ? new Response(JSON.stringify({ error: { message: "Plan secret.pdf" } }), { status, headers: { "retry-after": "0", "content-type": "application/json" } }) : provider.fetcher(address, init)) satisfies Fetch)
-      const answer = await check(lea, id, ["f-1", "f-2"])
+        address === `${API}/file-2` ? new Response(JSON.stringify({ error: { message: "Plan secret.pdf" } }), { status, headers: { "retry-after": "0", "content-type": "application/json" } }) : provider.fetcher(address, init)) satisfies Fetch)
+      const answer = await check(lea, id, ["file-1", "file-2"])
       expect(answer.body.error?.code).toBe(code)
       expect(JSON.stringify(answer)).not.toContain("Plan secret")
     }
@@ -257,11 +258,11 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
     const id = await connect(lea, FILES)
     const forbid = (reason: string) =>
       vi.stubGlobal("fetch", (async (address, init) =>
-        address === `${API}/f-2` ? new Response(JSON.stringify({ error: { reason } }), { status: 403, headers: { "content-type": "application/json" } }) : provider.fetcher(address, init)) satisfies Fetch)
+        address === `${API}/file-2` ? new Response(JSON.stringify({ error: { reason } }), { status: 403, headers: { "content-type": "application/json" } }) : provider.fetcher(address, init)) satisfies Fetch)
     forbid("notOpened")
-    expect(await check(lea, id, ["f-1", "f-2"])).toEqual({ status: 200, body: { data: { accessible: ["f-1"] } } })
+    expect(await check(lea, id, ["file-1", "file-2"])).toEqual({ status: 200, body: { data: { accessible: ["file-1"] } } })
     forbid("domainPolicy")
-    expect((await check(lea, id, ["f-1", "f-2"])).body.error?.code).toBe("upstream_error")
+    expect((await check(lea, id, ["file-1", "file-2"])).body.error?.code).toBe("upstream_error")
   })
 
   it("should serve nothing when the host gave no picker, nor for a blocked connector", async () => {
@@ -271,14 +272,14 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
     expect(await refused(step(lea, FILES))).toBe(`not_found: No file picker for ${FILES}.`)
     expect(await refused(step(lea, "nothing"))).toBe("not_found: No file picker for nothing.")
     expect(codeOf(await list(lea, id))).toEqual([404, "not_found"])
-    expect(codeOf(await check(lea, id, ["f-1"]))).toEqual([404, "not_found"])
+    expect(codeOf(await check(lea, id, ["file-1"]))).toEqual([404, "not_found"])
 
     register()
     await deactivateConnector(ada.db, ada.identity, { connector: FILES })
     try {
       expect(await refused(step(lea, FILES))).toMatch(/^not_enabled: /)
       expect((await list(lea, id)).body.error?.code).toBe("not_enabled")
-      expect((await check(lea, id, ["f-1"])).body.error?.code).toBe("not_enabled")
+      expect((await check(lea, id, ["file-1"])).body.error?.code).toBe("not_enabled")
     } finally {
       await activateConnector(ada.db, ada.identity, { connector: FILES })
     }
@@ -288,7 +289,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
   it("should keep tokens, file names and file ids out of the journal and the logs", async () => {
     const id = await connect(lea, FILES)
     await list(lea, id)
-    await check(lea, id, ["f-1", "picked-unknown"])
+    await check(lea, id, ["file-1", "picked-unknown"])
     await check(lea, id, ["picked/malformed"])
     const lines = await admin<{ tool: string; target: string | null; args: unknown; is_error: boolean; error: string | null }[]>`
       select tool, target, args, is_error, error from platform.journal where method = 'api' and org_id = ${here.org.id} and tool like '%connector-files%' and (target = ${id} or args::text like '%_withheld%') order by id desc limit 2`
@@ -297,6 +298,6 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the files a person opens to the
       { tool: "POST connector-files/check", target: id, args: { account: id, ids: 2 }, is_error: false, error: null },
     ])
     const everything = JSON.stringify(lines) + logged()
-    for (const secret of [...provider.issued(), ...OPENED.map((file) => file.name), "Nom relu", "picked-unknown", "picked/malformed"]) expect(everything).not.toContain(secret)
+    for (const secret of [...provider.issued(), ...OPENED.flatMap((file) => [file.id, file.name]), "Nom relu", "picked-unknown", "picked/malformed"]) expect(everything).not.toContain(secret)
   })
 })

@@ -10,7 +10,7 @@ import { randomUUID } from "node:crypto"
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import type { HomeContent, UsefulProcedure } from "../../packages/plateforme/schemas"
-import type { SearchMatch } from "../../packages/plateforme/schemas/search"
+import type { SearchResults } from "../../packages/plateforme/schemas/search"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { homeContents } from "../../packages/plateforme/server/home-contents"
 import { trashNode } from "../../packages/plateforme/server/nodes/trash"
@@ -187,7 +187,7 @@ describe.skipIf(!sqlConfigured)(portable("GET home/procedures?limit="), { timeou
 })
 
 describe.skipIf(!sqlConfigured)(portable("GET search?kind=&root=&limit="), { timeout: NETWORK_TIMEOUT }, () => {
-  const chercher = async (person: Person, query: string): Promise<{ matches: SearchMatch[]; more: number }> => (await lire(person, `search?q=prix${query}`)).body.data
+  const chercher = async (person: Person, query: string): Promise<SearchResults> => (await lire(person, `search?q=prix${query}`)).body.data
 
   it("should serve without the new parameters the three nodes of find in detail and the count of the others", async () => {
     const [defaut, tous] = [await chercher("lea", ""), await chercher("lea", "&limit=20")]
@@ -207,6 +207,15 @@ describe.skipIf(!sqlConfigured)(portable("GET search?kind=&root=&limit="), { tim
     expect(tous.matches.slice(3).every((match) => match.snippet === null)).toBe(true)
     expect(await chercher("lea", "&limit=1")).toEqual({ matches: tous.matches.slice(0, 1), more: tous.matches.length - 1 })
     for (const limit of [0, 21]) expect(await lire("lea", `search?q=prix&limit=${limit}`)).toMatchObject(REFUS)
+  })
+
+  it("should name the words that no node found holds, those of the subtree alone with a root, and nothing otherwise", async () => {
+    // « annoncés » n'est que dans le titre d'« annonces/prix », trouvé même quand la limite le coupe.
+    for (const limit of [1, 20]) expect(await chercher("lea", `%20devis%20annoncés&limit=${limit}`)).not.toHaveProperty("absent")
+    const sousLesVentes = await chercher("lea", "%20annoncés&root=ventes")
+    expect(sousLesVentes.matches).not.toEqual([])
+    expect(sousLesVentes.absent).toEqual(["annoncés"])
+    expect((await chercher("lea", "%20wxwxwxwxwx")).absent).toEqual(["wxwxwxwxwx"])
   })
 
   it("should keep a kind, as the type of find", async () => {
@@ -257,7 +266,8 @@ describe.skipIf(!sqlConfigured)(portable("GET home, home/procedures and search: 
 
     expect(grand).toEqual(petit)
     // L'accueil : les candidats, les faits des niveaux, l'annuaire ; avec une racine, sa ligne et ses faits en plus. Par la
-    // porte, la résolution de l'identité comprise : les procédures, la recherche, et sa racine (deux de plus).
-    expect(petit).toEqual({ home: 3, homeFiltre: 5, procedures: 9, search: 11, searchFiltre: 13 })
+    // porte, la résolution de l'identité comprise : les procédures, la recherche, et sa racine (deux de plus) ;
+    // la recherche lit une fois les mots absents des nœuds rendus, et une fois de plus ceux du sous-arbre.
+    expect(petit).toEqual({ home: 3, homeFiltre: 5, procedures: 9, search: 12, searchFiltre: 15 })
   })
 })

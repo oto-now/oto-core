@@ -2,7 +2,7 @@
 // L'email groupé des commentaires sur une vraie base (`cli/comments-notify.mjs`, tables `comment_mails` et
 // `comment_mail_items` de la migration `20261112090000`) : un passage de la commande, joué par son service
 // (`notifyComments`) sous le rôle du serveur sans personne, sur la connexion du serveur, comme la tâche de l'hôte
-// (`cli/server-task.mjs`, migration `20261229190000`), avec un transport de capture. Aucun email ne part. L'organisation
+// (`cli/server-task.mjs`, migration `20261229193100`), avec un transport de capture. Aucun email ne part. L'organisation
 // O : Claire mène Ventes, qui possède les pages commentées ; Léa en est membre ; Marc lit chaque page par une règle qui le
 // nomme. La base est partagée : un passage sert toutes les organisations, donc chaque cas ne lit du transport que les
 // emails des personnes de O, et repart de fils et d'heures remis à zéro. Suite portable.
@@ -11,7 +11,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { commentsNotifyCommand, notifyComments } from "../../packages/plateforme/cli/comments-notify.mjs"
 import { connectTask, taskSession } from "../../packages/plateforme/cli/server-task.mjs"
-import { deleteComment } from "../../packages/plateforme/server/comments/comments"
+import { deleteComment, editComment } from "../../packages/plateforme/server/comments/comments"
+import { recordAssistantReads } from "../../packages/plateforme/server/comments/assistant-reads"
 import { homeComments } from "../../packages/plateforme/server/comments/followed"
 import { listComments, postComment, setThreadStatus } from "../../packages/plateforme/server/comments/threads"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
@@ -19,7 +20,7 @@ import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261113180000"
+const VERSION = "20261229193100"
 const pending = (await pendingMigrations()).includes(VERSION)
 
 const NETWORK_TIMEOUT = 60_000
@@ -31,6 +32,7 @@ const MINUTE = 60_000
 
 type Who = "ada" | "claire" | "lea" | "marc"
 type Mail = { to: string; subject: string; text: string; html: string }
+type Gesture = (tx: postgres.TransactionSql) => PromiseLike<unknown>
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let fx: LocalFixtures
@@ -97,9 +99,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
 
   /**
    * La session d'un passage réduit à `orgIds`, qui joue `removal` au même instant que le premier appel de `fn` : la
-   * suppression est faite, pas encore validée, quand l'appel part ; elle l'est dès qu'il l'attend. `raced` : l'a-t-il attendue.
+   * suppression est faite, pas encore validée, quand l'appel part ; elle l'est dès qu'il l'attend, après `last` s'il est donné. `raced` : l'a-t-il attendue.
    */
-  function racingSession(orgIds: string[], fn: string, removal: (tx: postgres.TransactionSql) => PromiseLike<unknown>) {
+  function racingSession(orgIds: string[], fn: string, removal: Gesture, last?: Gesture) {
     const run = taskSession(app, "server")
     let started = false
     let waited = false
@@ -115,6 +117,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
               select exists (select 1 from pg_catalog.pg_locks l where not l.granted and pg_catalog.pg_backend_pid() = any (pg_catalog.pg_blocking_pids(l.pid))) as blocked`
             waited = blocked
           }
+          await last?.(tx)
         })
         removed.catch(failed)
       })
@@ -238,6 +241,33 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect(mails.map((mail) => mail.text).join()).not.toContain("Un commentaire repris.")
   })
 
+  it("should leave out what the person's own assistant has read, unless it mentions her or was edited since, and send no email without a line", async () => {
+    await fresh()
+    const p = await page("Suivi de l'offre")
+    const read = async (who: Who) => recordAssistantReads(session(who).db, session(who).identity, (await listComments(session(who).db, session(who).identity, p.path)).threads)
+    await post("marc", { path: p.path, text: "Un premier point." })
+    // Lu par l'assistant de Léa, que ce fil ne concerne pas : Claire le reçoit quand même.
+    await read("lea")
+    expect(to((await pass(new Date())).mails, "claire").map((mail) => mail.text.includes("Un premier point."))).toEqual([true])
+
+    await fresh()
+    const seen = await post("marc", { path: p.path, text: "Un deuxième point." })
+    await read("claire")
+    const now = new Date()
+    expect((await pass(now)).mails).toEqual([])
+    expect(await stateOf("claire")).toEqual({ items: [], mailed: false })
+
+    // Modifié depuis cette lecture : à relire, donc à envoyer ; une mention part même lue.
+    await editComment(session("marc").db, session("marc").identity, seen.comment, { text: "Un deuxième point, corrigé." })
+    const named = await post("lea", { path: p.path, text: `@${o.people.claire.name} ton avis ?` })
+    await post("lea", { path: p.path, text: "Un troisième point." })
+    await read("claire")
+    await editComment(session("marc").db, session("marc").identity, seen.comment, { text: "Un deuxième point, corrigé deux fois." })
+    const { mails } = await pass(now)
+    expect(to(mails, "claire").map((mail) => ["corrigé deux fois", "ton avis ?", "Un troisième point"].map((text) => mail.text.includes(text)))).toEqual([[true, true, false]])
+    expect((await stateOf("claire")).items).toEqual([seen.comment, named.comment].sort())
+  })
+
   it("should send nothing of a page to a person who no longer reads it (AC3)", async () => {
     await fresh()
     const [lost, read] = [await page("Page retirée à Marc"), await page("Page que Marc lit")]
@@ -355,11 +385,12 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     const { comment } = await post("lea", { path: p.path, text: "À lire malgré tout." })
     const { session: racing, raced } = racingSession([doomed.org.id, o.org.id], fn, (tx) => tx`delete from platform.orgs where id = ${doomed.org.id}`)
     const sent: Mail[] = []
+    const errors: string[] = []
 
     const report = await notifyComments({
       session: racing,
       now: new Date(),
-      printError: () => {},
+      printError: (line) => errors.push(line),
       send: async (mail) => {
         if (refused && mail.html.includes(doomed.host)) throw Object.assign(new Error("relay refused"), { code: "EENVELOPE", responseCode: 550 })
         sent.push(mail)
@@ -369,8 +400,37 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect(raced()).toBe(true)
     expect(report).toEqual({ mails: mailed ? 2 : 1, comments: mailed ? 2 : 1, failures: refused ? 1 : 0 })
     expect(sent.map((mail) => mail.html.includes(doomed.host))).toEqual(mailed ? [true, false] : [false])
+    expect(errors.filter((line) => line.includes("aucun commentaire marqué")).map((line) => line.includes(doomed.org.slug))).toEqual(mailed ? [true] : [])
     expect(await stateOf("claire")).toEqual({ items: [comment], mailed: true })
     expect(await fx.admin`select 1 from platform.orgs where id = ${doomed.org.id}`).toHaveLength(0)
+  })
+
+  it("should serve the next organisation when the record of a failed sending and the deletion of its organisation wait for each other", async () => {
+    await fresh()
+    const doomed = await fx.buildReferenceOrg(o.people)
+    await commentIn(doomed, "Le dernier commentaire.")
+    const p = await page("Page servie après un interblocage")
+    const { comment } = await post("lea", { path: p.path, text: "À lire malgré tout." })
+    // La ligne que l'échec va écrire est tenue ; l'échec tient l'organisation et l'attend ; la suppression attend l'organisation.
+    const { session: racing, raced } = racingSession(
+      [doomed.org.id, o.org.id],
+      "comment_digest_failed",
+      (tx) => tx`update platform.comment_mails set sent_at = sent_at where org_id = ${doomed.org.id}`,
+      (tx) => tx`delete from platform.orgs where id = ${doomed.org.id}`,
+    )
+
+    const report = await notifyComments({
+      session: racing,
+      now: new Date(),
+      printError: () => {},
+      send: async (mail) => {
+        if (mail.html.includes(doomed.host)) throw Object.assign(new Error("relay refused"), { code: "EENVELOPE", responseCode: 550 })
+      },
+    })
+
+    expect(raced()).toBe(true)
+    expect(report).toEqual({ mails: 1, comments: 1, failures: 1 })
+    expect(await stateOf("claire")).toEqual({ items: [comment], mailed: true })
   })
 
   it("should still mark the other comments when one of them is deleted while the pass marks them", async () => {

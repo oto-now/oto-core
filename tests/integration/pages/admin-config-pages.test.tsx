@@ -21,6 +21,7 @@ import {
   listTeams,
   loadNode,
   orgConnectorApplications,
+  platformPrivateConnectors,
   orgConnectorSeats,
   previewContext,
   type Identity,
@@ -63,6 +64,8 @@ vi.mock("@otomata_tech/oto_platform/server", async (importOriginal) => ({
   orgConnectorSeats: vi.fn(async () => []),
   // L'application OAuth des connecteurs privés : aucune ici, sauf pour son propre cas.
   orgConnectorApplications: vi.fn(async () => []),
+  // Les connecteurs personnalisés : `null` hors de l'équipe plateforme, ce que le service décide.
+  platformPrivateConnectors: vi.fn(async () => null),
   loadNode: vi.fn(),
   // L'aperçu du Contexte servi de la même page (E05-S13, lot A), vide ici.
   previewContext: vi.fn(async () => ({ text: "", blocks: [], budget: 20_000, served: null, candidates: [] })),
@@ -298,6 +301,21 @@ describe("/admin/* pages of the dashboard (AC1)", () => {
     vi.mocked(getRequestOrigin).mockResolvedValueOnce(null)
     render(await ConnecteursPage({}))
     expect(orgConnectorApplications).toHaveBeenLastCalledWith(SESSION.db, identite("admin"), { origin: null })
+  })
+
+  it("should ask the service for the custom connectors, and show none of them, nor their creation, when it answers that the person is not of the platform team", async () => {
+    vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte("admin"))
+    render(await ConnecteursPage({}))
+    expect(platformPrivateConnectors).toHaveBeenLastCalledWith(SESSION.db, identite("admin"))
+    expect(screen.queryByRole("region", { name: "Connecteurs personnalisés" })).toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    expect(screen.queryByRole("button", { name: /Connecteur personnalisé/ })).toBeNull()
+    cleanup()
+
+    vi.mocked(platformPrivateConnectors).mockResolvedValueOnce([])
+    render(await ConnecteursPage({}))
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    expect(screen.getByRole("button", { name: /Connecteur personnalisé/ })).toBeInTheDocument()
   })
 
   it.each(PAGES)("should send a visitor without a session from $nom to /login, and say a failed identity", async ({ rendre }) => {

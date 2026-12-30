@@ -6,7 +6,7 @@
 // sans requête ; un choix ouvre sa destination. Changé : la palette cherche aussi dans le CONTENU, par
 // le service de `find` (`GET /api/platform/search`, AC-a7) : les pages trouvées s'ajoutent sous « Dans
 // le contenu », avec leur extrait. Retiré : exécutions, agents, connecteurs de la coquille d'Oto.
-import { useRechercheDeContenus, type RechercheDeContenus } from "../api/use-recherche-de-contenus"
+import { phraseDesAbsents, useRechercheDeContenus, type RechercheDeContenus } from "../api/use-recherche-de-contenus"
 import { natureDuGenre } from "../arbre/depuis-l-arbre"
 import type { NatureDeNoeud, SectionCle } from "../arbre/types"
 import { CommandPalette, type Command } from "../ds/react/command-palette"
@@ -39,6 +39,8 @@ function extraitCourt(extrait: string | null): string | undefined {
 function statutDe(resultat: RechercheDeContenus): string | undefined {
   if (resultat.etat === "en-cours") return PALETTE.recherche
   if (resultat.etat === "en-panne") return PALETTE.rechercheEnPanne
+  // Avant le compte des autres pages, qui dit qu'elles « contiennent ces mots ».
+  if (resultat.etat === "lue" && resultat.absents.length > 0) return phraseDesAbsents(resultat.absents)
   if (resultat.etat === "lue" && resultat.plus > 0) return PALETTE.plusDeResultats(resultat.plus)
   return undefined
 }

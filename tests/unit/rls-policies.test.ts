@@ -111,7 +111,7 @@ ADDED.push("upload_tickets_select_member", "upload_tickets_insert_own", "upload_
 // Les vues des pages (1.4.13) : depuis `20261021150000`, ses propres lignes lues, écrites par la personne pour elle-même
 // sur une page qu'elle lit (`ROLE_REQUIRED`), aucune suppression sous une session (`false` ; le ménage par `sweep_node_views`).
 ADDED.push("node_views_select_member", "node_views_insert_own", "node_views_update_own", "node_views_delete_expired")
-// Les favoris de chacun (`20261229191000`) : lus, ajoutés et retirés par la personne seule, sur un contenu qu'elle lit (`ROLE_REQUIRED`).
+// Les favoris de chacun (`20261229193100`) : lus, ajoutés et retirés par la personne seule, sur un contenu qu'elle lit (`ROLE_REQUIRED`).
 ADDED.push("node_favorites_select_own", "node_favorites_insert_own", "node_favorites_delete_own")
 // Les exclusions de l'entrée sans invitation : lues dans son organisation, inscrites par l'administrateur (`ROLE_REQUIRED`), jamais
 // modifiées ni retirées par une session.
@@ -144,7 +144,7 @@ ADDED.push("comments_select_reader", "comments_insert_reader", "comments_update_
 // L'état de l'email groupé des commentaires (`20261112090000`) : chacun lit ses propres lignes, jamais écrites par une session
 // (`oto-platform comments notify`, sur la connexion d'administration).
 ADDED.push("comment_mails_select_own", "comment_mail_items_select_own")
-// Ce que l'assistant de chacun a lu des commentaires (`20261229191500`) : ses propres lignes, sur un fil qu'il lit.
+// Ce que l'assistant de chacun a lu des commentaires (`20261229193100`) : ses propres lignes, sur un fil qu'il lit.
 ADDED.push("comment_assistant_reads_select_own", "comment_assistant_reads_insert_own", "comment_assistant_reads_update_own")
 // L'activation implicite d'un connecteur au premier compte (`20261114120000`, écran Connecteurs) : au rôle du serveur seul,
 // une ligne active de l'organisation de l'appelant, à son nom ; le service décide (jamais activé, `connectors_max`).
@@ -280,7 +280,7 @@ const ROLE_REQUIRED: Record<string, string> = {
   row_origins_select_reader: "rowOrigins (server/nodes/origins.ts) behind loadTable (server/tables/rows.ts): node_level_for >= 1 on its table",
   node_views_insert_own: "recordNodeView (server/node-views.ts): findNode, node_level_for >= 1, for the caller herself",
   node_views_update_own: "recordNodeView (server/node-views.ts), on conflict do update: her own row, node_level_for >= 1",
-  // Les favoris (migration `20261229191000`).
+  // Les favoris (migration `20261229193100`).
   node_favorites_insert_own: "setNodeFavorite (server/node-favorites.ts): findNode, node_level_for >= 1, for the caller herself",
   // Les commentaires d'une page (migration `20261112090000`) ; un commentaire se lit et s'écrit quand son fil se lit.
   comment_threads_select_reader: "listComments, reachedThread (server/comments/threads.ts): findNode or nodeLevel, node_level_for >= 1, out of the trash",

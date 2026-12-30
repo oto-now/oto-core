@@ -256,7 +256,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(again.text).toContain("already under way")
     expect((await readJob(ada, job)).data.result).toEqual({ job, status: "queued", function: `${CONNECTOR}.draft`, retry_after_s: 15 })
 
-    expect(await runJobs({ limit: 5 })).toEqual({ ran: 1 })
+    // La file est celle de toute la base, que d'autres suites remplissent : `ran` compte aussi leurs travaux, `sent` seulement
+    // les envois d'ici.
+    expect((await runJobs({ limit: 5 })).ran).toBeGreaterThanOrEqual(1)
 
     expect(sent.map((one) => [one.method, one.url, one.body])).toEqual([["POST", "https://crm.example.test/v2/drafts", JSON.stringify({ brief: "A spring offer." })]])
     const read = await readJob(ada, job)
@@ -385,7 +387,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(failed.code).toBe("upstream_error")
     expect(failed.message).toContain("outcome unknown")
     expect(await jobRow(job)).toMatchObject({ state: "failed", reason: "outcome_unknown", arguments_ciphertext: null })
-    expect(await runJobs({ limit: 5 })).toEqual({ ran: 0 })
+    await runJobs({ limit: 5 })
     expect(sent).toEqual([])
     const [end] = (await journalOf(job)).filter((line) => line.method === "job")
     expect(end.args._cost).toEqual({ quantity: 10_800, unit: "seconds", from: "worst_case" })
@@ -398,7 +400,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Deux exécutants ensemble : le travail ne part qu'une fois.
     const [one, two] = await Promise.all([runJobs({ limit: 5 }), runJobs({ limit: 5 })])
 
-    expect(one.ran + two.ran).toBe(1)
+    expect(one.ran + two.ran).toBeGreaterThanOrEqual(1)
     expect(sent).toHaveLength(1)
     expect(await jobRow(job)).toMatchObject({ state: "done" })
   })
@@ -408,7 +410,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx.admin`update platform.jobs set created_at = now() - interval '25 hours' where id = ${waiting}`
     const ended = queued(await call(ada, { function: `${CONNECTOR}.draft`, arguments: { brief: "Ended." } }))
 
-    expect(await runJobs({ limit: 5 })).toEqual({ ran: 1 })
+    expect((await runJobs({ limit: 5 })).ran).toBeGreaterThanOrEqual(1)
     await fx.admin`update platform.jobs set finished_at = now() - interval '25 hours' where id = ${ended}`
 
     const never = await refusal(readJob(ada, waiting))

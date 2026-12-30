@@ -214,6 +214,7 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
   return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe }) => {
       const ownerKinds = formOwnerKinds(definition)
       if (ownerKinds.length === 0) return []
+      const fields = definition.credential.filter((field) => field.holder !== "host").map(({ name: field, label, secret }) => ({ name: field, label, secret }))
       return [
         {
           connector, label: definition.label,
@@ -223,7 +224,8 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
           ownerKinds,
           // La sonde à blanc refuse un mot de passe (`probe.ts`), et l'écran l'essaierait à chaque sortie de champ.
           probe: { available: probe !== null && auth.kind !== "session", balance: definition.probe?.balance !== undefined },
-          fields: definition.credential.filter((field) => field.holder !== "host").map(({ name: field, label, secret }) => ({ name: field, label, secret })),
+          ...(declared?.translatedDescription && fields.length > 0 ? { description: declared.translatedDescription } : {}),
+          fields,
           settings: (definition.settings ?? []).map((setting) => (setting.type === "choice" ? { ...setting, choices: [...setting.choices] } : { ...setting })),
         },
       ]

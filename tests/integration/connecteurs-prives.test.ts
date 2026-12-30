@@ -176,6 +176,29 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     expect((await listPrivateConnectors(lea.db, lea.identity)).filter((view) => view.namespace === ERP)).toEqual([expect.objectContaining({ version: 4 })])
   })
 
+  it("should refuse to restore a version saved before the rule on classes, and keep the served one untouched", async () => {
+    const ns = "custom_classes"
+    expect(await savePrivateConnector(staff.db, staff.identity, erpDefinition(ns))).toMatchObject({ kind: "saved", view: { version: 1 } })
+    const second = erpDefinition(ns)
+    second.connector.label = "ERP 2"
+    expect(await savePrivateConnector(staff.db, staff.identity, second)).toMatchObject({ kind: "saved", view: { version: 2 } })
+    // La version 1 telle qu'une instance d'avant la règle l'aurait gardée : une suppression rangée parmi les écritures.
+    const old = erpDefinition(ns)
+    const { name, description, input, examples, call } = old.functions[1]
+    const document = { ...old, functions: [old.functions[0], { name, description, input, examples, class: "write", call: { ...call, method: "DELETE" } }] }
+    await fx.admin`
+      update platform.private_connector_versions v set document = ${fx.admin.json(document as never)}
+      from platform.private_connectors c where c.id = v.private_connector_id and c.org_id = ${o.org.id} and c.namespace = ${ns} and v.version = 1`
+    expect(await restorePrivateConnector(staff.db, staff.identity, ns, 1)).toMatchObject({
+      kind: "refused",
+      current: { version: 2 },
+      problems: [{ code: "private_connector_class_destroy", path: "functions.1.class", message: expect.stringContaining("effect: destroy") }],
+    })
+    const read = await readPrivateConnector(lea.db, lea.identity, ns)
+    expect(read).toMatchObject({ version: 2, removedAt: null, document: second })
+    expect(read.versions.map(({ version }) => version)).toEqual([2, 1])
+  })
+
   it("should keep a private connector out of reach of another organisation", async () => {
     const kept = "custom_isole"
     expect(await savePrivateConnector(staff.db, staff.identity, erpDefinition(kept))).toMatchObject({ kind: "saved" })

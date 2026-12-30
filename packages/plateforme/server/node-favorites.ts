@@ -1,4 +1,4 @@
-// Les favoris de chacun (migration `20261229191000_platform_favoris.sql`) : un contenu que la personne garde en tête de son
+// Les favoris de chacun (migration `20261229193100_v5_0_0.sql`) : un contenu que la personne garde en tête de son
 // menu. Décidé par le service avant l'écriture : le nœud lu par `findNode`, que la personne lit (niveau 0 : introuvable,
 // H68). La base ne lui rend et ne lui laisse écrire que ses propres lignes. Sans lui, un contenu ouvert tous les jours se
 // cherche dans tout l'arbre. Un favori n'ouvre aucun droit, et ne se dit à personne : son geste n'a pas de ligne de journal.

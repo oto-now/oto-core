@@ -17,6 +17,7 @@ import { accessesOf } from "./definition-accesses"
 import type { FilePickersOption } from "./file-picker"
 import type { ServerOnlyOption } from "./server-only"
 import type { SharingNotice } from "./sharing-notice"
+import type { TranslatedDescription } from "./translated-description"
 import type { HostSendLimits } from "./send-declaration"
 import { addressProblem, citesIdentity, type AddressSpec } from "./settings"
 
@@ -115,6 +116,12 @@ export type HostOptions = {
    * donnée remplace celle de sa déclaration (`sendLimits`), les autres restent.
    */
   sendLimits?: Readonly<Record<string, HostSendLimits>>
+  /**
+   * La description d'un connecteur traduite dans la langue des écrans, par nom de connecteur : montrée partout où sa clé se
+   * saisit. `source` redonne la description du connecteur mot pour mot ; elle a changé, la déclaration est refusée. Sans
+   * traduction, la description reste en anglais, pour l'assistant, et l'écran de saisie n'en montre rien.
+   */
+  translatedDescriptions?: Readonly<Record<string, TranslatedDescription>>
   /**
    * L'origine de retour commune des consentements (`https://app.example.com`), pour un hôte dont chaque organisation a
    * son adresse : le tiers renvoie tout consentement à un connecteur de l'instance à `<origine>/api/platform/connector-consent/return`, la seule

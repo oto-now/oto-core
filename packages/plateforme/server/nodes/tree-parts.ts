@@ -65,18 +65,22 @@ async function treeFiles(db: PlatformDb, identity: Identity, kept: readonly Kept
  * Les liens sortants publiés de chaque procédure gardée vers un nœud que la personne lit, en une lecture : la cible d'un
  * lien est le nœud à son chemin, sinon celui dont c'est un ancien chemin, comme `read` le relit (`resolveTargets`).
  * Les niveaux des cibles hors de l'arbre lu, en un lot (`nodeLevels`, au seuil de la lecture). Triés par chemin, une
- * fois par cible.
+ * fois par cible. Les liens sont résolus une fois (`materialized`) : la RLS de `links` coûte une décision de niveau par
+ * ligne, et des statistiques qui ignorent l'organisation font relire les liens une fois par nœud (57014).
  */
 async function treeLinks(db: PlatformDb, identity: Identity, kept: readonly Kept[], access: ReadonlyMap<string, TreeAccess>): Promise<Map<string, TreeLink[]>> {
   const procedures = kept.filter((node) => node.kind === "procedure").map((node) => node.id)
   if (procedures.length === 0) return new Map()
   const rows = await inTransaction(db, "nodes: tree links", (sql) => sql<{ source: string; id: string; path: string }[]>`
-    select distinct l.source_node_id as source, m.id, m.path
-      from platform.links l
-      left join platform.nodes t on t.org_id = l.org_id and t.path = l.target_path
-      left join platform.node_aliases a on t.id is null and a.org_id = l.org_id and a.old_path = l.target_path
-      join platform.nodes m on m.org_id = l.org_id and m.id = coalesce(t.id, a.node_id)
-     where l.org_id = ${identity.org.id} and l.source_node_id = any(${procedures}::uuid[])`)
+    with targets as materialized (
+      select l.source_node_id as source, coalesce(t.id, a.node_id) as target_id
+        from platform.links l
+        left join platform.nodes t on t.org_id = l.org_id and t.path = l.target_path
+        left join platform.node_aliases a on t.id is null and a.org_id = l.org_id and a.old_path = l.target_path
+       where l.org_id = ${identity.org.id} and l.source_node_id = any(${procedures}::uuid[]))
+    select distinct r.source, m.id, m.path
+      from targets r
+      join platform.nodes m on m.org_id = ${identity.org.id} and m.id = r.target_id`)
   const unread = [...new Set(rows.map((row) => row.id).filter((id) => !access.has(id)))]
   const levels = await nodeLevels(db, identity, unread)
   const readable = (id: string) => (access.get(id)?.level ?? levels.get(id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read

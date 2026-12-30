@@ -5,16 +5,21 @@
 // pour « @ » dans un bloc (E05-S10, AC-a9, `noeud/editeur/citer.tsx`). Sans lui, les deux écrans refont la
 // même requête, la même pause de frappe et le même rejet d'une réponse dépassée (`coding-standards.md § DRY`).
 import { useRef, useState } from "react"
-import { SEARCH_QUERY_MAX, type SearchMatch } from "../../schemas/search"
+import { SEARCH_QUERY_MAX, type SearchMatch, type SearchResults } from "../../schemas/search"
 import { appelerPlateforme } from "./client"
 
-/** `plus` : les contenus trouvés au-delà de ceux servis (`more`) ; `recents` : ceux de la personne, avant toute frappe (E11-S15, AC-b4). */
+/** `plus` : les contenus trouvés au-delà de ceux servis (`more`) ; `absents` : les mots cherchés qu'aucun ne porte ; `recents` : ceux de la personne, avant toute frappe (E11-S15, AC-b4). */
 export type RechercheDeContenus =
   | { etat: "repos" }
   | { etat: "en-cours" }
-  | { etat: "lue"; trouves: SearchMatch[]; plus: number }
+  | { etat: "lue"; trouves: SearchMatch[]; plus: number; absents: string[] }
   | { etat: "recents"; trouves: SearchMatch[] }
   | { etat: "en-panne" }
+
+/** Ce que la palette, « @ » et le panneau « Lien » disent de ces mots. */
+export function phraseDesAbsents(absents: readonly string[]): string {
+  return `Aucun de ces contenus ne contient ${absents.map((mot) => `« ${mot} »`).join(" ni ")} : voici les plus proches.`
+}
 
 /** Une recherche part après une courte pause de frappe, et à partir de deux caractères. */
 const PAUSE_MS = 250
@@ -50,9 +55,9 @@ export function useRechercheDeContenus() {
     if (q.length < CARACTERES_MIN) return setResultat({ etat: "repos" })
     setResultat({ etat: "en-cours" })
     minuterie.current = setTimeout(() => {
-      void appelerPlateforme<{ matches: SearchMatch[]; more: number }>({ methode: "GET", ressource: `search?q=${encodeURIComponent(q)}` }).then((reponse) => {
+      void appelerPlateforme<SearchResults>({ methode: "GET", ressource: `search?q=${encodeURIComponent(q)}` }).then((reponse) => {
         if (derniere.current !== q) return
-        setResultat(reponse.erreur ? { etat: "en-panne" } : { etat: "lue", trouves: reponse.data.matches, plus: reponse.data.more })
+        setResultat(reponse.erreur ? { etat: "en-panne" } : { etat: "lue", trouves: reponse.data.matches, plus: reponse.data.more, absents: reponse.data.absent ?? [] })
       })
     }, PAUSE_MS)
   }

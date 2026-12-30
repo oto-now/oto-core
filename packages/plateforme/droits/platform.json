@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229192000_platform_accord_avant_tout_branchement",
+  "derniere_migration": "20261230200500_platform_accord_avant_tout_branchement",
   "roles": [
     "PUBLIC",
     "anon",
@@ -808,6 +808,9 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.closed_connectors_for(uuid,uuid)": {},
+    "platform.comment_digest_assistant_reads(uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.comment_digest_claim(uuid,uuid,timestamp with time zone,timestamp with time zone)": {
       "platform_server": ["EXECUTE"]
     },

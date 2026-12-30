@@ -39,13 +39,15 @@ export type DeclaredAccess = {
  * Un connecteur déclaré : sa définition telle que l'hôte l'a passée, ses accès (un seul, sans nom, ou chacun de ceux
  * de `accesses`, dans leur ordre) et ses fonctions au contrat du catalogue, communes à ses accès. `sharingNotice` : le
  * rappel de l'hôte à confirmer avant de partager un compte ; absent d'un connecteur privé. `filePicker` : le
- * sélecteur de fichiers que l'hôte lui donne ; absent, rien n'en est servi.
+ * sélecteur de fichiers que l'hôte lui donne ; absent, rien n'en est servi. `translatedDescription` : sa description dans la langue des
+ * écrans, donnée par l'hôte ; absente d'un connecteur privé.
  */
 export type DeclaredConnector = {
   definition: ConnectorDefinition
   accesses: readonly DeclaredAccess[]
   functions: readonly CatalogFunction[]
   sharingNotice?: SharingNotice | null
+  translatedDescription?: string | null
   filePicker?: FilePicker
 }
 

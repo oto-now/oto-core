@@ -18,6 +18,7 @@ import { connectorDescription, findFunction, isActive, looksLikeFunction } from 
 import { usablePredicate } from "./connectors/usable-accounts"
 import type { PlatformDb } from "./db"
 import { boundedList, inTransaction, PlatformError } from "./errors"
+import { absentWords } from "./find-absent-words"
 import type { Identity } from "./identity"
 import { cut } from "./journal"
 import { FUNCTIONS_PATH } from "./reserved-paths"
@@ -268,10 +269,15 @@ export function otherLine(node: Pick<NodeMatch, "path" | "kind" | "title" | "sum
   return `${item}${node.path}${kindStart}${node.kind}${scored}${textStart}${cut(`${oneLine(node.title)}${summaryStart}${oneLine(node.summary)}`, OTHER_LINE_MAX)}`
 }
 
+/** Ce que `find` dit de mots qu'aucun contenu rendu ne porte ; une page non rendue peut les porter, d'où la recherche du mot seul. */
+function absentLine(words: readonly string[]): string {
+  return `None of the contents listed contains ${words.map((word) => `« ${word} »`).join(" or ")}: they are only close matches. Before telling the user that a word is nowhere, search for it alone, unless you just did.`
+}
+
 /**
- * Le texte de `find` (AC10 à AC15) : l'en-tête, les nœuds, les suivants en une ligne, « More nodes match … » si d'autres
- * nœuds ont été vus au-delà, la consigne de lecture s'il y a un nœud, la borne des lignes si une ligne de tableau est
- * montrée, puis les fonctions ; « No match » quand rien n'est trouvé, un résultat et non une erreur (N6).
+ * Le texte de `find` (AC10 à AC15) : l'en-tête, les mots absents des nœuds rendus, les nœuds, les
+ * suivants en une ligne, « More nodes match … » si d'autres nœuds ont été vus au-delà, la consigne de lecture s'il y a un
+ * nœud, la borne des lignes si une ligne de tableau est montrée, puis les fonctions ; « No match » quand rien n'est trouvé, un résultat et non une erreur (N6).
  */
 function renderFind(result: {
   query: string
@@ -279,6 +285,7 @@ function renderFind(result: {
   nodes: readonly NodeMatch[]
   others: readonly NodeMatch[]
   moreNodes: number
+  absent: readonly string[]
   functions: readonly FunctionMatch[]
   prefix: string
   connectServed: boolean
@@ -291,7 +298,7 @@ function renderFind(result: {
   if (nodes.length === 0 && functions.length === 0) {
     return `No match for « ${query} ». Ask the user to rephrase or to say what they are looking for; do not guess.`
   }
-  const lines = [`Top matches for « ${query} »:`, ...nodes.flatMap((node, index) => nodeLines(node, index, prefix))]
+  const lines = [`Top matches for « ${query} »:`, ...(result.absent.length > 0 ? [absentLine(result.absent)] : []), ...nodes.flatMap((node, index) => nodeLines(node, index, prefix))]
   if (result.others.length > 0) lines.push("Other matches:", ...result.others.map((node) => otherLine(node)))
   const beyond = result.moreNodes - result.others.length
   if (beyond > 0) lines.push(`More nodes match (at least ${beyond}): add words or set type to narrow the search.`)
@@ -383,12 +390,13 @@ function matchData(node: NodeMatch) {
 /**
  * `find` : nœuds par `search_content` (aucun appel avec `type: "function"`), fonctions actives du
  * catalogue sans `type` ou avec `type: "function"` (jamais avec un genre de nœud). Données en champs
- * (AC16) ; la cible du journal est la requête.
+ * (AC16) ; la cible du journal est la requête. `absent_words`, seulement quand il y en a : les mots de `asked` (la requête
+ * par défaut) qu'aucun nœud rendu, en détail ou suivant, ne porte.
  */
 export async function find(
   db: PlatformDb,
   identity: Identity,
-  input: { query: string; type?: FindType },
+  input: { query: string; type?: FindType; asked?: string },
   catalog: { functions: readonly CatalogFunction[]; activeConnectors: ReadonlySet<string>; notice?: string | null },
 ): Promise<ToolOutput> {
   const { query, type } = input
@@ -412,15 +420,19 @@ export async function find(
   ])
   const { nodes, others, moreNodes } = readable === null ? { nodes: [], others: [], moreNodes: 0 } : rankNodes(groupMatches(readable.rows), candidates, query)
   if (readable) await withSections(db, identity, nodes, readable.levels)
+  const asked = input.asked ?? query
+  // Une requête qui désigne une personne se juge en mots entiers.
+  const absent = await absentWords(db, identity, { text: asked, prefix: asked === query }, [...nodes, ...others].map((node) => node.nodeId))
   const functions = withFunctions ? matchFunctions(active, query, await used, await usable) : []
   const connectServed = active.some((fn) => fn.name === "connector.connect")
   return {
     // `notice` : ce que la recherche de fonctions ne couvre pas (les fonctions de l'hôte, quand leur liste est indisponible).
-    text: [renderFind({ query, type, nodes, others, moreNodes, functions, prefix, connectServed }), ...(catalog.notice && withFunctions ? [catalog.notice] : [])].join("\n"),
+    text: [renderFind({ query, type, nodes, others, moreNodes, absent, functions, prefix, connectServed }), ...(catalog.notice && withFunctions ? [catalog.notice] : [])].join("\n"),
     data: {
       matches: nodes.map(matchData),
       others: others.map((node) => ({ id: node.nodeId, path: node.path, kind: node.kind, title: node.title, score: roundScore(node.score) })),
       more_nodes: moreNodes,
+      ...(absent.length > 0 ? { absent_words: absent } : {}),
       functions: functions.map(({ fn, score }) => ({ name: fn.name, class: fn.class, connector: fn.connector, score: roundScore(score) })),
     },
     nextActions: nodes.length + functions.length > 0 ? [`${prefix}_read`] : [],

@@ -149,7 +149,8 @@ Pour une application Next 15 (App Router) sur Supabase.
    - `GET search?q=` : `{ matches: [{ id, path, kind, title, snippet }], more }`, les trois nœuds que `find` sert en
      détail. `kind=page|procedure|table` (le `type` de `find`, Contextes compris dans `page`), `root=<chemin>` (filtré sur
      les nœuds trouvés ; une racine illisible ou inconnue : `not_found`) et `limit=` (de 1 à 20 ; au-delà de trois, les
-     nœuds suivants de `find`, treize au plus, sans extrait).
+     nœuds suivants de `find`, treize au plus, sans extrait). `absent`, seulement quand il y en a : les mots de `q`
+     qu'aucun de ces nœuds trouvés ne porte (ceux du sous-arbre avec `root`, `limit` ou non) ; ils n'en sont que proches.
    - `GET nodes/links?path=|id=` : liens sortants et entrants d'un nœud (« Contenus liés »), avec l'`id` et le `kind`
      du nœud lié (`null` pour un lien sans cible).
    - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace ; `pass`, vers le
@@ -887,7 +888,7 @@ registerConnectors(definitions, {
   dates gardées. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
   `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au
   journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229170900_v4_0_0.sql`
-  puis `20261229192000_platform_accord_avant_tout_branchement.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
+  puis `20261230200500_platform_accord_avant_tout_branchement.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
   partages, gardée aussi longtemps que l'accord et lue par la même commande (`shares`) : `20261229170900_v4_0_0.sql`.
 
 - **Sonde** : `probeAccount(db, identity, { account_id })` joue la sonde du connecteur (`probe`) sur un compte, pour
@@ -912,7 +913,7 @@ registerConnectors(definitions, {
   `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`, l'URL dans
   `PLATFORM_DATABASE_URL`, celle de l'application (journal et journal de l'équipe plateforme ; tickets `feedback` ;
   détail du grand livre de votre clé). La tâche devient `platform_server` sans personne et n'exécute que
-  `platform.purge_retention` et `platform.purge_at_term` (migration `20261229190000`) ; la première refuse une durée inférieure à 12 mois : 365 jours pour le
+  `platform.purge_retention` et `platform.purge_at_term` (migration `20261229193100`) ; la première refuse une durée inférieure à 12 mois : 365 jours pour le
   journal et les retours, 12 mois pour le grand livre (`22023`, « below the server floor »). Une rétention plus courte
   passe par la connexion du propriétaire (`PLATFORM_ADMIN_DATABASE_URL` sans `PLATFORM_DATABASE_URL` dans
   l'environnement de la tâche), qui joue `purge_expired` et `purge_usage` sans plancher. Sans `PLATFORM_DATABASE_URL`,

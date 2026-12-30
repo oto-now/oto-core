@@ -911,6 +911,13 @@ describe("EditeurDeBlocs, liens d'un bloc (E05-S10, AC-a8, AC-a9 ; E05-S11, AC-2
     render(liste)
     expect(screen.getByRole("status")).toHaveTextContent("Tapez au moins deux lettres du contenu à citer.")
   })
+
+  it("should say above the contents of « @ » that none of them holds the words searched", () => {
+    const trouves = [{ id: "n1", path: "ventes/brevets", kind: "page", title: "Brevets", snippet: null }]
+    render(<ListeACiter id="citer" resultat={{ etat: "lue", trouves, plus: 0, absents: ["subvention", "mairie"] }} actif={0} choisir={() => {}} />)
+    expect(screen.getByRole("status")).toHaveTextContent("Aucun de ces contenus ne contient « subvention » ni « mairie » : voici les plus proches.")
+    expect(screen.getByRole("option", { name: /Brevets/ })).toBeInTheDocument()
+  })
 })
 
 describe("EditeurDeBlocs, conflit au bloc (AC6)", () => {

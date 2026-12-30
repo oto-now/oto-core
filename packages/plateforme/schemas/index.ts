@@ -60,6 +60,9 @@ export {
 } from "./connectors"
 export type { AccountChange, AccountDisconnection, AuthorizationWithdrawal, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorApplicationInput, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
 export type { AgreementAcceptance, AgreementDetails, AgreementShare, AgreementView, ConnectionTerms } from "./agreement"
+// L'écran « Connecteur personnalisé » de l'équipe plateforme : ses envois et ce que ses portes rendent.
+export { OPENAPI_DOCUMENT_BYTES_MAX, privateConnectorRestoreSchema, privateConnectorSourceSchema, privateConnectorWriteSchema } from "./private-connectors"
+export type { ConnectorProblem, PrivateConnectorChanges, PrivateConnectorDraft, PrivateConnectorHost, PrivateConnectorProposal, PrivateConnectorRestore, PrivateConnectorSheet, PrivateConnectorSource, PrivateConnectorSummary, PrivateConnectorVerdict, PrivateConnectorWrite, PrivateConnectorWritten, ProposedFunction } from "./private-connectors"
 export { PICKED_FILES_MAX } from "./picked-files"
 export type { FilePickerAccount, FilePickerStepView, PickedFile, PickedFilesCheck, PickedFilesPage } from "./picked-files"
 export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountsView, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SendsPage, SendView, SpendRefusal, UnsharedAccountView } from "./connectors"

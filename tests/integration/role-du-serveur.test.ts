@@ -149,12 +149,13 @@ const RESERVED: Record<string, string> = {
   "platform.release_usage(uuid)": "the failure of a call before any answer of the third party, seen by the server",
   "platform.sweep_usage()": "the worst case of the reservations whose process fell, settled by the server",
   "platform.read_usage(uuid,date)": "read for the host's server only: the quantities of an organisation, never readable by its members",
-  // Les tâches planifiées du paquet sous le rôle du serveur (`20261229190000`) : en session du serveur sans personne seule.
+  // Les tâches planifiées du paquet sous le rôle du serveur (`20261229193100`) : en session du serveur sans personne seule.
   "platform.purge_retention(integer,integer,integer)": "the retention durations of the host, applied to every organisation by its scheduled task (journal purge)",
   "platform.purge_at_term()": "no parameter: the agreements and the sends whose term the database fixes, in every organisation (journal purge)",
   "platform.comment_digest_pending()": "read for the scheduled task only: the open comments of every organisation (comments notify)",
   "platform.comment_digest_members(uuid[],uuid[])": "read for the scheduled task only: the address, name and last email of members (comments notify)",
   "platform.comment_digest_readers(uuid[],uuid[])": "read for the scheduled task only: who still reads which page (comments notify)",
+  "platform.comment_digest_assistant_reads(uuid[])": "read for the scheduled task only: whose assistant has read which comment (comments notify)",
   "platform.comment_digest_orgs(uuid[])": "read for the scheduled task only: the name, logo and addresses of organisations (comments notify)",
   "platform.comment_digest_claim(uuid,uuid,timestamp with time zone,timestamp with time zone)": "the hour of the email, decided by the scheduled task",
   "platform.comment_digest_failed(uuid,uuid,timestamp with time zone,timestamp with time zone,text,integer)": "the failure of the relay, seen by the scheduled task",
@@ -167,7 +168,7 @@ const UPDATED_BY_AUTHENTICATED: Record<string, string[]> = {
   blocks: ["position", "type", "text", "data", "key", "provenance", "revision", "claimed_by", "claimed_by_user", "lease_until", "updated_by"],
   // Les commentaires d'une page (`20261112090000`) : l'état d'un fil, le texte d'un commentaire par son auteur.
   comment_threads: ["status", "resolved_by", "resolved_at"],
-  // Ce que l'assistant de l'appelant a lu d'un fil : sa seule ligne (`20261229191500`).
+  // Ce que l'assistant de l'appelant a lu d'un fil : sa seule ligne (`20261229193100`).
   comment_assistant_reads: ["last_comment_at", "read_at"],
   comments: ["text", "mentions", "edited_at", "to_assistant"],
   connector_activations: ["org_id", "connector", "state", "activated_by", "closed_by", "created_at", "updated_at"],
@@ -242,7 +243,7 @@ const DELETED_BY_AUTHENTICATED: Record<string, string> = {
   hosted_link_requests: "expired requests swept, a request left without a link withdrawn (server/connectors/hosted-link.ts)",
   invitation_teams: "changeInvitationTeams (server/pending-members.ts): an administrator, or the lead of the team removed from a pending person; the policy requires the same on an open invitation (20261202185231)",
   members: "an administrator removes a member (removeMember, server/members.ts); the policy requires is_org_admin (20261019150000)",
-  node_favorites: "setNodeFavorite (server/node-favorites.ts): a person takes a content out of her favorites; the policy requires her own row (20261229191000)",
+  node_favorites: "setNodeFavorite (server/node-favorites.ts): a person takes a content out of her favorites; the policy requires her own row (20261229193100)",
   nodes: "an undone upload creation (server/uploads-write.ts), its author, never published; the trash purge goes through purge_trash and erase_team_trash (20261021140000, 20261021150000)",
   org_domains: "a platform team member who administers the organisation removes an address (removeHost, server/admin/hosts.ts); the policy requires is_staff and is_org_admin (20261019150000)",
   team_members: "removeTeamMember (server/teams.ts): an administrator, or a lead removing a member; the policy requires the same (20261019150000)",

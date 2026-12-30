@@ -19,6 +19,53 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 5.0.0 — 2026-12-30
+
+### Assistants
+- `comment.list` with `under: true` now returns one line per thread instead of the whole threads: pass `full: true` to get them whole.
+- `comment.list` without a path lists the open threads meant for the user on all pages, the unread ones first: « read my new comments ».
+- `comment.list` takes `since`, `awaiting_reply`, `full` and `cursor`, and gives the link of each thread and the next `since`.
+- A large image returned by a connector is read.
+- A question or a read asked in French (« Ouvre… », « Lis-moi… ») now ranks the functions that read first, then those that write, then the sensitive ones, in `context` and `find`.
+- `node.import_tree`: in a zip, links between files (`[text](folder/note.md)`, `[[My note]]`) now lead to the imported pages. The report names those whose file is missing.
+- `node.check` names the links to a file (`note.md`, `data.csv`) left in a page.
+- `node.share`: its description says how to close a content that a folder above opens to the organisation (`none`, not `remove`), and that a content of everyone's space stays readable by all.
+
+### Hosts
+- Breaking: MCP: `comment.list` with `under: true` returns one line per thread, with its last comment, instead of whole threads. A script or a procedure that reads every comment under a folder passes `full: true`.
+- Breaking: CLI: `oto-platform org export --private-space` refuses a person who has a send or a linked hosted account: export them with `exportOrganization` (below), from a script that declares your connectors.
+- Breaking: CLI: `journal purge` and `comments notify` read `PLATFORM_DATABASE_URL` first. A task that has it no longer uses `PLATFORM_ADMIN_DATABASE_URL`, refuses `--db-url` (code 2) and refuses a retention under 12 months. A task without it runs as before, with a warning.
+- Breaking: public types: `CommentThreadView` and `HomeCommentThread` require `assistantReadAt` (`string | null`): a host's own objects or test doubles add it. `listComments` and `homeComments` return it.
+- Migrations: **apply `20261229193100_v5_0_0.sql` before the new code serves**: without it the menu and the comments cannot be read, and `journal purge` and `comments notify` fail. It is the only migration of this version, after `20261229170900_v4_0_0.sql` (`oto-platform migrations sync|check`, or `migrations apply`); its 4 parts were written as 4 files during development, published by no version. It adds two tables and ten functions, with their rights: nothing to grant by hand, nothing to run before, no existing row is changed. It waits 5 s at most for a lock, then fails without writing: run it again. Export no organisation between the migration and the new code: `org export` of 4.0.0 refuses the migrated database.
+- Install: no setting is required to upgrade. Recommended: put `PLATFORM_DATABASE_URL` in the environment of the two scheduled tasks, `journal purge` and `comments notify`, then remove `PLATFORM_ADMIN_DATABASE_URL` from it once you no longer plan to go back to 4.0.0, which needs it. `transit purge`, the migrations and the administration commands still need the owner's URL.
+- Install: going back to 4.0.0 needs no change to the database. The two scheduled tasks then need `PLATFORM_ADMIN_DATABASE_URL` again, `org export` of 4.0.0 refuses this database, and its `grants check` exits with 3. Favorites and what assistants read are kept, unseen. See `migrations/README.md`.
+- CLI: with `PLATFORM_DATABASE_URL` (role `platform_app`), `journal purge` and `comments notify` run each transaction as `platform_server` without a person, and call only the functions granted for them. TLS is required off the local machine, as for the server; a transaction pooler is fine; a lock is waited for 8 s at most.
+- CLI: under the server role, `journal purge` refuses `--journal-days` or `--feedback-days` under 365 and `--usage-months` under 12 (`22023`, "retention below the server floor"). A shorter retention runs on the owner's connection, in a task without `PLATFORM_DATABASE_URL`.
+- CLI: `comments notify` no longer stops when an organisation, a member or a comment is deleted during its run: the next organisations get their email in the same run. When an email left but none of its comments could be marked as sent, the command says so on stderr.
+- CLI: the grouped email of `comments notify` leaves out the comments the person's assistant has already read, except those that mention the person, which are always sent.
+- CLI: a host can bundle the command line in one module, away from the package: every command loads there, except `migrations`, `db prepare`, `grants check` and `widgets build`, which read the files of the package.
+- CLI: `journal purge` runs the journal, the ledger, and the agreements with the sends in three transactions: one that fails (code 1) does not undo those before it.
+- Server: `exportOrganization`, from `/operator`, takes `exportedSends` of `/server` and exports like `oto-platform org export`. The archive of one person (`privateSpace`) then holds `envois.jsonl`, the sends of the last ninety days the screen shows them, without the text. Call it from a script that declares your connectors, with `PLATFORM_ADMIN_DATABASE_URL` and `PLATFORM_VAULT_KEY`.
+- Server: `exportOrganization` counts the sends whose recipient cannot be decrypted, says so in the output, the notice and the manifest, and exits with 1, in a dry run too. Check `PLATFORM_VAULT_KEY`, then run it again.
+- CLI: the notice of an organisation's archive says what the usage statement names. With `exportOrganization`, it also says that the agreements and the sends of hosted accounts are left out, naming only the connectors you give a `hostedLinks` port.
+- CLI: `org export --private-space` adds the person's own calls (`journal.jsonl`), with what they or their assistant asked (`args`) while they are still a member. The organisation's archive does not change.
+- CLI: an `org export` archive now holds `CHAMPS.md`, which explains every field of every file, in French. `org import` of an earlier version refuses such an archive: import with this version or a later one.
+- Install: new entry `@otomata_tech/oto_platform/export-format`: `exportFormat()` gives the files of an export, their fields (name, type, one sentence), the archive each belongs to, how to read them, and what is left out, for the version installed. The texts are in French. Publish it as is, so that a customer reads the format in service.
+- Server: `registerConnectors` takes `filePickers`, per `oauth2_user` connector: the public `clientId`, `apiKey` and `appId` of the provider's file picker, the `scopes` you expect (a connector that can ask for any other right is refused at start), and the two read functions that list the opened files and read one back. `filePickerStep` returns what your page shows. Without the option, nothing is served.
+- API: `GET connector-files?account=&cursor=` lists the files one of the caller's own accounts already opens; `POST connector-files/check` (`{ account, ids }`, 50 at most) returns those of a choice the account really opens.
+- Server: a described function can send files encoded in its JSON body (`request.inlineFiles`), after a text in the same list when it declares `first`. Such a function was refused at declaration until now.
+- Server: a described function can render a file encoded in an element of a list whose place the third party does not fix (`output.file.within`, with `base64` and `base64url`).
+- Server: masking in the journal is extended to the whole request.
+- Server: `callFunction` refuses arguments nested deeper than 32 levels (`too_large`), as the MCP and the API already do. No limit on their size.
+- API: `assistantReadAt` on each thread of `GET comments` and of the home, for the caller only. A thread read by the assistant stays unread for the person.
+- API: `POST nodes/favorite` `{ path, favorite }`, without a journal line. `GET nodes/tree` without `root` also answers `favorites`, the paths of the caller's favorites.
+- UI: a comment thread says "Lu par votre assistant" and when, on its page and on the home.
+- UI: comments written elsewhere (by an assistant or a colleague) now appear on an open page without a reload. Threads are read again every 30 seconds while the tab is visible, and as soon as the person comes back to it; a reply being written is kept.
+- UI: the menu shows favorites first, can show a single folder, and has 24px lines; search is a button on the organisation line. Nothing to change if you pass `visibleTree` as is.
+- UI: `SectionsDuRail` takes `favoris`; `RechercheDuRail` and `RailSearch` take `compact`.
+- UI: `AucuneOrganisation` accepts two optional props: `entete` (text) replaces the title of the island, `alerte` (element) replaces the alert shown on an error.
+- UI: on a public page without a breadcrumb, below 640 px, the title, the update date and the download button stack instead of overlapping.
+
 ## 4.0.0 — 2026-12-29
 
 ### Assistants

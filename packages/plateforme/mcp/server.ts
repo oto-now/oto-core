@@ -49,7 +49,7 @@ import { listPrompts, type ProcedurePrompt, unknownPromptMessage } from "../serv
 import { pseudonymizationFor, pseudonymizerFor, type Pseudonymizer } from "../server/pseudonym/service"
 import type { ToolOutput } from "../server/tool-output"
 import { failureOf, notRecorded, withCtxNotice, type ValidCtx } from "./outcome"
-import { gatedOutput, gatedPrompt, gatedPrompts, resolvedToolInput } from "./pseudonym"
+import { gatedOutput, gatedPrompt, gatedPrompts, resolvedToolInput, withoutPersons } from "./pseudonym"
 import { formatError, formatResult, type ToolResult } from "./result"
 import { inputSchemas, parseInput, type ToolInput } from "./schemas"
 import { buildTools, displayOrg, serverInstructions, toolKey, type ToolKey, type ToolOrg } from "./tools"
@@ -108,8 +108,9 @@ export type McpDeps = McpServerDeps & { journal: Marked<JournalEntry>[] }
  * l'organisation. `entry` : ce qui résout les jetons de l'assistant, la porte, ou, éteinte, le dictionnaire quand ses
  * arguments portent un jeton (`pseudonymizationFor`). `begin` : écrit la ligne « commencé » de l'appel, juste avant un geste
  * (`journal-started.ts`) ; elle lève, et rien n'est fait, quand la ligne ne s'écrit pas.
+ * `asked` : la requête de `find` sans ses personnes (`withoutPersons`).
  */
-type MemberDeps = McpServerDeps & { identity: Identity; trace?: CallTrace; gate?: Pseudonymizer | null; entry?: Pseudonymizer | null; begin?: () => Promise<void> }
+type MemberDeps = McpServerDeps & { identity: Identity; trace?: CallTrace; gate?: Pseudonymizer | null; entry?: Pseudonymizer | null; begin?: () => Promise<void>; asked?: string }
 
 type Service<K extends ToolKey> = (deps: MemberDeps, input: ToolInput<K>, ctx: ValidCtx | null) => Promise<ToolOutput>
 /** Un appel d'outil tel que reçu ; `size` : ses arguments sérialisés, en caractères. */
@@ -134,9 +135,9 @@ function callDeps({ db, identity, origin, activeConnectors, trace, accessToken, 
 const SERVICES: { [K in ToolKey]: Service<K> } = {
   // `accessToken` : la liste des fonctions de l'hôte que la personne voit se demande sous son jeton (`host-api/visibility.ts`).
   context: ({ db, identity, userAgent, gate, origin, accessToken }, input) => buildContext(db, identity, input, { userAgent, pseudonymized: Boolean(gate), origin, accessToken }),
-  find: async ({ db, identity, activeConnectors, accessToken, origin }, input, ctx) => {
+  find: async ({ db, identity, activeConnectors, accessToken, origin, asked }, input, ctx) => {
     const { instance, host, visibility } = await visibleOrgFunctions(db, identity, { accessToken, origin, ctx: ctx?.code ?? null, host: ctx?.host ?? null })
-    return find(db, identity, input, { functions: [...instance, ...host], activeConnectors: await activeConnectors(), notice: hostUnavailableNotice(visibility, identity.org.prefix) })
+    return find(db, identity, { ...input, asked }, { functions: [...instance, ...host], activeConnectors: await activeConnectors(), notice: hostUnavailableNotice(visibility, identity.org.prefix) })
   },
   // L'origine de la requête rend absolue l'adresse d'un fichier joint (E10-S02, AC-d1).
   // Avec `arguments` (ou `team`, `account`), une fonction de pure lecture court par le chemin de `call` (`runRead`).
@@ -221,6 +222,7 @@ async function serve(deps: MemberDeps, call: ToolCall, validated: { ctx: ValidCt
     if (deps.trace?.refusal) deps.trace.refusal = { ...deps.trace.refusal, reason: fieldsReason(parsed.fields, Object.keys(inputSchemas(prefix)[key].shape)) }
     throw new PlatformError("invalid_arguments", `Invalid arguments for ${name}: ${parsed.issues}`)
   }
+  if (key === "find" && typeof args.query === "string") deps.asked = withoutPersons(deps.entry, args.query)
   // Les champs de l'outil admis, sa ligne les garde, sauf si une valeur est refusée ensuite ; ceux d'un appel de fonction attendent que la fonction les admette.
   if (deps.trace && !runsFunction(key, args)) deps.trace.refusal = admittedAs(deps.trace.refusal, "tool")
   // `parsed.data` suit le schéma de `key` : TypeScript ne relie pas `SERVICES[key]` à ce schéma.

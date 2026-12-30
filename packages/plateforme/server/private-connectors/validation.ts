@@ -13,6 +13,7 @@ import { declarationProblem } from "../connectors/declaration-check"
 import type { ConnectorDefinition } from "../connectors/definition"
 import { schemaCompiler } from "../host-api/document"
 import { isJsonObject } from "../json"
+import { classProblems } from "./function-classes"
 import { literalSecretPlaces, secretInPath } from "./literals"
 
 /** Un problème d'une définition : son code (`custom_api_*` du profil, `private_connector_*` d'oto), sa place, son message. */
@@ -201,7 +202,7 @@ async function otoProblems(document: unknown, reserved: ReadonlySet<string>, nam
 /**
  * Tous les problèmes d'une définition de connecteur privé, dans l'ordre des trois contrôles ; `[]` : elle peut
  * s'enregistrer. `reserved` : les espaces de noms que l'instance sert déjà. La déclaration ne se juge que sur une
- * définition que le profil accepte ; les contrôles d'oto, sur tout ce qui s'en lit, sauf une place que le profil a déjà
+ * définition que le profil accepte ; la classe que la méthode impose (`function-classes.ts`) et les contrôles d'oto, sur tout ce qui s'en lit, sauf une place que le profil a déjà
  * nommée.
  */
 export async function privateConnectorProblems(document: unknown, reserved: ReadonlySet<string>): Promise<PrivateConnectorProblem[]> {
@@ -210,5 +211,5 @@ export async function privateConnectorProblems(document: unknown, reserved: Read
   )
   const declaration = profile.length === 0 ? declarationProblems(document) : []
   const oto = await otoProblems(document, reserved, new Set(profile.map((item) => item.path)))
-  return [...profile, ...declaration, ...oto]
+  return [...profile, ...declaration, ...classProblems(document), ...oto]
 }
