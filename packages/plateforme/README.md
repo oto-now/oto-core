@@ -924,8 +924,8 @@ registerConnectors(definitions, {
   sous les deux connexions, les accords et les envois arrivés à leur terme.
 - **Fichiers en transit échus et objets à retirer** : migration `20261222165359`, puis, de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
-  `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus et les traces
-  d'effacement de plus de 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit, qui y sont
+  `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus, les envois de fichier vers une page
+  jamais confirmés au bout de 24 heures et les traces d'effacement de plus de 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit, qui y sont
   encore : toute ligne `files` supprimée met son objet en file (`platform.file_removals`). Elle retire aussi les
   exports d'arborescence échus, ce qui demande à la clé de stockage le droit de lister. Un objet que le stockage
   refuse est nommé (code 1) et repris à la passe suivante ; sans la commande, il reste. Sans elle, un fichier échu ne quitte le stockage qu'à l'entrée en

@@ -97,7 +97,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect({
       code: run.code,
       errors: run.errors,
-      line: /^transit purge : \d+ fichier\(s\) en transit échu\(s\) retiré\(s\), \d+ trace\(s\) d'effacement de plus de 30 jours, \d+ objet\(s\) de fichiers supprimés partis du stockage, \d+ export\(s\) échu\(s\) retiré\(s\)\.$/.test(run.printed.join("\n")),
+      line: /^transit purge : \d+ fichier\(s\) en transit échu\(s\) retiré\(s\), \d+ envoi\(s\) de fichier jamais confirmé\(s\), \d+ trace\(s\) d'effacement de plus de 30 jours, \d+ objet\(s\) de fichiers supprimés partis du stockage, \d+ export\(s\) échu\(s\) retiré\(s\)\.$/.test(run.printed.join("\n")),
       expired: { row: await rowOf(expired), object: has(expired), trace: await traceOf(expired) },
       abandoned: { row: await rowOf(abandoned), object: has(abandoned), trace: await traceOf(abandoned) },
       alive: { row: await rowOf(alive), object: has(alive) },
@@ -112,6 +112,28 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       alive: { row: 1, object: true },
       attached: { row: 1, object: true },
       traces: { old: null, recent: "consumed" },
+    })
+  })
+
+  it("should remove an upload to a page left unconfirmed for 24 hours, row and object, and leave a recent one and every ready file", async () => {
+    const store = memoryFileStore()
+    const aged = async (status: "ready" | "pending", hours: number) => {
+      const id = await seedFile(store, { transit: false, status })
+      await fx.admin`update platform.files set created_at = now() - make_interval(hours => ${hours}) where id = ${id}`
+      return id
+    }
+    const [abandoned, recent, ready] = [await aged("pending", 25), await aged("pending", 23), await aged("ready", 25)]
+
+    const run = await purge(store)
+
+    const state = async (id: string) => ({ row: await rowOf(id), object: store.objects.has(keyOf(id)) })
+    expect({ code: run.code, counted: run.printed[0].includes(" 1 envoi(s) de fichier jamais confirmé(s)"), abandoned: await state(abandoned), recent: await state(recent), ready: await state(ready), trace: await traceOf(abandoned) }).toEqual({
+      code: 0,
+      counted: true,
+      abandoned: { row: 0, object: false },
+      recent: { row: 1, object: true },
+      ready: { row: 1, object: true },
+      trace: null,
     })
   })
 
@@ -415,6 +437,6 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     }
     const sql = Object.assign(tag, { begin: (run: (tx: unknown) => unknown) => run(tag), end: async () => {} })
     const code = await transitPurgeCommand({ dbUrl: "postgresql://x@localhost/x", env: {}, print: () => {}, printError: () => {}, store: memoryFileStore(), connect: (() => sql) as never })
-    expect({ code, deletes: queries.filter((query) => query.includes("delete from")).length, bounded: queries.filter((query) => query.includes("and org_id") || query.includes("and r.org_id") || query.includes("where id in")) }).toEqual({ code: 0, deletes: 2, bounded: [] })
+    expect({ code, deletes: queries.filter((query) => query.includes("delete from")).length, bounded: queries.filter((query) => query.includes("and org_id") || query.includes("and r.org_id") || query.includes("where id in")) }).toEqual({ code: 0, deletes: 3, bounded: [] })
   })
 })
