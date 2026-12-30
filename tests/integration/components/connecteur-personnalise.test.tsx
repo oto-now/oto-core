@@ -19,7 +19,7 @@ const ADRESSE = "https://orders.exemple.test/openapi.json"
 
 const LU: PrivateConnectorSummary = { key: CLE, namespace: "custom_orders", label: "Orders", version: 2, savedAt: "2026-12-29T10:00:00.000Z", removedAt: null, functions: 2 }
 const HOTE = [{ role: null, host: "orders.exemple.test" }]
-const CHANGES: PrivateConnectorChanges = { added: ["custom_orders.get_order", "custom_orders.create_order"], removed: [], changed: [], connector: [], functions: 2, reads: 1, mode: "key", hosts: HOTE, origin: null, tokenAddress: null, application: null }
+const CHANGES: PrivateConnectorChanges = { added: ["custom_orders.get_order", "custom_orders.create_order"], removed: [], changed: [], connector: [], functions: 2, reads: 1, writes: ["custom_orders.create_order"], mode: "key", hosts: HOTE, origin: null, tokenAddress: null, application: null }
 const ENREGISTRE: PrivateConnectorWritten = { kind: "saved", connector: { ...LU, version: 1 }, mode: "key", hosts: HOTE, redirectUri: null }
 const FICHE: PrivateConnectorSheet = {
   ...LU,
@@ -129,7 +129,7 @@ describe("The custom connector, created on the screen", () => {
     fireEvent.click(caseDe(/create_order/))
     const carte = carteDe(/create_order/)
     fireEvent.change(carte.getByLabelText(/^Description/), { target: { value: "Creates one order for a customer." } })
-    choisirDansLaListe(carte.getByRole("combobox", { name: /Ce qu'elle fait/ }), "Écrit, avec votre accord")
+    choisirDansLaListe(carte.getByRole("combobox", { name: /Ce qu'elle fait/ }), "Écrit, après accord")
     saisir("Nom affiché", "Commandes")
     repondre({ verdict: { problems: [], changes: CHANGES } })
     await presser("Contrôler")
@@ -149,7 +149,9 @@ describe("The custom connector, created on the screen", () => {
     await presser("Contrôler")
     await screen.findByRole("heading", { name: "Orders : tout est en ordre" })
     expect(screen.getByRole("dialog")).toHaveTextContent("2 fonctions en tout, dont 1 qui écrit.")
-    expect(screen.getByText("custom_orders.get_order")).toBeInTheDocument()
+    expect(screen.getByText("custom_orders.create_order").closest("li")).toHaveTextContent("custom_orders.create_order · écrit")
+    expect(screen.getByText("custom_orders.get_order").closest("li")).not.toHaveTextContent("écrit")
+    expect(screen.getByRole("dialog")).toHaveTextContent("Tous ses membres peuvent lire sa définition")
     expect(screen.getByText("orders.exemple.test")).toBeInTheDocument()
     const controle = brouillonEnvoye()
 
@@ -166,14 +168,16 @@ describe("The custom connector, created on the screen", () => {
 
   it("should give the return address of an OAuth connector and lead to the island where its application is registered", async () => {
     const { rerender } = await lireLeDocument()
-    repondre({ verdict: { problems: [], changes: { ...CHANGES, mode: "consent" } } })
+    repondre({ verdict: { problems: [], changes: { ...CHANGES, mode: "consent", application: "missing" } } })
     await presser("Contrôler")
     await screen.findByRole("heading", { name: "Orders : tout est en ordre" })
     const retour = "https://demo.example.test/api/platform/connector-consent/callback"
     repondre({ written: { ...ENREGISTRE, mode: "consent", hosts: [{ role: "token", host: "id.exemple.test" }], redirectUri: retour } })
     await presser("Enregistrer")
     await screen.findByText("id.exemple.test reçoit le secret de l'application")
-    expect(screen.getByText(retour)).toBeInTheDocument()
+    const gestes = within(screen.getByRole("list", { name: "Connecter Orders, dans l'ordre" })).getAllByRole("listitem")
+    expect(gestes.map((geste) => geste.querySelector("strong")?.textContent)).toEqual(["Chez Orders, créez une application OAuth.", "Sur l'écran Connecteurs, saisissez son identifiant et son secret.", "Chacun connecte ensuite son compte"])
+    expect(gestes[0]).toHaveTextContent(retour)
     rerender(
       ecran({
         personnalises: [LU],
@@ -182,9 +186,110 @@ describe("The custom connector, created on the screen", () => {
         applications: [{ connector: CLE, label: "Orders", state: "missing", clientId: null, updatedAt: null, sentTo: "id.exemple.test", otherAddresses: [], boundTo: "liaison", redirectUri: retour }],
       })
     )
-    await presser("Enregistrer l'application OAuth")
+    // jsdom n'a pas `scrollIntoView`, que tout navigateur visé a.
+    const defiler = vi.fn()
+    Object.assign(HTMLElement.prototype, { scrollIntoView: defiler })
+    await presser("Passer à l'application OAuth")
+    expect(defiler).toHaveBeenCalledWith({ block: "start" })
     expect(screen.queryByRole("dialog")).toBeNull()
     expect(screen.getByRole("heading", { name: "Application OAuth de Orders" })).toHaveFocus()
+    // Qui arrive ici sans avoir vu le début y lit les mêmes gestes, l'adresse de retour une seule fois.
+    expect(screen.getByRole("list", { name: "Connecter Orders, dans l'ordre" })).toHaveTextContent("Ici, saisissez son identifiant et son secret.")
+    expect(screen.getAllByText(retour)).toHaveLength(1)
+  })
+
+  it("should ask for no application again when the one of the connector still serves", async () => {
+    await lireLeDocument()
+    repondre({ verdict: { problems: [], changes: { ...CHANGES, mode: "consent", application: "ready" } } })
+    await presser("Contrôler")
+    await screen.findByRole("heading", { name: "Orders : tout est en ordre" })
+    repondre({ written: { ...ENREGISTRE, mode: "consent", redirectUri: "https://demo.example.test/retour" } })
+    await presser("Enregistrer")
+    expect(await screen.findByText(/déjà enregistrée/)).toBeInTheDocument()
+    expect(screen.queryByText(/créez une application/)).toBeNull()
+  })
+
+  it("should say what each function takes, folded and announced when it is long", async () => {
+    await lireLeDocument()
+    const carte = carteDe(/create_order/)
+    const resume = carte.getByText("2 paramètres")
+    expect(resume.closest("details")).toHaveAttribute("open")
+    const lignes = within(resume.closest("details") as HTMLElement).getAllByRole("listitem").map((ligne) => ligne.textContent)
+    expect(lignes).toEqual(["customertexte, obligatoire", "linesliste (objet), obligatoire", "lines[].producttexte, obligatoire", "lines[].quantitynombre entier, obligatoire"])
+  })
+
+  it("should say which parameters a new document adds, removes or rewrites", async () => {
+    const servi = proposalOf(ordersDocument(), null)
+    const functions = servi.functions.map(({ definition }) => definition)
+    const document = ordersDocument()
+    document.paths["/orders"].get.parameters = [{ name: "limit", in: "query", schema: { type: "integer" } }]
+    document.paths["/orders/{id}"].get.parameters[0].schema.type = "integer"
+    ouvrirLaCreation()
+    repondre({ proposal: proposalOf(document, { document: { connector: { ...servi.draft, name: "custom_orders" }, functions }, version: 2 }) })
+    saisir(/Adresse de la description/, ADRESSE)
+    await presser("Lire la description")
+    await screen.findByRole("heading", { name: "Orders : choisir les fonctions" })
+    const liste = carteDe(/list_orders/)
+    expect(liste.getByText("1 paramètre · 1 ajouté · 1 retiré")).toBeInTheDocument()
+    expect(liste.getByText("limit").closest("li")).toHaveTextContent("Ajouté")
+    expect(liste.getByText("page").closest("li")).toHaveTextContent("Retiré")
+    expect(carteDe(/get_order/).getByText("id").closest("li")).toHaveTextContent("Réécrit")
+  })
+
+  it("should warn about a POST said to read, and keep the class of a deletion", async () => {
+    await lireLeDocument()
+    const creer = carteDe(/create_order/)
+    expect(creer.queryByText("Vérifiez qu'elle ne fait que lire.")).toBeNull()
+    choisirDansLaListe(creer.getByRole("combobox", { name: /Ce qu'elle fait/ }), "Lit")
+    expect(creer.getByText("Vérifiez qu'elle ne fait que lire.")).toBeInTheDocument()
+    const supprimer = carteDe(/delete_order/)
+    expect(supprimer.queryByRole("combobox")).toBeNull()
+    expect(supprimer.getByText(/l'assistant demande toujours l'accord avant/)).toBeInTheDocument()
+  })
+
+  it("should come back to the first step without losing the address, and ask before replacing an edited draft", async () => {
+    await lireLeDocument()
+    saisir("Nom affiché", "Commandes")
+    await presser("Retour")
+    expect(await screen.findByLabelText(/Adresse de la description/)).toHaveValue(ADRESSE)
+    await presser("Lire la description")
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    cliquer("Garder mes modifications")
+    expect(await screen.findByLabelText("Nom affiché")).toHaveValue("Commandes")
+    await presser("Retour")
+    await presser("Lire la description")
+    repondre({ proposal: proposalOf(ordersDocument(), null) })
+    cliquer("Relire et remplacer")
+    expect(await screen.findByLabelText("Nom affiché")).toHaveValue("Orders")
+  })
+
+  it("should ask before closing the window on a draft, by the cross or by Escape, and close it at once without one", async () => {
+    await lireLeDocument()
+    cliquer("Fermer")
+    cliquer("Continuer")
+    expect(screen.getByLabelText("Nom affiché")).toBeInTheDocument()
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    expect(screen.getByRole("dialog", { name: "Abandonner ?" })).toBeInTheDocument()
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    expect(screen.queryByRole("dialog", { name: "Abandonner ?" })).toBeNull()
+    fireEvent.keyDown(document.body, { key: "Escape" })
+    cliquer("Abandonner")
+    expect(screen.queryByRole("dialog")).toBeNull()
+    cliquer("Ajouter un connecteur")
+    cliquer(/^Connecteur personnalisé/)
+    cliquer("Fermer")
+    expect(screen.queryByRole("dialog")).toBeNull()
+  })
+
+  it("should tick or untick only the functions the search shows", async () => {
+    await lireLeDocument()
+    saisir("Rechercher une fonction", "list")
+    cliquer("Tout décocher : Lectures (1 affichée)")
+    saisir("Rechercher une fonction", "")
+    expect([/list_orders/, /get_order/].map((nom) => caseDe(nom).checked)).toEqual([false, true])
+    cliquer("Tout cocher : Lectures")
+    cliquer("Tout cocher : Écritures")
+    expect([/list_orders/, /get_order/, /create_order/, /delete_order/].every((nom) => caseDe(nom).checked)).toBe(true)
   })
 
   it("should show every problem at its place, in French, on the function it is about even when others are unchecked before it", async () => {
@@ -196,17 +301,21 @@ describe("The custom connector, created on the screen", () => {
           { code: "custom_api_example_invalid", path: "functions.0.examples.0", message: "the example does not match" },
           { code: "private_connector_address_internal", path: "connector.base_url", message: "internal" },
           { code: "un_code_inconnu", path: "connector.x", message: "unknown" },
+          { code: "private_connector_address_new", path: "connector.y", message: "unknown" },
         ],
         changes: null,
       },
     })
     await presser("Contrôler")
-    await screen.findByText("3 points à corriger avant d'enregistrer.")
+    await screen.findByText("4 points à corriger avant d'enregistrer.")
     expect(screen.getByRole("heading", { name: "Orders : choisir les fonctions" })).toHaveFocus()
     expect(carteDe(/get_order/).getAllByText(/L'exemple ne correspond pas/).length).toBeGreaterThan(0)
     expect(carteDe(/list_orders/).queryByText(/L'exemple ne correspond pas/)).toBeNull()
     expect(screen.getByLabelText(/^Adresse de l'outil/)).toHaveAccessibleDescription(/ne mène pas à un serveur public/)
-    expect(screen.getByText("Cette partie ne suit pas le format des connecteurs.")).toBeInTheDocument()
+    expect(screen.getByText("Cette partie ne suit pas le format des connecteurs. Cette adresse n'est pas admise.")).toBeInTheDocument()
+    const relire = (nom: RegExp, technique: string) => carteDe(nom).getByLabelText(`Relire et modifier ${technique}`).closest("details")
+    expect(relire(/get_order/, "get_order")).toHaveAttribute("open")
+    expect(relire(/list_orders/, "list_orders")).not.toHaveAttribute("open")
     expect(screen.queryByRole("button", { name: "Enregistrer" })).toBeNull()
   })
 
@@ -326,5 +435,8 @@ describe("An existing custom connector", () => {
     repondre({ verdict: { problems: [], changes: { ...CHANGES, added: [] } } })
     await presser("Contrôler")
     await waitFor(() => expect(envois().at(-1)?.corps.base).toBe(2))
+    await screen.findByRole("heading", { name: "Orders : tout est en ordre" })
+    cliquer("Fermer")
+    expect(screen.getByRole("dialog", { name: "Abandonner ?" })).toBeInTheDocument()
   })
 })

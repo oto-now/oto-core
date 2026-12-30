@@ -7,6 +7,7 @@ import type { MessagesDuGeste } from "../../../api/messages"
 const ADRESSE_HTTPS = "L'adresse doit commencer par https:// et ne contenir ni réglage entre accolades, ni paramètre."
 const ADRESSE_INTERNE = "Cette adresse ne mène pas à un serveur public. Seule une adresse d'Internet est admise."
 const EXEMPLE = "Il manque un exemple d'appel que cette fonction accepte. Écrivez-en un, sans donnée réelle."
+const ADRESSE_REFUSEE = "Cette adresse n'est pas admise."
 const FORMAT = "Cette partie ne suit pas le format des connecteurs."
 
 const PAR_CODE: Readonly<Record<string, string>> = {
@@ -32,6 +33,8 @@ const PAR_CODE: Readonly<Record<string, string>> = {
   custom_api_too_large: "Le connecteur est trop gros. Gardez moins de fonctions, 100 au plus.",
   custom_api_example_missing: EXEMPLE,
   custom_api_example_invalid: "L'exemple ne correspond pas à ce que la fonction attend.",
+  private_connector_class_destroy: "Cette fonction supprime : elle se range dans « Écrit, après accord ».",
+  private_connector_class_write: "Cette fonction modifie l'outil : choisissez « Écrit » ou « Écrit, après accord ».",
   exemple_illisible: "L'exemple n'est pas un objet JSON lisible.",
   aucune_fonction: "Cochez au moins une fonction.",
 }
@@ -42,7 +45,7 @@ const PAR_PLACE: readonly [RegExp, string][] = [
   [/^connector\.label$/, "Le nom affiché est vide ou trop long."],
   [/^connector\.auth\.identity/, "Dites où lire le nom du compte connecté : une adresse, et le champ de sa réponse."],
   [/^connector\.auth/, "La façon de se connecter est incomplète."],
-  [/^connector\.base_url$/, ADRESSE_HTTPS],
+  [/^connector\.base_url$/, ADRESSE_REFUSEE],
   [/name$/, "Le nom s'écrit en minuscules, chiffres et « _ », et commence par une lettre."],
   [/description$/, "La description est vide, ou dépasse 1 000 caractères."],
   [/examples/, EXEMPLE],
@@ -52,6 +55,7 @@ const PAR_PLACE: readonly [RegExp, string][] = [
 /** La phrase d'un problème : par son code, sinon par sa place. */
 export function phraseDuProbleme({ code, path, message }: Pick<ConnectorProblem, "code" | "path" | "message">): string {
   if (Object.hasOwn(PAR_CODE, code)) return PAR_CODE[code]
+  if (/^(?:private_connector_address|custom_api_base_url)_/.test(code)) return ADRESSE_REFUSEE
   if (/declared twice/.test(message)) return "Deux fonctions portent le même nom. Changez-en un."
   return PAR_PLACE.find(([place]) => place.test(path))?.[1] ?? FORMAT
 }
@@ -64,7 +68,7 @@ const ECARTEES: Readonly<Record<string, string>> = {
   openapi_ref_too_deep: "Sa description se renvoie à elle-même, ou trop loin.",
   openapi_ref_missing: "Sa description renvoie à une partie absente du document.",
   openapi_operation_too_large: "Sa description est trop longue.",
-  openapi_too_many_operations: "Le document en compte trop : 100 sont proposées au plus.",
+  openapi_too_many_operations: "Le document en compte trop : 300 sont proposées au plus.",
   openapi_cookie_parameter: "Elle demande un cookie.",
   custom_api_argument_name_collision: "Deux de ses paramètres porteraient le même nom.",
 }
@@ -114,7 +118,7 @@ export const MODES: Readonly<Record<PrivateConnectorChanges["mode"], string>> = 
 export const CLASSES = [
   { value: "read", label: "Lit" },
   { value: "write", label: "Écrit" },
-  { value: "sensitive", label: "Écrit, avec votre accord" },
+  { value: "sensitive", label: "Écrit, après accord" },
 ]
 export const libelleDeLaClasse = (classe: string): string => CLASSES.find(({ value }) => value === classe)?.label ?? classe
 

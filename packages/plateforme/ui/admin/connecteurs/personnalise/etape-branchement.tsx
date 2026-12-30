@@ -4,9 +4,9 @@
 // branchement lui-même est celui de tout connecteur : la clé se saisit dans la fiche de l'outil, l'application OAuth dans
 // son îlot de l'écran (`application-du-connecteur.tsx`) ; cette étape y mène. Sans elle, la personne ne saurait ni où
 // partira la clé, ni quelle adresse de retour déclarer chez l'outil.
-import type { PrivateConnectorWritten } from "../../../../schemas"
-import { ValeurCopiable } from "../../../connexion/valeur-copiable"
+import type { PrivateConnectorChanges, PrivateConnectorWritten } from "../../../../schemas"
 import { Alert, Button } from "../../../ds/react/primitives"
+import { EtapesDeLApplication } from "../etapes-de-l-application"
 import { PiedDeLaFiche } from "../pied-de-la-fiche"
 import { MODES } from "./phrases"
 import { Destinations } from "./recapitulatif"
@@ -17,8 +17,18 @@ export type Ecrit = Exclude<PrivateConnectorWritten, { kind: "refused" }>
 /** Où l'écran mène ensuite : la fiche de l'outil, l'îlot de son application OAuth, ou nulle part depuis cette fenêtre. */
 export type Branchement = { vers: "fiche" | "application"; aller: () => void } | null
 
-/** Ce que dit un enregistrement ou un retour : la version servie, comment on s'y connecte, où part la clé. */
-export function SuiteDeLEnregistrement({ ecrit }: { ecrit: Ecrit }) {
+/** L'état de l'application OAuth sous la version servie, lu au contrôle ; nul sans consentement. */
+type EtatDeLApplication = PrivateConnectorChanges["application"]
+
+type SuiteProps = {
+  ecrit: Ecrit
+  application: EtatDeLApplication
+  /** Un bouton de la fenêtre mène à l'application. */
+  mene?: boolean
+}
+
+/** Ce que dit un enregistrement ou un retour : la version servie, comment on s'y connecte, où part la clé, et l'application OAuth qui reste à enregistrer. */
+export function SuiteDeLEnregistrement({ ecrit, application, mene = false }: SuiteProps) {
   const { kind, connector, mode, hosts, redirectUri } = ecrit
   return (
     <div className="flex flex-col gap-4 text-sm">
@@ -30,36 +40,29 @@ export function SuiteDeLEnregistrement({ ecrit }: { ecrit: Ecrit }) {
         </div>
         <Destinations hosts={hosts} mode={mode} />
       </dl>
-      {redirectUri && (
-        <div className="flex flex-col gap-1">
-          <p className="oto-caption">{`Adresse de retour à déclarer chez ${connector.label} :`}</p>
-          <ValeurCopiable valeur={redirectUri} cible={`l'adresse de retour de ${connector.label}`} />
-        </div>
-      )}
+      {mode === "consent" && application === "ready" && <p className="text-ink">Son application OAuth est déjà enregistrée : elle continue de servir.</p>}
+      {mode === "consent" && application !== "ready" && <EtapesDeLApplication outil={connector.label} adresse={redirectUri} ou={mene ? "bouton" : "ecran"} />}
     </div>
   )
 }
 
-export function EtapeBranchement({ ecrit, branchement, fermer }: { ecrit: Ecrit; branchement: Branchement; fermer: () => void }) {
+type EtapeBranchementProps = { ecrit: Ecrit; application: EtatDeLApplication; branchement: Branchement; fermer: () => void }
+
+export function EtapeBranchement({ ecrit, application, branchement, fermer }: EtapeBranchementProps) {
   const { connector, mode } = ecrit
+  const applicationAFaire = mode === "consent" && application !== "ready"
   return (
     <div className="flex flex-col gap-5">
-      <TitreDeLEtape etape={4} titre={`${connector.label} : il reste à s'y connecter`} />
-      <SuiteDeLEnregistrement ecrit={ecrit} />
-      {!branchement && (
-        <p className="text-sm text-ink">
-          {mode === "consent"
-            ? "Un administrateur de l'organisation enregistre d'abord l'application OAuth, sur l'écran Connecteurs. Chacun se connecte ensuite par « Ajouter un connecteur »."
-            : "Pour vous y connecter, fermez cette fenêtre et passez par « Ajouter un connecteur »."}
-        </p>
-      )}
+      <TitreDeLEtape etape={4} titre={applicationAFaire ? `${connector.label} : il reste son application OAuth` : `${connector.label} : il reste à s'y connecter`} />
+      <SuiteDeLEnregistrement ecrit={ecrit} application={application} mene={branchement?.vers === "application"} />
+      {!branchement && !applicationAFaire && <p className="text-sm text-ink">Pour vous y connecter, fermez cette fenêtre et passez par « Ajouter un connecteur ».</p>}
       <PiedDeLaFiche>
         <Button type="button" variant={branchement ? "ghost" : "primary"} onClick={fermer}>
           {branchement ? "Plus tard" : "Fermer"}
         </Button>
         {branchement && (
           <Button type="button" variant="primary" onClick={branchement.aller}>
-            {branchement.vers === "application" ? "Enregistrer l'application OAuth" : "Se connecter"}
+            {branchement.vers === "application" ? "Passer à l'application OAuth" : "Se connecter"}
           </Button>
         )}
       </PiedDeLaFiche>

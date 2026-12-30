@@ -93,7 +93,9 @@ describe("the OAuth application of a private connector, for an administrator", (
     fetchMock.mockResolvedValue(reponse(200, { data: { application: POSEE } }))
     const { rerender } = render(avecApplication(ABSENTE))
     expect(ilot().getByText("À enregistrer")).toBeInTheDocument()
-    expect(ilot().getByText("Pour que chacun connecte son compte, créez une application chez ERP, déclarez-y cette adresse de retour, puis saisissez ici son identifiant et son secret.")).toBeInTheDocument()
+    expect(ilot().getByText(/^Personne ne peut encore connecter son compte ERP/)).toBeInTheDocument()
+    const gestes = within(ilot().getByRole("list", { name: "Connecter ERP, dans l'ordre" })).getAllByRole("listitem")
+    expect(gestes.map((geste) => geste.querySelector("strong")?.textContent)).toEqual(["Chez ERP, créez une application OAuth.", "Ici, saisissez son identifiant et son secret.", "Chacun connecte ensuite son compte"])
     expect(ilot().getByText(RETOUR)).toBeInTheDocument()
     expect(ilot().getByText("id.erp.example").closest("p")).toHaveTextContent("Le secret sera envoyé à id.erp.example, et nulle part ailleurs.")
     expect(within(ilot().getByRole("list", { name: "Les autres adresses de ERP" })).getAllByRole("listitem").map((ligne) => ligne.textContent)).toEqual([

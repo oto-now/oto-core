@@ -25,6 +25,8 @@ export const privateConnectorDraftSchema = z.strictObject({
   base_url: z.string().trim().max(2000),
   api_version: z.string().max(500),
   auth: z.record(z.string(), z.unknown()),
+  /** Comment une liste s'écrit dans l'adresse d'un appel ; absent : aucune fonction n'en envoie. */
+  query_arrays: z.enum(["repeat", "brackets", "comma"]).optional(),
   functions: z.array(z.record(z.string(), z.unknown())).max(500),
 })
 export type PrivateConnectorDraft = z.infer<typeof privateConnectorDraftSchema>
@@ -48,6 +50,8 @@ export type ProposedFunction = {
   state: "new" | "served" | "changed" | "absent"
   /** Cochée d'office : une lecture sans problème, ou une fonction déjà servie. */
   checked: boolean
+  /** Ce que la fonction servie attend, quand le document le change : de quoi dire les paramètres ajoutés, retirés, réécrits. */
+  servedInput?: Record<string, unknown>
   /** Son exemple a été composé d'après son schéma, faute d'exemple dans le document. */
   exampleComposed: boolean
   /** Ses problèmes, leur place comptée depuis la fonction. */
@@ -80,6 +84,8 @@ export type PrivateConnectorChanges = {
   changed: string[]
   /** Les champs du connecteur qui changent (`label`, `base_url`, `auth`). */
   connector: string[]
+  /** Le nom de celles qui écrivent, parmi toutes. */
+  writes: string[]
   /** Ses fonctions, et celles qui n'écrivent pas. */
   functions: number
   reads: number

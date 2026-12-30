@@ -5,7 +5,7 @@
 // a sous les yeux, et le service le refuse si une autre l'a remplacée. Sans ce module, revenir en arrière demanderait
 // l'assistant.
 import { useState, type ReactNode } from "react"
-import type { PrivateConnectorRestore, PrivateConnectorSheet, PrivateConnectorVerdict, PrivateConnectorWritten } from "../../../../schemas"
+import type { PrivateConnectorChanges, PrivateConnectorRestore, PrivateConnectorSheet, PrivateConnectorVerdict, PrivateConnectorWritten } from "../../../../schemas"
 import { appelerPlateforme } from "../../../api/client"
 import { messageDErreur } from "../../../api/messages"
 import { Alert, Button } from "../../../ds/react/primitives"
@@ -67,7 +67,7 @@ type VersionsProps = {
   /** La fiche au-dessus des versions et ses boutons, que la confirmation d'un retour remplace. */
   children: ReactNode
   occuper: (occupe: boolean) => void
-  repris: (ecrit: Ecrit) => void
+  repris: (ecrit: Ecrit, application: PrivateConnectorChanges["application"]) => void
 }
 
 export function Versions({ fiche, children, occuper, repris }: VersionsProps) {
@@ -95,11 +95,12 @@ export function Versions({ fiche, children, occuper, repris }: VersionsProps) {
     if (reponse) setRetour({ version, verdict: reponse.verdict })
   }
 
-  async function confirmer(version: number) {
+  async function confirmer({ version, verdict: { changes } }: Retour) {
+    const application = changes?.application ?? null
     const reponse = await envoyer<{ written: PrivateConnectorWritten }>("restore", version)
     if (!reponse) return
     if (reponse.written.kind === "refused") return setRetour({ version, verdict: { problems: reponse.written.problems, changes: null } })
-    repris(reponse.written)
+    repris(reponse.written, application)
   }
 
   const refusDit = <div role="alert">{refus && <Alert role="presentation" tone="fail" title={refus} />}</div>
@@ -111,7 +112,7 @@ export function Versions({ fiche, children, occuper, repris }: VersionsProps) {
     return (
       <div className="flex flex-col gap-3">
         {refusDit}
-        <Confirmation retour={retour} enCours={enCours} garder={garder} confirmer={() => void confirmer(retour.version)} />
+        <Confirmation retour={retour} enCours={enCours} garder={garder} confirmer={() => void confirmer(retour)} />
       </div>
     )
   }

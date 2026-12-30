@@ -41,6 +41,40 @@ afterEach(() => {
   dns.fault.clear()
 })
 
+/** L'ERP, plus une suppression et un remplacement sous la classe donnée. */
+function erpWith(method: string, written: Record<string, unknown>) {
+  const erp = erpDefinition()
+  const { name, description, input, examples, call } = erp.functions[1]
+  return { ...erp, functions: [erp.functions[0], { name, description, input, examples, call: { ...call, method }, ...written }] }
+}
+
+describe("the class a method imposes", () => {
+  const confirm = { summary: "Delete the order of {client}." }
+  it.each([
+    ["DELETE", { class: "write" }, "private_connector_class_destroy functions.1.class"],
+    ["DELETE", { class: "read" }, "private_connector_class_destroy functions.1.class"],
+    ["DELETE", { class: "sensitive", effect: "send", confirm }, "private_connector_class_destroy functions.1.class"],
+    ["PUT", { class: "read" }, "private_connector_class_write functions.1.class"],
+    ["PATCH", { class: "read" }, "private_connector_class_write functions.1.class"],
+  ])("should refuse a new version where %s is %o", async (method, written, expected) => {
+    expect(await codesOf(erpWith(method, written))).toEqual([expected])
+  })
+
+  it.each([
+    ["DELETE", { class: "sensitive", effect: "destroy", confirm }],
+    ["PUT", { class: "write" }],
+    ["PATCH", { class: "write" }],
+    ["POST", { class: "read" }],
+  ])("should accept %s as %o", async (method, written) => {
+    expect(await codesOf(erpWith(method, written))).toEqual([])
+  })
+
+  it.each([["DELETE", "read"], ["DELETE", "write"], ["PUT", "read"], ["PATCH", "read"]])("should still serve a saved version where %s is %s, as it was written", (method, written) => {
+    const served = declaredVersion({ id: "00000000-0000-4000-8000-000000000001", name: "custom_0a1b2c3d", namespace: ERP, version: 1 }, erpWith(method, { class: written }))
+    expect(served?.connector.functions.map((fn) => fn.class)).toEqual(["read", written])
+  })
+})
+
 describe("privateConnectorProblems", () => {
   it("should accept the ERP: a key in a header, a read and a sensitive write", async () => {
     expect(await codesOf(erpDefinition())).toEqual([])

@@ -30,6 +30,10 @@ export type Brouillon = {
   problemes: ConnectorProblem[]
   ecartees: PrivateConnectorProposal["skipped"]
   ecarteesEnTout: number
+  /** Comment une liste s'écrit dans l'adresse, d'après le document. */
+  listes: PrivateConnectorDraft["query_arrays"]
+  /** La personne y a changé quelque chose : relire le document le perdrait. */
+  retouche: boolean
 }
 
 type ChampDuConnecteur = "espace" | "libelle" | "adresse"
@@ -71,6 +75,8 @@ function depuisLaProposition({ draft, base, problems, functions, skipped, skippe
     problemes: problems,
     ecartees: skipped,
     ecarteesEnTout: skippedTotal,
+    listes: draft.query_arrays,
+    retouche: false,
   }
 }
 
@@ -98,9 +104,10 @@ function avecLesProblemes(brouillon: Brouillon, problemes: readonly ConnectorPro
   return { ...brouillon, problemes: autres, fonctions: brouillon.fonctions.map((fonction) => (fonction.cochee ? { ...fonction, problemes: places.get(fonction.rang) ?? [] } : fonction)) }
 }
 
-export function brouillonSuivant(brouillon: Brouillon | null, geste: GesteDuBrouillon): Brouillon | null {
+export function brouillonSuivant(precedent: Brouillon | null, geste: GesteDuBrouillon): Brouillon | null {
   if (geste.geste === "proposer") return depuisLaProposition(geste.proposition)
-  if (!brouillon) return null
+  if (!precedent) return null
+  const brouillon = geste.geste === "problemes" ? precedent : { ...precedent, retouche: true }
   switch (geste.geste) {
     case "connecteur":
       return { ...brouillon, [geste.champ]: geste.valeur, problemes: sansLaPlace(brouillon.problemes, PLACES[geste.champ]) }
@@ -137,7 +144,7 @@ export function envoiDuBrouillon(brouillon: Brouillon): { envoi: { draft: Privat
   if (illisibles.length > 0) return { problemes: illisibles }
   return {
     envoi: {
-      draft: { namespace: brouillon.espace.trim(), label: brouillon.libelle, base_url: brouillon.adresse, api_version: brouillon.api, auth: brouillon.auth, functions: definitions.filter((definition) => definition !== null) },
+      draft: { namespace: brouillon.espace.trim(), label: brouillon.libelle, base_url: brouillon.adresse, api_version: brouillon.api, auth: brouillon.auth, query_arrays: brouillon.listes, functions: definitions.filter((definition) => definition !== null) },
       base: brouillon.base,
     },
   }

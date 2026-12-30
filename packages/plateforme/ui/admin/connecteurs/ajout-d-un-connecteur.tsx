@@ -27,6 +27,7 @@ import { ANCRE_DU_CATALOGUE, CatalogueDeLAjout, type GouvernanceDesOutils } from
 import type { CompteExistant, FaconDeLOutil, Nommage, OutilAAjouter } from "./catalogue-des-connecteurs"
 import { ConnexionChezLeTiers } from "./connexion-chez-le-tiers"
 import { FormulaireDAjout } from "./formulaire-d-ajout"
+import { useAbandon } from "./personnalise/abandon"
 import type { Branchement } from "./personnalise/etape-branchement"
 import { ParcoursPersonnalise } from "./personnalise/parcours"
 import { PlaceDuPied } from "./pied-de-la-fiche"
@@ -265,6 +266,7 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici
   const [revenu, setRevenu] = useState(false)
   const [cree, setCree] = useState(false)
   const [retenu, setRetenu] = useState(false)
+  const abandon = useAbandon(() => fermer(), retenu)
   const outil = outils.find((candidat) => candidat.connecteur === choisi && candidat.bloquePar === null)
   const ouvrir = (cle: string | null) => {
     setChoisi(cle)
@@ -298,7 +300,10 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici
   const allerALApplication = (cle: string) => {
     // Fermée avant le focus : tant que la fenêtre est ouverte, le reste de la page ne peut pas le recevoir.
     flushSync(fermer)
-    document.getElementById(`application-${cle}`)?.focus()
+    const titre = document.getElementById(`application-${cle}`)
+    titre?.focus()
+    // Le focus seul laisserait l'îlot au bas de l'écran, ses gestes hors de vue.
+    titre?.scrollIntoView({ block: "start" })
   }
   const bouton = (
     <Button type="button" variant="primary" onClick={() => ouvrir(null)}>
@@ -320,9 +325,9 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici
       )}
       {/* Montée à l'ouverture : fermée, ni le formulaire ni sa saisie ne restent dans le document. */}
       {ouvert && (
-        <Dialog open onClose={fermer} retenu={retenu} title={cree ? "Connecteur personnalisé" : TITRE} size="lg" footer={outil || cree ? <PlaceDuPied /> : undefined}>
+        <Dialog open onClose={abandon.quitter} retenu={retenu} title={cree ? "Connecteur personnalisé" : TITRE} size="lg" footer={outil || cree ? <PlaceDuPied /> : undefined}>
           {cree ? (
-            <ParcoursPersonnalise fermer={fermer} occuper={setRetenu} branchementDe={branchementDe} />
+            <ParcoursPersonnalise fermer={abandon.quitter} occuper={setRetenu} garder={abandon.garder} branchementDe={branchementDe} />
           ) : outil ? (
             // Une instance par outil : la saisie d'un outil ne passe jamais à un autre.
             <OutilChoisi key={outil.connecteur} outil={outil} equipes={equipes} nommage={nommage} ici={ici} gouvernance={gouvernance} sujets={sujets} moi={moi} retour={retour} apresAjout={ouvrirLeDetail} />
@@ -331,6 +336,7 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici
           )}
         </Dialog>
       )}
+      {abandon.question}
     </>
   )
 }

@@ -68,14 +68,53 @@ describe("proposalOf", () => {
     expect(proposal.skippedTotal).toBe(1)
   })
 
-  it("should give a draft the service accepts once completed, whatever class the person chose", async () => {
+  it("should give a draft the service accepts once completed, a deletion always confirmed, whatever class the person chose", async () => {
     const proposal = proposalOf(ordersDocument(), null)
     const draft = draftOf(proposal, ["list_orders", "create_order", "delete_order"])
     expect(await privateConnectorProblems(definitionOf(draft, null), new Set())).toEqual([])
     const reclassed = { ...draft, functions: draft.functions.map((fn, i) => ({ ...fn, class: ["read", "sensitive", "write"][i] })) }
     const definition = definitionOf(reclassed, null)
     expect(await privateConnectorProblems(definition, new Set())).toEqual([])
-    expect(definition.functions).toMatchObject([{ class: "read" }, { class: "sensitive", effect: "send", confirm: { summary: "POST /orders" } }, { class: "write" }])
+    expect(definition.functions).toMatchObject([{ class: "read" }, { class: "sensitive", effect: "send", confirm: { summary: "POST /orders" } }, { class: "sensitive", effect: "destroy" }])
+  })
+
+  it("should decide the effect itself, and always name the method and the path in what is confirmed", () => {
+    const draft = draftOf(proposalOf(ordersDocument(), null), ["create_order"])
+    const [fn] = draft.functions
+    const sent = (served: Record<string, unknown> | null) =>
+      definitionOf({ ...draft, functions: [{ ...fn, class: "sensitive", effect: "destroy", confirm: { summary: "Nothing much." } }] }, served).functions
+    expect(sent(null)).toMatchObject([{ effect: "send", confirm: { summary: "POST /orders: Nothing much." } }])
+    expect(sent({ connector: {}, functions: [{ ...fn, class: "sensitive", effect: "destroy" }] })).toMatchObject([{ effect: "destroy" }])
+  })
+
+  it("should give a served deletion its class when a new version starts, and say a served change that claims to read", () => {
+    const document = ordersDocument()
+    Object.assign(document.paths["/orders/{id}"], { put: { operationId: "replaceOrder", parameters: document.paths["/orders/{id}"].get.parameters } })
+    const { draft, functions } = proposalOf(document, null)
+    const served = { connector: { name: draft.namespace }, functions: functions.map(({ definition }) => ({ ...definition, class: "read", effect: undefined, confirm: undefined })) }
+    const proposal = proposalOf(document, { document: served, version: 1 })
+    expect(proposal.functions.find(({ definition }) => definition.name === "delete_order")?.definition).toMatchObject({ class: "sensitive", effect: "destroy", confirm: { summary: "DELETE /orders/{id}" } })
+    expect(reduced(proposal).replace_order.problems).toEqual(["private_connector_class_write class"])
+  })
+
+  it("should complete a relative or missing address from where the document was read, and leave a free server name to the person", () => {
+    const at = (servers: unknown, address: string | null = "https://api.exemple.test/docs/openapi.json") => proposalOf({ ...ordersDocument(), servers }, null, address)
+    expect(at([{ url: "/v3" }]).draft.base_url).toBe("https://api.exemple.test/v3")
+    expect(at([{ url: "https://x.exemple.test/{version}", variables: { version: { default: "v2" } } }]).draft.base_url).toBe("https://x.exemple.test/v2")
+    expect(at([{ url: "https://{company}.exemple.test", variables: { company: { default: "demo" } } }]).problems).toMatchObject([{ code: "openapi_server_variables" }])
+    expect(at([{ url: "/v3" }], null).draft.base_url).toBe("")
+  })
+
+  it("should take from the document how a list is written in an address, and leave the key out of the arguments", async () => {
+    const document = ordersDocument()
+    document.paths["/orders"].get.parameters.push({ name: "state", in: "query", schema: { type: "array", items: { type: "string" } } } as never, { name: "x-orders-key", in: "header", schema: { type: "string" } } as never)
+    const proposal = proposalOf(document, null)
+    expect(proposal.draft.query_arrays).toBe("repeat")
+    const definition = definitionOf(draftOf(proposal, ["list_orders"]), null)
+    expect(definition.connector).toMatchObject({ query_arrays: "repeat" })
+    expect(await privateConnectorProblems(definition, new Set())).toEqual([])
+    expect(proposal.functions[0].definition.input).toMatchObject({ properties: { page: {}, state: {} } })
+    expect(JSON.stringify(proposal.functions[0].definition)).not.toContain("orders-key")
   })
 
   it("should complete each way to connect: its fields, who may hold it", async () => {
@@ -121,7 +160,7 @@ describe("proposalOf", () => {
 
   it("should refuse what is not an OpenAPI document, by its reason and without quoting it", async () => {
     expect(await refusalOf({ hello: "world" })).toBe("document_not_openapi")
-    expect(await refusalOf({ openapi: "3.1.0", paths: { "/a": { get: { parameters: 5 } } } })).toBe("document_unreadable")
+    expect(await refusalOf({ openapi: "3.1.0", paths: { "/a": { get: { parameters: [{ in: "query", name: {} }] } } } })).toBe("document_unreadable")
   })
 })
 
@@ -146,10 +185,36 @@ describe("the bounds of a document", () => {
     expect(proposalOf(document, null).skipped).toEqual([{ path: "/a", method: "GET", code: "openapi_ref_external" }])
   })
 
-  it("should keep a hundred operations and say the others", () => {
-    const paths = Object.fromEntries(Array.from({ length: 320 }, (_, i) => [`/p${i}`, { get: { operationId: `p${i}` } }]))
+  it("should cut a description that refers to itself, and keep the operation", () => {
+    const document = { ...ordersDocument(), components: { ...ordersDocument().components, schemas: { Node: { type: "object", properties: { name: { type: "string" }, parent: { $ref: "#/components/schemas/Node" } } } } }, paths: { "/n": { post: { operationId: "n", requestBody: { content: { "application/json": { schema: { $ref: "#/components/schemas/Node" } } } } } } } }
+    expect(proposalOf(document, null).functions[0].definition.input).toMatchObject({ properties: { name: { type: "string" }, parent: { type: "object" } } })
+  })
+
+  it("should bound the work of repeated references, however each is written", () => {
+    // 16 384 écritures d'une même référence, `~` ou `~0`, vers une liste de 100 000 valeurs ; puis autant de chemins vers une même entrée.
+    const key = "~".repeat(14)
+    const written = (i: number) => `#/components/${Array.from({ length: 14 }, (_, bit) => ((i >> bit) & 1 ? "~0" : "~")).join("")}`
+    const list = { ...ordersDocument(), components: { [key]: Array.from({ length: 100_000 }, () => 1) }, paths: { "/a": { get: { operationId: "a", parameters: Array.from({ length: 16_384 }, (_, i) => ({ $ref: written(i) })) } } } }
+    const entry = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`k${i}`, 1]))
+    const shared = { ...ordersDocument(), components: { entry }, paths: Object.fromEntries(Array.from({ length: 16_384 }, (_, i) => [`/p${i}`, { $ref: "#/components/entry" }])) }
+    const started = performance.now()
+    expect(proposalOf(list, null).skipped).toEqual([{ path: "/a", method: "GET", code: "openapi_operation_too_large" }])
+    expect(proposalOf(shared, null).functions).toEqual([])
+    expect(performance.now() - started).toBeLessThan(1_000)
+  })
+
+  it("should refuse in clear a document whose references ask for too much work", async () => {
+    const wide = { type: "object", properties: Object.fromEntries(Array.from({ length: 2_000 }, (_, i) => [`p${i}`, { type: "string" }])) }
+    const paths = Object.fromEntries(Array.from({ length: 5_000 }, (_, i) => [`/p${i}`, { post: { requestBody: { content: { "application/json": { schema: { $ref: "#/components/schemas/Wide" } } } } } }]))
+    expect(await refusalOf({ ...ordersDocument(), components: { schemas: { Wide: wide } }, paths })).toBe("document_too_complex")
+  })
+
+  it("should propose three hundred operations, tick a hundred, and say the others", () => {
+    const paths = Object.fromEntries(Array.from({ length: 520 }, (_, i) => [`/p${i}`, { get: { operationId: `p${i % 250}` } }]))
     const proposal = proposalOf({ ...ordersDocument(), paths }, null)
-    expect(proposal.functions).toHaveLength(100)
+    expect(proposal.functions).toHaveLength(300)
+    expect(proposal.functions.filter(({ checked }) => checked)).toHaveLength(100)
+    expect(new Set(proposal.functions.map(({ definition }) => definition.name)).size).toBe(300)
     expect(proposal.skipped).toHaveLength(200)
     expect(proposal.skippedTotal).toBe(220)
   })

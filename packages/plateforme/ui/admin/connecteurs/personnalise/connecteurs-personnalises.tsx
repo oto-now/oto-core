@@ -4,8 +4,8 @@
 // connecteur, et sa fiche dans une fenêtre, avec ses fonctions, ses versions et l'import d'une nouvelle version. La page ne
 // passe cette liste qu'à l'équipe plateforme (`platformPrivateConnectors`), et chaque porte le redécide. Rien ne se retire
 // d'ici : un retrait passe par l'administration. Sans ce module, un connecteur créé à l'écran n'y serait plus modifiable.
-import { useState } from "react"
-import type { PrivateConnectorSheet, PrivateConnectorSummary } from "../../../../schemas"
+import { useState, type ComponentProps } from "react"
+import type { PrivateConnectorChanges, PrivateConnectorSheet, PrivateConnectorSummary } from "../../../../schemas"
 import { appelerPlateforme } from "../../../api/client"
 import { messageDErreur } from "../../../api/messages"
 import { Dialog } from "../../../ds/react/dialog"
@@ -15,6 +15,7 @@ import { useRafraichir } from "../../../hote/rafraichir"
 import { Ilot } from "../../ilot"
 import { PiedDeLaFiche, PlaceDuPied } from "../pied-de-la-fiche"
 import { Section } from "../section-du-detail"
+import { useAbandon } from "./abandon"
 import { SuiteDeLEnregistrement, type Ecrit } from "./etape-branchement"
 import { ParcoursPersonnalise } from "./parcours"
 import { compte, libelleDeLaClasse } from "./phrases"
@@ -37,17 +38,17 @@ function FonctionServie({ fonction: { name, description, class: classe, method, 
   )
 }
 
-type Contenu = { vue: "fiche"; fiche: PrivateConnectorSheet } | { vue: "import"; fiche: PrivateConnectorSheet } | { vue: "repris"; ecrit: Ecrit }
+type Contenu = { vue: "fiche"; fiche: PrivateConnectorSheet } | { vue: "import"; fiche: PrivateConnectorSheet } | { vue: "repris"; ecrit: Ecrit; application: PrivateConnectorChanges["application"] }
 
-type ContenuProps = { contenu: Contenu; montrer: (contenu: Contenu) => void; fermer: () => void; occuper: (occupe: boolean) => void }
+type ContenuProps = { contenu: Contenu; montrer: (contenu: Contenu) => void; fermer: () => void; occuper: (occupe: boolean) => void; garder: (brouillon: boolean) => void }
 
-function ContenuDeLaFiche({ contenu, montrer, fermer, occuper }: ContenuProps) {
+function ContenuDeLaFiche({ contenu, montrer, fermer, occuper, garder }: ContenuProps) {
   const rafraichir = useRafraichir()
-  if (contenu.vue === "import") return <ParcoursPersonnalise existant={contenu.fiche} fermer={fermer} occuper={occuper} />
+  if (contenu.vue === "import") return <ParcoursPersonnalise existant={contenu.fiche} fermer={fermer} occuper={occuper} garder={garder} />
   if (contenu.vue === "repris") {
     return (
       <>
-        <SuiteDeLEnregistrement ecrit={contenu.ecrit} />
+        <SuiteDeLEnregistrement ecrit={contenu.ecrit} application={contenu.application} />
         <PiedDeLaFiche>
           <Button type="button" variant="primary" autoFocus onClick={fermer}>
             Fermer
@@ -57,8 +58,8 @@ function ContenuDeLaFiche({ contenu, montrer, fermer, occuper }: ContenuProps) {
     )
   }
   const { fiche } = contenu
-  const repris = (ecrit: Ecrit) => {
-    montrer({ vue: "repris", ecrit })
+  const repris: ComponentProps<typeof Versions>["repris"] = (ecrit, application) => {
+    montrer({ vue: "repris", ecrit, application })
     rafraichir()
   }
   return (
@@ -121,6 +122,7 @@ export function ConnecteursPersonnalises({ connecteurs }: { connecteurs: Private
   const [contenu, setContenu] = useState<Contenu | null>(null)
   const [retenu, setRetenu] = useState(false)
   const [refus, setRefus] = useState<string | null>(null)
+  const abandon = useAbandon(() => setContenu(null), retenu)
 
   async function ouvrir({ key, namespace }: PrivateConnectorSummary) {
     setLecture(key)
@@ -138,10 +140,11 @@ export function ConnecteursPersonnalises({ connecteurs }: { connecteurs: Private
         <Lignes connecteurs={connecteurs} lecture={lecture} ouvrir={(connecteur) => void ouvrir(connecteur)} />
       </div>
       {contenu && (
-        <Dialog open onClose={() => setContenu(null)} retenu={retenu} title={contenu.vue === "repris" ? contenu.ecrit.connector.label : contenu.fiche.label} size="lg" footer={<PlaceDuPied />}>
-          <ContenuDeLaFiche contenu={contenu} montrer={setContenu} fermer={() => setContenu(null)} occuper={setRetenu} />
+        <Dialog open onClose={abandon.quitter} retenu={retenu} title={contenu.vue === "repris" ? contenu.ecrit.connector.label : contenu.fiche.label} size="lg" footer={<PlaceDuPied />}>
+          <ContenuDeLaFiche contenu={contenu} montrer={setContenu} fermer={abandon.quitter} occuper={setRetenu} garder={abandon.garder} />
         </Dialog>
       )}
+      {abandon.question}
     </Ilot>
   )
 }

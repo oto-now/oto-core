@@ -114,6 +114,13 @@ organisation qui sert le même espace n'est jamais lue : l'espace ne mène qu'au
    colle à `base_url`, la pagination lit un curseur ou un numéro dans la réponse, jamais une adresse, et `base_urls`,
    `settings` et le fichier rendu par adresse (`output.file`) sont refusés.
 
+**La classe suit la méthode** (`function-classes.ts`), à l'écriture d'une version, quelle que soit la porte : `DELETE` est
+`sensitive` avec `effect: destroy` (`private_connector_class_destroy`) ; `PUT` et `PATCH` ne sont jamais `read`
+(`private_connector_class_write`) ; un `POST` peut l'être, comme une recherche. Une version déjà enregistrée qui ne la suit
+pas reste servie telle quelle : la règle n'est pas lue au service (`served.ts`). Y revenir, ou la reprendre dans une nouvelle
+version, est refusé avec ce qu'il faut changer ; importée dans une autre instance (`org import`), elle arrive retirée, comme
+toute définition refusée, et l'import continue.
+
 **Service** (`server/private-connectors/service.ts`). `checkPrivateConnector` : le contrôle à blanc, réservé lui aussi à
 l'équipe plateforme, tous les problèmes et ce qui est servi sous l'espace, rien d'écrit. `savePrivateConnector` : contrôlée de même ; refusée, rien n'est écrit et la
 version précédente reste servie ; acceptée, une version s'ajoute et devient celle servie (le même document déjà servi ne
@@ -202,18 +209,28 @@ Le parcours, chaque temps par sa porte sous `admin/private-connectors` :
 1. **Décrire** (`POST …/proposal`) : l'adresse du document OpenAPI, son fichier ou son texte. Sans document, l'écran donne
    la demande à faire à l'assistant. Une adresse se lit par le transport gardé (`https`, adresse résolue contrôlée à la
    connexion), sans redirection, sans rien de l'appelant, 5 Mo et une durée bornés ; tout échec du réseau rend le même refus.
-   JSON seul : lire du YAML demanderait une dépendance de plus.
+   JSON seul : lire du YAML demanderait une dépendance de plus. Une adresse d'API relative se complète par celle du document
+   (`openapi-reading.ts`) ; un nom de serveur à compléter (`{société}.exemple.fr`) est laissé à la personne. Revenir à cette
+   étape garde ce qui y a été donné ; relire demande d'abord, si le brouillon a été retouché.
 2. **Choisir** : `fromOpenApi` de la lib convertit, oto propose (`proposal.ts`). Les lectures sont cochées, les écritures
    jamais ; une lecture qui a un problème ne l'est pas. Chaque fonction se relit et se modifie (nom, description, classe,
    exemple), et les opérations écartées sont listées avec leur raison. Un exemple absent du document est composé d'après le
-   schéma, et le dit. Une `$ref` externe n'est jamais suivie ; le nombre d'opérations (100), leur taille et la profondeur du
-   document sont bornés avant la conversion (`openapi-bounds.ts`), et les motifs de texte retirés des schémas.
+   schéma, et le dit. Chaque carte montre les paramètres, et ceux qu'un nouveau document ajoute, retire ou réécrit. Un `POST`
+   classé « Lit » porte un avertissement ; la classe d'une suppression ne se change pas. L'effet d'une écriture sensible est
+   posé par le serveur, et l'accord demandé nomme toujours la méthode et le chemin (`draft.ts`). 300 fonctions sont proposées au
+   plus, 100 cochées d'office au plus : ce que porte un connecteur. Une `$ref` externe n'est jamais suivie, une description
+   qui se renvoie à elle-même est coupée. Chaque opération est développée dans une borne de valeurs, tout le document dans
+   une autre, références répétées comprises (`openapi-bounds.ts`), et les motifs de texte coûteux sont retirés des schémas.
 3. **Vérifier** (`POST …/check`) : le contrôle à blanc du service. Tous les problèmes reviennent à leur place, en français ;
    sans problème, le récapitulatif dit les fonctions ajoutées, changées et retirées, où partira la clé, et les comptes qu'un
    changement d'origine met de côté. « Enregistrer » (`POST …/save`) renvoie le brouillon entier, que le service rejuge : rien
-   d'un contrôle passé n'est cru.
-4. **Se connecter** : la version servie, la façon de s'y connecter, les hôtes joints et l'adresse de retour OAuth, puis la
-   fiche de l'outil (sa clé) ou l'îlot de son application OAuth, ceux de tout connecteur. Aucun secret ne passe par ces portes.
+   d'un contrôle passé n'est cru. Il nomme les fonctions qui écrivent, et dit que tous les membres lisent la définition.
+4. **Se connecter** : la version servie, la façon de s'y connecter et les hôtes joints, puis la fiche de l'outil (sa clé) ou
+   l'îlot de son application OAuth, ceux de tout connecteur. Pour une application à enregistrer, les trois gestes dans
+   l'ordre (chez l'outil avec l'adresse de retour, sur l'écran Connecteurs, puis chacun son compte), les mêmes ici et sur
+   l'îlot (`etapes-de-l-application.tsx`). Aucun secret ne passe par ces portes.
+
+Tant qu'un brouillon est en cours, fermer la fenêtre demande d'abord (`abandon.tsx`).
 
 Depuis l'îlot, la fiche d'un connecteur (`GET …/<espace>`) montre ses fonctions et ses versions, revient à une version
 (`POST …/<espace>/restore-check`, puis `…/restore`) et importe une nouvelle version. Celle-ci garde l'adresse, le nom et la
@@ -427,6 +444,7 @@ OAuth s'enregistre de nouveau. La définition servie est contrôlée à l'import
 
 ## Historique
 
+- 2026-12-30 : la classe d'une fonction suit sa méthode à l'écriture d'une version ; celles déjà enregistrées restent servies.
 - 2026-12-30 : création, nouvelle version et retour à une version à l'écran Connecteurs, par l'équipe plateforme, depuis un
   document OpenAPI ; remplace la définition en seule lecture à l'écran — décidé par Alexis (source : sa décision du
   30/12/2026).

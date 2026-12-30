@@ -34,19 +34,28 @@ function GroupeDeFonctions({ groupe, fonctions, q, agir }: { groupe: Groupe; fon
   const siennes = fonctions.filter(groupe.est)
   if (siennes.length === 0) return null
   const cochees = siennes.filter(({ cochee }) => cochee)
+  // Les deux gestes ne portent que sur ce que la recherche montre.
+  const montrees = siennes.filter((fonction) => cherchee(fonction, q))
+  const gestes = [
+    { mot: "Tout cocher", cochee: true, visees: montrees.filter(({ cochee }) => !cochee) },
+    { mot: "Tout décocher", cochee: false, visees: montrees.filter(({ cochee }) => cochee) },
+  ].filter(({ visees }) => visees.length > 0)
+  const portee = montrees.length < siennes.length ? ` (${compte(montrees.length, "affichée")})` : ""
   return (
     <section aria-label={groupe.titre} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <h5 className="font-semibold text-ink">{`${groupe.titre} · ${compte(cochees.length, "cochée")} sur ${siennes.length}`}</h5>
-        {cochees.length > 0 && (
-          <Button type="button" variant="link" size="sm" aria-label={`Tout décocher : ${groupe.titre}`} onClick={() => agir({ geste: "cocher", rangs: cochees.map(({ rang }) => rang), cochee: false })}>
-            Tout décocher
-          </Button>
-        )}
+        <span className="flex flex-wrap gap-3">
+          {gestes.map(({ mot, cochee, visees }) => (
+            <Button key={mot} type="button" variant="link" size="sm" aria-label={`${mot} : ${groupe.titre}${portee}`} onClick={() => agir({ geste: "cocher", rangs: visees.map(({ rang }) => rang), cochee })}>
+              {`${mot}${portee}`}
+            </Button>
+          ))}
+        </span>
       </div>
       <p className="oto-caption">{groupe.aide}</p>
       <ul className="flex flex-col gap-2">
-        {siennes.filter((fonction) => cherchee(fonction, q)).map((fonction) => (
+        {montrees.map((fonction) => (
           <CarteDeFonction key={fonction.rang} fonction={fonction} agir={agir} />
         ))}
       </ul>
@@ -115,7 +124,8 @@ export function EtapeFonctions({ brouillon, agir, retour, controler, enCours, co
           <h4 id="fonctions-proposees" className="oto-section-title">
             Ce que l&apos;assistant pourra faire
           </h4>
-          <p className="oto-caption">{`${compte(fonctions.length, "fonction proposée", "fonctions proposées")}, ${compte(cochees, "cochée")}. 100 au plus. Relisez le nom, la description, et si la fonction lit ou écrit.`}</p>
+          <p className="oto-caption">{`${compte(fonctions.length, "fonction proposée", "fonctions proposées")}, ${compte(cochees, "cochée")}. 100 au plus par connecteur. Relisez le nom, la description, et si la fonction lit ou écrit.`}</p>
+          <p className="oto-caption">Tous les membres de l&apos;organisation pourront lire cette définition, exemples compris : n&apos;y laissez rien de confidentiel.</p>
         </div>
         <InputAffix type="search" aria-label="Rechercher une fonction" placeholder="Rechercher une fonction…" start={<Icon as={MagnifyingGlass} size="sm" />} value={q} onChange={(evenement) => setQ(evenement.target.value)} />
         {GROUPES.map((groupe) => (

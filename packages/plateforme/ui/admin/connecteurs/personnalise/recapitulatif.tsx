@@ -12,15 +12,17 @@ const CHAMPS: Readonly<Record<string, string>> = {
   api_version: "la version de l'API",
 }
 
-function Noms({ titre, noms }: { titre: string; noms: string[] }) {
+/** `ecrivent` : les fonctions qui changent quelque chose dans l'outil, dites à côté de leur nom. */
+function Noms({ titre, noms, ecrivent = [] }: { titre: string; noms: string[]; ecrivent?: string[] }) {
   if (noms.length === 0) return null
   return (
     <div className="flex flex-col gap-1">
       <h4 className="font-semibold text-ink">{`${titre} · ${noms.length}`}</h4>
       <ul className="flex flex-col gap-0.5">
         {noms.map((nom) => (
-          <li key={nom} className="break-all font-mono text-ink">
-            {nom}
+          <li key={nom} className="text-ink">
+            <span className="break-all font-mono">{nom}</span>
+            {ecrivent.includes(nom) && <strong>{" · écrit"}</strong>}
           </li>
         ))}
       </ul>
@@ -45,7 +47,7 @@ export function Destinations({ hosts, mode }: Pick<PrivateConnectorChanges, "hos
     <div>
       <dt className="font-semibold text-ink">{titre}</dt>
       {hosts.map((hote) => (
-        <dd key={`${hote.role} ${hote.host}`} className="break-all">
+        <dd key={`${hote.role} ${hote.host}`} className="break-words">
           {phraseDeLHote(hote)}
         </dd>
       ))}
@@ -54,7 +56,7 @@ export function Destinations({ hosts, mode }: Pick<PrivateConnectorChanges, "hos
 }
 
 export function Recapitulatif({ changes }: { changes: PrivateConnectorChanges }) {
-  const { added, changed, removed, connector, functions, reads, mode, hosts, origin, tokenAddress, application } = changes
+  const { added, changed, removed, connector, functions, reads, writes, mode, hosts, origin, tokenAddress, application } = changes
   const ecritures = functions - reads
   const champs = connector.map((champ) => CHAMPS[champ] ?? champ)
   const rien = added.length + changed.length + removed.length + connector.length === 0
@@ -62,8 +64,8 @@ export function Recapitulatif({ changes }: { changes: PrivateConnectorChanges })
     <div className="flex flex-col gap-4 text-sm">
       <p className="text-ink">{`${compte(functions, "fonction")} en tout, dont ${ecritures === 0 ? "aucune qui écrit" : `${ecritures} qui ${ecritures > 1 ? "écrivent" : "écrit"}`}.`}</p>
       {rien && <p className="text-ink">Rien ne change par rapport à la version servie.</p>}
-      <Noms titre="Ajoutées" noms={added} />
-      <Noms titre="Changées" noms={changed} />
+      <Noms titre="Ajoutées" noms={added} ecrivent={writes} />
+      <Noms titre="Changées" noms={changed} ecrivent={writes} />
       <Noms titre="Retirées : l'assistant ne pourra plus s'en servir" noms={removed} />
       {champs.length > 0 && <p className="text-ink">{`Change aussi : ${champs.join(", ")}.`}</p>}
       {origin && <Alert tone="review" title={phraseDeLOrigine(origin)} />}
@@ -76,7 +78,7 @@ export function Recapitulatif({ changes }: { changes: PrivateConnectorChanges })
         <Destinations hosts={hosts} mode={mode} />
         <div>
           <dt className="font-semibold text-ink">Qui le verra</dt>
-          <dd>Votre organisation seulement.</dd>
+          <dd>Votre organisation seulement. Tous ses membres peuvent lire sa définition : adresse, fonctions, descriptions et exemples.</dd>
         </div>
         <div>
           <dt className="font-semibold text-ink">Comment on s&apos;y connecte</dt>

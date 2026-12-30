@@ -174,6 +174,7 @@ describe("the doors of the screen that creates a private connector", () => {
         connector: ["base_url"],
         functions: 1,
         reads: 1,
+        writes: [],
         mode: "key",
         hosts: [{ role: null, host: "neuf.exemple.test" }],
         origin: { from: [{ role: null, host: "erp.exemple.test" }], to: [{ role: null, host: "neuf.exemple.test" }], accounts: 2, modeChanged: false },
@@ -208,7 +209,10 @@ describe("the doors of the screen that creates a private connector", () => {
 
   it("should send the whole definition to the service, whatever a check said, and say how to connect", async () => {
     const { body } = await call("POST", "save", { draft: DRAFT, base: 3 })
-    expect(vi.mocked(service.savePrivateConnector).mock.lastCall?.[2]).toEqual(erpDefinition())
+    // L'accord demandé avant une écriture sensible nomme toujours la méthode et le chemin.
+    const whole = erpDefinition()
+    Object.assign(whole.functions[1], { confirm: { summary: "POST /commandes: Create an order for {client}." } })
+    expect(vi.mocked(service.savePrivateConnector).mock.lastCall?.[2]).toEqual(whole)
     expect(service.checkPrivateConnector).not.toHaveBeenCalled()
     expect(body.data.written).toEqual({
       kind: "saved",

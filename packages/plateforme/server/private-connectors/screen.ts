@@ -90,7 +90,7 @@ export async function proposePrivateConnector(db: PlatformDb, identity: Identity
   requirePlatformTeam(identity)
   const source = parsed(privateConnectorSourceSchema, input)
   const served = source.namespace === undefined ? null : await readPrivateConnector(db, identity, source.namespace)
-  return proposalOf(await openApiDocument(source), served)
+  return proposalOf(await openApiDocument(source), served, "url" in source ? source.url : null)
 }
 
 /** La définition entière d'un brouillon, sur la version servie dont il part ; `conflict` si elle n'est plus la dernière. */
@@ -112,6 +112,7 @@ async function verdictOf(db: PlatformDb, identity: Identity, document: Json, bas
   const changes: PrivateConnectorChanges = {
     ...changesOf(current?.document ?? { connector: document.connector, functions: [] }, document),
     functions: functions.length,
+    writes: functions.filter((fn) => fn.class !== "read").map((fn) => textOf(fn.name)),
     reads: functions.filter((fn) => fn.class === "read").length,
     mode: modeOf(document),
     hosts: hostsOf(secretOrigin(document)),

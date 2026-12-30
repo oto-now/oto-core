@@ -23,6 +23,10 @@ const DEMANDE = "Crée un connecteur personnalisé pour cet outil. Voici l'adres
 /** Le document donné par la personne : le nom du fichier, ou « texte collé ». */
 type Document = { nom: string; texte: string }
 
+/** Ce que la personne a donné ; tenu par le parcours, pour revenir à cette étape sans le perdre. */
+export type SaisieDeLaSource = { adresse: string; document: Document | null }
+export const SOURCE_VIDE: SaisieDeLaSource = { adresse: "", document: null }
+
 function ChoixDuFichier({ choisir }: { choisir: (fichier: File) => void }) {
   const id = useId()
   return (
@@ -62,14 +66,35 @@ type EtapeSourceProps = {
   /** Le connecteur dont c'est une nouvelle version ; absent : un connecteur neuf. */
   espace?: string
   titre: string
+  saisie: SaisieDeLaSource
+  saisir: (saisie: SaisieDeLaSource) => void
+  /** Le brouillon déjà tiré du document : y retourner, et s'il porte des retouches qu'une relecture perdrait. */
+  brouillon: { retouche: boolean; reprendre: () => void } | null
   annuler: () => void
   proposer: (proposition: PrivateConnectorProposal) => void
 }
 
-export function EtapeSource({ espace, titre, annuler, proposer }: EtapeSourceProps) {
+/** Relire le document remplace le brouillon : la question, avant de perdre des retouches. */
+function RelecturePerdante({ garder, relire }: { garder: () => void; relire: () => void }) {
+  return (
+    <Alert tone="review" title="Relire le document remplace ce que vous avez modifié.">
+      <span className="flex flex-wrap gap-2 pt-2">
+        <Button type="button" size="sm" autoFocus onClick={garder}>
+          Garder mes modifications
+        </Button>
+        <Button type="button" size="sm" variant="danger" onClick={relire}>
+          Relire et remplacer
+        </Button>
+      </span>
+    </Alert>
+  )
+}
+
+export function EtapeSource({ espace, titre, saisie, saisir, brouillon, annuler, proposer }: EtapeSourceProps) {
   const formulaire = useId()
-  const [adresse, setAdresse] = useState("")
-  const [document, setDocument] = useState<Document | null>(null)
+  const { adresse, document } = saisie
+  const setDocument = (donne: Document | null) => saisir({ ...saisie, document: donne })
+  const [aConfirmer, setAConfirmer] = useState(false)
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
 
@@ -79,9 +104,15 @@ export function EtapeSource({ espace, titre, annuler, proposer }: EtapeSourcePro
     setDocument({ nom: fichier.name, texte: await fichier.text() })
   }
 
-  async function lire(evenement: FormEvent) {
+  function demander(evenement: FormEvent) {
     evenement.preventDefault()
+    if (brouillon?.retouche) return setAConfirmer(true)
+    void lire()
+  }
+
+  async function lire() {
     if (enCours) return
+    setAConfirmer(false)
     const texte = document?.texte.trim() ? document.texte : null
     if (texte === null && adresse.trim() === "") return setErreur("Donnez l'adresse du document, ou choisissez son fichier.")
     setEnCours(true)
@@ -94,10 +125,10 @@ export function EtapeSource({ espace, titre, annuler, proposer }: EtapeSourcePro
   }
 
   return (
-    <form id={formulaire} noValidate onSubmit={(evenement) => void lire(evenement)} className="flex flex-col gap-5">
+    <form id={formulaire} noValidate onSubmit={demander} className="flex flex-col gap-5">
       <TitreDeLEtape etape={1} titre={titre} />
       <Field label="Adresse de la description de l'outil (openapi.json)" hint="Une adresse publique en https://, qui s'ouvre sans se connecter.">
-        <Input type="url" inputMode="url" autoComplete="off" spellCheck={false} disabled={document !== null} placeholder="https://api.exemple.fr/openapi.json" value={adresse} onChange={(evenement) => setAdresse(evenement.target.value)} />
+        <Input type="url" inputMode="url" autoComplete="off" spellCheck={false} disabled={document !== null} placeholder="https://api.exemple.fr/openapi.json" value={adresse} onChange={(evenement) => saisir({ ...saisie, adresse: evenement.target.value })} />
       </Field>
       {document ? (
         <div className="flex flex-wrap items-center gap-3 text-sm text-ink">
@@ -120,10 +151,16 @@ export function EtapeSource({ espace, titre, annuler, proposer }: EtapeSourcePro
       <SansDocument />
       {/* Montée d'emblée, vide : une région montée avec son message n'est pas annoncée. */}
       <div role="alert">{erreur && <Alert role="presentation" tone="fail" title={erreur} />}</div>
+      {aConfirmer && brouillon && <RelecturePerdante garder={brouillon.reprendre} relire={() => void lire()} />}
       <PiedDeLaFiche>
         <Button type="button" variant="ghost" disabled={enCours} onClick={annuler}>
           Annuler
         </Button>
+        {brouillon && (
+          <Button type="button" disabled={enCours} onClick={brouillon.reprendre}>
+            Reprendre mon choix
+          </Button>
+        )}
         <Button type="submit" form={formulaire} variant="primary" loading={enCours} aria-busy={enCours}>
           {enCours ? "Lecture…" : "Lire la description"}
         </Button>
