@@ -14,6 +14,7 @@
 // l'émetteur, le relais d'autorisation et les jetons maison (ADR-004, ADR-012 § 2).
 import type { AuthInfo } from "@modelcontextprotocol/sdk/server/auth/types.js"
 import { createRemoteJWKSet, errors, jwtVerify, type JWTPayload, type JWTVerifyGetKey } from "jose"
+import type { TokenHolder } from "../server/web-session"
 import { discover, issuerConfig } from "../server/issuer"
 import { isJsonObject } from "../server/json"
 import { MCP_ADMIN_RESOURCE_PATH, MCP_RESOURCE_PATH } from "../server/oauth"
@@ -225,9 +226,6 @@ export function verifiedCaller(extra: Record<string, unknown> | undefined): Call
   if (!issuer || (kind !== "supabase" && kind !== "oidc")) return { userId: subject, ...profile }
   return { issuer, issuerKind: kind, subject, ...profile }
 }
-
-/** À qui un jeton a été émis : la session web de la personne, un client qu'elle a autorisé (un assistant), ou nul ne le dit. */
-export type TokenHolder = "web" | "assistant" | "unknown"
 
 /**
  * À qui ce jeton a été émis. Chez Supabase Auth, seul le jeton d'un client OAuth nomme son client (`client_id`). Chez un

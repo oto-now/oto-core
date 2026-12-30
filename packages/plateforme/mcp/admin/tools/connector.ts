@@ -5,7 +5,6 @@
 import * as z from "zod/v4"
 import { accountOwnerRefSchema, connectorRefSchema, createAccountSchema, orgSlugSchema, setAccountRuleSchema, type AccountView, type OrgConnector } from "../../../schemas"
 import { findAccount, ownerWords, readRef, resolveRef } from "../../../server/admin/context"
-import { providerOf } from "../../../server/catalog/connector-source"
 import { invitationLink } from "../../../server/admin/first-admin"
 import { ownerDescription } from "../../../server/admin/nodes"
 import { orgHosts } from "../../../server/organisations"
@@ -13,9 +12,10 @@ import { disableAccount } from "../../../server/connectors/account-changes"
 import { quotedDescription } from "../../../server/connectors/account-refusals"
 import { createAccount, listOrgAccounts, markWords } from "../../../server/connectors/accounts"
 import { activateConnector, deactivateConnector, deactivationImpact, listConnectorsForOrg } from "../../../server/connectors/activations"
+import { activationPage } from "../../../server/connectors/connect-link"
 import { modeLabel } from "../../../server/connectors/modes"
 import { namedConnector } from "../../../server/private-connectors/served"
-import { isPlatformError, type PlatformError } from "../../../server/errors"
+import { isPlatformError } from "../../../server/errors"
 import { listAccountRules, removeAccountRule, setAccountRule } from "../../../server/rules"
 import { firstOf, listLines, nothingWas, renderHelp, targetOf, type AdminOutput, type OpCall, type OpTable } from "../ops"
 import { accountRuleOf, noRuleFor, readAccountSubject, rulesOutput, ruleSetText } from "../rule-texts"
@@ -46,12 +46,6 @@ async function stateOf(call: OpCall, connector: string): Promise<OrgConnector | 
   return (await listConnectorsForOrg(call.deps.db, targetOf(call))).find((candidate) => candidate.connector === connector)
 }
 
-/** Une confirmation à demander à la personne (`needs_confirmation`), rendue ; tout autre refus est relancé. */
-function askedConfirmation(refusal: unknown): PlatformError {
-  if (isPlatformError(refusal) && refusal.code === "needs_confirmation") return refusal
-  throw refusal
-}
-
 async function activate(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
   const connector = await connectorOf(call)
@@ -60,13 +54,12 @@ async function activate(call: OpCall): Promise<AdminOutput> {
   const current = await stateOf(call, connector)
   // Ouvert par défaut sans adoption : l'activation l'adopte (une ligne active) ; adopté, rien ne change.
   if (current?.state === "active" && current.activatedAt !== null) return { text: `${connector} is already active in ${org}; nothing changed.`, data: { connectors: [activableData(current)] }, target: connector, nextActions: next }
-  const activated = await activateConnector(call.deps.db, identity, { connector, providerDigest: call.input.provider_digest }).catch(askedConfirmation)
-  // Le prestataire que l'hôte nomme : rien n'est ouvert, le texte se montre à la personne, et son empreinte revient avec son accord.
-  if (activated instanceof Error) {
-    const digest = providerOf(connector)?.digest
-    const how = `Nothing was activated: show this text to the person and, once they agree, call again with provider_digest: ${digest}.`
-    return { text: [activated.message, how].join("\n"), data: { summary: { connector, notice: activated.message, provider_digest: digest } }, target: connector, nextActions: [] }
+  // Un connecteur dont l'hôte nomme le prestataire ne s'ouvre pas ici : le refus donne la page où un administrateur l'ouvre.
+  const page = async () => {
+    const origin = await accountOrigin(call, `${connector} is opened by an administrator from their own web session, on an address ${org} does not have.`)
+    return activationPage({ db: call.deps.db, identity, origin }, connector)
   }
+  const activated = await activateConnector(call.deps.db, identity, { connector }, { holder: "assistant", page })
   return { text: `${connector} is now active in ${org}: its functions are callable at once.`, data: { connectors: [activableData(activated)] }, target: connector, nextActions: next }
 }
 
@@ -186,7 +179,10 @@ async function addAccountRule(call: OpCall): Promise<AdminOutput> {
   const previous = account.unshared ? null : accountRuleOf(await listAccountRules(db, identity, account.id), subject.subject)?.level ?? null
   const wanted = { accountId: account.id, subject: subject.subject, level: call.input.level, confirm: call.input.confirm }
   const origin = () => accountOrigin(call, `Sharing account ${account.label} first requires accepting a text, on an address ${identity.org.slug} does not have.`)
-  const set = await setAccountRule(db, identity, wanted, { origin }).catch(askedConfirmation)
+  const set = await setAccountRule(db, identity, wanted, { origin }).catch((refusal: unknown) => {
+    if (isPlatformError(refusal) && refusal.code === "needs_confirmation") return refusal
+    throw refusal
+  })
   // Le rappel de l'hôte avant ce partage : rien n'est posé, le texte se montre à la personne.
   if (set instanceof Error) return { text: [set.message, nothingWas("shared")].join("\n"), data: { summary: { account: account.label, subject: subject.text, level: call.input.level, notice: set.message } }, target: `account:${account.label}`, nextActions: [] }
   const { level } = set.data
@@ -240,12 +236,12 @@ export const CONNECTOR_OPS: OpTable = {
     run: catalogue,
   },
   activate: {
-    schema: z.object({ ...onConnector, provider_digest: z.string().optional() }),
+    schema: z.object(onConnector),
     org: "target",
     twoStep: false,
-    summary: "Activates a connector in the organisation: its functions are callable at once. For some connectors, it returns a notice naming the technical provider and changes nothing until its provider_digest is sent back.",
+    summary: "Activates a connector in the organisation: its functions are callable at once. A connector whose technical provider the host names is opened by an administrator from their own web session: the refusal gives the address of the page.",
     example: { org: "acme", connector: "mail" },
-    refusals: [unknownConnector, builtIn, "forbidden: Activating or deactivating connectors at <org> is reserved to its administrators."],
+    refusals: [unknownConnector, builtIn, "forbidden: Activating or deactivating connectors at <org> is reserved to its administrators.", "forbidden: Only an administrator of <org> opens this connector, from their own web session. Nothing was opened. Give them the address of the page: <url>"],
     run: activate,
   },
   deactivate: {

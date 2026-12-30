@@ -987,6 +987,9 @@
     "platform.may_clean_departed_account(uuid)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.may_open_provider(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
     "platform.member_directory(uuid)": {
       "authenticated": ["EXECUTE"]
     },

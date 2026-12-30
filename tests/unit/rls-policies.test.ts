@@ -252,7 +252,7 @@ const ROLE_REQUIRED: Record<string, string> = {
   private_connector_applications_delete_admin:
     "removeConnectorApplication (server/private-connectors/application.ts): isOrgAdmin, or removePrivateConnector (server/private-connectors/service.ts): isStaff",
   provider_authorizations_select_admin: "read by the export only (cli/org-export.mjs), on the administration connection; an administrator of the organisation otherwise",
-  provider_authorizations_insert_admin: "activateConnector (server/connectors/activations.ts, keepProviderAuthorization): checkedConnector, isOrgAdmin",
+  provider_authorizations_insert_admin: "activateConnector (server/connectors/activations.ts, keepProviderAuthorization): requireProviderAdministrator, may_open_provider",
   connector_activations_insert_admin: "activateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
   connector_activations_update_admin: "activateConnector, deactivateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
   feedback_update_admin: "setFeedbackState (server/feedback.ts): handlesFeedback, isOrgAdmin, and isStaff or the feedback_visible flag",
@@ -313,7 +313,7 @@ const STAFF_ROLE_REQUIRED = [
 ]
 
 /** Un niveau ou un rôle calculé en base. */
-const RIGHT_FUNCTION = /\b(node_level_for|node_level_of|manages_account|uses_account|may_clean_departed_account|is_org_admin|leads_team)\s*\(/i
+const RIGHT_FUNCTION = /\b(node_level_for|node_level_of|manages_account|uses_account|may_clean_departed_account|is_org_admin|may_open_provider|leads_team)\s*\(/i
 /** Le responsable d'équipe comparé à l'appelant, dans un sens ou dans l'autre. */
 const LEAD_IS_CALLER = /lead_user_id\s*=\s*\(?\s*(select\s+)?auth\.uid\(\)|auth\.uid\(\)\s*\)?\s*=\s*(\w+\.)?lead_user_id/i
 const CREATE_POLICY = /^create policy (\w+) on platform\.(\w+)(?: as \w+)?(?: for (\w+))?/i

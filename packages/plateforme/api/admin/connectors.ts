@@ -11,6 +11,7 @@
 import { connectorRefSchema } from "../../schemas"
 import type { PlatformDb } from "../../server/db"
 import { activateConnectorGesture, deactivateConnector } from "../../server/connectors/activations"
+import { activationPage } from "../../server/connectors/connect-link"
 import { probeConnector } from "../../server/connectors/probe"
 import { assignConnectorSeat, listConnectorSeats, removeConnectorSeat } from "../../server/connectors/seats"
 import { PlatformError } from "../../server/errors"
@@ -28,14 +29,17 @@ function connectorOrNull({ params }: { params: string[] }): string | null {
   return parsed.success ? parsed.data.connector : null
 }
 
-/** `{ providerDigest? }` : l'empreinte du texte montré, exigée pour un connecteur dont l'hôte nomme le prestataire (`409 needs_confirmation`, raison `provider_notice`, le texte et son empreinte). */
+/**
+ * `{ providerDigest? }` : l'empreinte du texte montré, exigée pour un connecteur dont l'hôte nomme le prestataire (`409
+ * needs_confirmation`, raison `provider_notice`, le texte et son empreinte), que seule une session web ouvre.
+ */
 export const activationRoute: Route = {
   params: 3,
   fixed: ACTIVATION,
   target: connectorOrNull,
-  async handle({ db, identity, params, body }) {
+  async handle({ db, identity, params, body, origin, holder }) {
     const providerDigest = isJsonObject(body) ? body.providerDigest : undefined
-    const { connector, gesture } = await activateConnectorGesture(db, identity, { connector: params[1], providerDigest })
+    const { connector, gesture } = await activateConnectorGesture(db, identity, { connector: params[1], providerDigest }, { holder, page: () => activationPage({ db, identity, origin }, params[1]) })
     // Le journal distingue l'adoption d'un connecteur jamais touché du déblocage d'un connecteur bloqué.
     return { status: 200, data: { connector, gesture }, journal: { target: connector.connector, args: { gesture } } }
   },

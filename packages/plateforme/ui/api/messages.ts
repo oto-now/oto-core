@@ -17,6 +17,9 @@ const PAR_RAISON = new Map<string, string>([
   ["conflict/path_taken", "Une page porte déjà ce nom : choisissez-en un autre pour l'équipe."],
   ["conflict/slug_taken", "Une autre équipe de l'organisation utilise déjà le chemin de ce nom : choisissez-en un autre."],
   ["conflict/team_owns_objects", "L'équipe possède encore des nœuds ou des comptes : transférez-les ou supprimez-les avant."],
+  // Un connecteur dont l'hôte nomme le prestataire (`requireProviderAdministrator`).
+  ["forbidden/organisation_administrator_required", "Seul un administrateur de l'organisation, hors de l'équipe plateforme, peut ouvrir cet outil. Demandez-le à l'un d'eux."],
+  ["forbidden/authorization_email_required", "Votre compte n'a pas d'adresse email vérifiée : il en faut une pour ouvrir cet outil."],
   ["forbidden/never_shared", "Ce connecteur est personnel : il ne se partage pas. Chacun connecte son propre compte."],
   // Un compte à effacer dont l'autorisation chez le tiers ne peut pas être retirée d'ici : tout est resté en place.
   ["not_enabled/revocation_unavailable", "Ce compte ne peut pas être déconnecté d'ici pour le moment. Rien n'a été supprimé ; vous pouvez le désactiver."],

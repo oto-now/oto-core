@@ -282,7 +282,7 @@ describe.skipIf(!sqlConfigured)(portable("the version history of a node"), { tim
     const { db, identity } = await as("claire")
     const request = new Request("https://acme.test/api/platform/nodes/restore", { method: "POST" })
     const body = { path, revision: 2, base_revision: 3 }
-    const result = await route?.handle({ db, identity, request, params: ["restore"], body, origin: "https://acme.test", linkOrigin: "https://acme.test" })
+    const result = await route?.handle({ db, identity, request, params: ["restore"], body, origin: "https://acme.test", holder: "web", linkOrigin: "https://acme.test" })
     expect(result).toMatchObject({ status: 200, data: { path, revision: 4, restored: 2 }, journal: { target: path } })
   })
 

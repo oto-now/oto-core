@@ -39,6 +39,26 @@ export function checkedProviders(definitions: readonly ConnectorDefinition[], gi
   return accepted
 }
 
+/**
+ * L'appelant peut-il ouvrir un connecteur à prestataire dans l'organisation : `platform.may_open_provider`, que la règle
+ * d'insertion de la trace exige aussi. Membre au rôle administrateur ; quelqu'un de l'équipe plateforme, présente ou
+ * passée, seulement dans une organisation de l'équipe.
+ */
+export async function mayOpenProvider(sql: Tx, identity: Identity): Promise<boolean> {
+  const [row] = await sql<{ allowed: boolean }[]>`select platform.may_open_provider(${identity.org.id}) as allowed`
+  return row?.allowed === true
+}
+
+/** Qui ouvre (`mayOpenProvider`), avec une adresse email, gardée avec son autorisation ; `forbidden` sinon, et rien n'est ouvert. */
+export async function requireProviderAdministrator(sql: Tx, identity: Identity): Promise<void> {
+  if (!(await mayOpenProvider(sql, identity))) {
+    throw new PlatformError("forbidden", `Only an administrator of ${identity.org.name}, outside the platform team, opens this connector. Nothing was opened. Ask one of them to open it.`, { reason: "organisation_administrator_required" })
+  }
+  if (!identity.user.email.trim()) {
+    throw new PlatformError("forbidden", "Your account has no verified email address, which is kept with this authorization. Nothing was opened.", { reason: "authorization_email_required" })
+  }
+}
+
 /** Le refus d'ouvrir sans l'empreinte du texte en vigueur : `needs_confirmation`, raison `provider_notice`, le texte à montrer et son empreinte. Rien n'est ouvert. */
 export function providerRefusal(provider: ShownProvider): PlatformError {
   const { title, description, authorization } = provider

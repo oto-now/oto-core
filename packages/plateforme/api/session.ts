@@ -4,12 +4,13 @@
 // son client de base, puis, au moment que chaque porte choisit, l'identité par l'adresse ; le contrôle d'origine d'une
 // mutation et la réponse d'erreur en JSON. Sans lui, les portes recopieraient la séquence, la phrase du refus, le
 // contrôle d'origine et la forme de l'erreur (`coding-standards.md § DRY`).
-import { makeVerifyToken, tokenHolder, verifiedCaller, type TokenHolder, type VerifyToken } from "../mcp/auth"
+import { makeVerifyToken, tokenHolder, verifiedCaller, type VerifyToken } from "../mcp/auth"
 import { hostAgreement } from "../server/catalog/connector-source"
 import { createPlatformDb, type PlatformDb } from "../server/db"
 import type { Caller } from "../server/sql"
 import { HTTP_STATUS, isPlatformError, PlatformError } from "../server/errors"
 import { requestOrigin, resolveIdentity, type Identity, type OrgKey } from "../server/identity"
+import { webSessionRequired, type TokenHolder } from "../server/web-session"
 import { linkOrigin } from "../schemas/link-origin"
 
 /** Ce qu'une porte reçoit de l'hôte pour vérifier la session. */
@@ -34,11 +35,8 @@ export type VerifiedSession = { db: PlatformDb; email: string; caller: Caller; h
  */
 export function requireWebSession(holder: TokenHolder): void {
   if (holder === "web") return
-  if (holder === "unknown") {
-    if (hostAgreement() === null) return
-    console.error("[platform] api: a declared agreement needs to know the web session: set PLATFORM_OIDC_CLIENT_ID to the client of the web sign-in, and have the issuer name the client in its tokens (client_id or azp)")
-  }
-  throw new PlatformError("forbidden", "Only the person does this, from their own web session. Nothing was saved. Give them the address of the page.", { reason: "web_session_required" })
+  if (holder === "unknown" && hostAgreement() === null) return
+  throw webSessionRequired(holder, "Only the person does this, from their own web session. Nothing was saved. Give them the address of the page.")
 }
 
 /** Le refus d'une requête sans jeton ou au jeton refusé : `forbidden`, que chaque porte sert en 401. */

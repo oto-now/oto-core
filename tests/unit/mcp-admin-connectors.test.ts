@@ -344,7 +344,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
   })
 
   describe("admin_connector activate, a connector whose provider the host names", () => {
-    it("should show the provider and activate nothing until its digest is sent back", async () => {
+    it("should always refuse, by the page an administrator opens, and leave neither activation nor trace", async () => {
       const name = `t${hex(4)}`
       registerConnectors([hostedConnector(name)], {
         hostCredentials: { [name]: () => ({ api_key: "k" }) },
@@ -356,15 +356,10 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
       })
       const { connector } = await session()
       const states = async () => (await seed.admin<{ state: string }[]>`select state from platform.connector_activations where connector = ${name}`).map(({ state }) => state)
-      const digest = providerOf(name)?.digest
-      const notice = `${PROVIDER.title.en}: ${PROVIDER.description.en} ${PROVIDER.authorization.en}`
-      const asked = await connector({ op: "activate", connector: name })
-      expect(asked.text).toBe([notice, `Nothing was activated: show this text to the person and, once they agree, call again with provider_digest: ${digest}.`].join("\n"))
-      expect(await states()).toEqual([])
-      expect((await connector({ op: "activate", connector: name, provider_digest: "0".repeat(64) })).text).toBe(asked.text)
-      expect(await states()).toEqual([])
-      expect((await connector({ op: "activate", connector: name, provider_digest: digest })).text).toBe(`${name} is now active in ${admin.orgs.acme.slug}: its functions are callable at once.`)
-      expect(await states()).toEqual(["active"])
+      const refused = await connector({ op: "activate", connector: name })
+      expect(refused.text).toMatch(new RegExp(`opens this connector, from their own web session\\. Nothing was opened\\. Give them the address of the page: https://\\S+/connect/${name}\\?\\S*activate=1`))
+      expect(refused.text).not.toContain(providerOf(name)!.digest)
+      expect([await states(), await seed.admin`select 1 from platform.provider_authorizations where connector = ${name}`]).toEqual([[], []])
     })
   })
 

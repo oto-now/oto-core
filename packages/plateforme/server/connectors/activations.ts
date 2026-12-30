@@ -21,10 +21,11 @@ import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
 import { connectorScopeFor, orgConnectorScope } from "../private-connectors/served"
 import type { Tx } from "../sql"
+import { webSessionRequired, type TokenHolder } from "../web-session"
 import { barrierIn, lockActivation, paidByHostKey, type ConnectorBarrier } from "./adoption"
 import { keepDeclaredConnector } from "./declaration"
 import { creatableModes } from "./modes"
-import { keepProviderAuthorization, providerRefusal } from "./provider-notice"
+import { keepProviderAuthorization, providerRefusal, requireProviderAdministrator } from "./provider-notice"
 
 /** Une ligne d'activation ; `updated_at` lu par `to_json`, en texte ISO comme PostgREST le rendait (AC-x2). */
 type ActivationRow = { connector: string; state: string; activated_by: string | null; closed_by: string | null; updated_at: string }
@@ -193,12 +194,13 @@ async function checkedConnector(db: PlatformDb, identity: Identity, input: unkno
 /**
  * Débloque ou adopte un connecteur (administrateur). Déjà actif : rien n'est écrit, la date d'activation reste ;
  * sinon la ligne est créée ou repassée à `active`, au nom de l'appelant (AC1). Aucun plafond : le nombre de connecteurs
- * d'une organisation n'est plus limité. Un connecteur dont l'hôte nomme le prestataire (`providers`) ne s'ouvre qu'avec
+ * d'une organisation n'est plus limité. Un connecteur dont l'hôte nomme le prestataire (`providers`) ne s'ouvre que
+ * depuis une session web (`door.holder`), par un administrateur de l'organisation (`requireProviderAdministrator`), avec
  * l'empreinte du texte en vigueur (`providerDigest`) : absente ou autre, `needs_confirmation` (raison `provider_notice`), le
  * texte à montrer, et rien n'est écrit ; ouvert, la trace s'écrit avec la ligne. Déjà actif, rien n'est demandé ni gardé.
  */
-export async function activateConnector(db: PlatformDb, identity: Identity, input: unknown): Promise<OrgConnector> {
-  return (await activateConnectorGesture(db, identity, input)).connector
+export async function activateConnector(db: PlatformDb, identity: Identity, input: unknown, door: ActivationDoor = {}): Promise<OrgConnector> {
+  return (await activateConnectorGesture(db, identity, input, door)).connector
 }
 
 /**
@@ -207,19 +209,36 @@ export async function activateConnector(db: PlatformDb, identity: Identity, inpu
  */
 export type ActivationGesture = "adopted" | "unblocked" | "unchanged"
 
+/**
+ * D'où vient l'activation, lu pour un connecteur à prestataire seulement. `holder` : à qui le jeton a été émis ; absent,
+ * inconnu, donc refusé. `page` : l'adresse que le refus donne à remettre à la personne.
+ */
+export type ActivationDoor = { holder?: TokenHolder; page?: () => Promise<string> }
+
+/** Le refus d'ouvrir un connecteur à prestataire hors d'une session web, avec la page à remettre à la personne. */
+async function webOnly(identity: Identity, holder: Exclude<TokenHolder, "web">, page: ActivationDoor["page"]): Promise<PlatformError> {
+  const url = await page?.()
+  const said = `Only an administrator of ${identity.org.name} opens this connector, from their own web session. Nothing was opened.`
+  return webSessionRequired(holder, url ? `${said} Give them the address of the page: ${url}` : said, url ? { url } : {})
+}
+
 /** `activateConnector`, avec ce qu'il a fait (`ActivationGesture`), décidé sur la ligne lue sous le verrou exclusif. */
-export async function activateConnectorGesture(db: PlatformDb, identity: Identity, input: unknown): Promise<{ connector: OrgConnector; gesture: ActivationGesture }> {
+export async function activateConnectorGesture(db: PlatformDb, identity: Identity, input: unknown, { holder = "unknown", page }: ActivationDoor = {}): Promise<{ connector: OrgConnector; gesture: ActivationGesture }> {
   const parsed = activateConnectorSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const { connector, functions, scope } = await checkedConnector(db, identity, parsed.data)
   const orgId = identity.org.id
   const provider = providerOf(connector)
   // La ligne lue, puis écrite si elle n'est pas active, dans la même transaction, sous le verrou de l'activation.
-  const { row, gesture } = await inTransaction(db, "activateConnector: connector_activations", async (sql) => {
+  const done = await inTransaction(db, "activateConnector: connector_activations", async (sql) => {
     await lockActivation(sql, orgId, connector, "exclusive")
     const current = await activationRow(sql, orgId, connector)
     if (current?.state === "active") return { row: current, gesture: "unchanged" as const }
-    if (provider && parsed.data.providerDigest !== provider.digest) throw providerRefusal(provider)
+    if (provider) {
+      if (holder !== "web") return { refused: holder }
+      await requireProviderAdministrator(sql, identity)
+      if (parsed.data.providerDigest !== provider.digest) throw providerRefusal(provider)
+    }
     await keepDeclaredConnector(sql, connector, scope)
     const [written] = await sql<ActivationRow[]>`
       insert into platform.connector_activations (org_id, connector, state, activated_by)
@@ -230,6 +249,9 @@ export async function activateConnectorGesture(db: PlatformDb, identity: Identit
     if (provider) await keepProviderAuthorization(sql, identity, { connector, gesture }, provider)
     return { row: written, gesture }
   }, "server")
+  // Hors de la transaction : bâtir l'adresse de la page relit la base.
+  if (done.refused) throw await webOnly(identity, done.refused, page)
+  const { row, gesture } = done
   return { connector: connectorView(connector, functions, row, { directory: await memberDirectory(db, orgId), scope }), gesture }
 }
 

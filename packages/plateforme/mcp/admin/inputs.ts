@@ -171,7 +171,6 @@ export const ADMIN_INPUTS = {
       .optional()
       .describe("Text to look for in a connector's name, label, tool domain (e.g. pennylane.com) or description, case and accents ignored (catalogue)"),
     person: z.string().optional().describe("A member of the organisation, by email or user id (assign_seat, remove_seat)"),
-    provider_digest: z.string().optional().describe("Digest of the provider notice activate returned, once the person has read it and agreed (activate)"),
   }),
   admin_journal: z.object({
     ctx,
