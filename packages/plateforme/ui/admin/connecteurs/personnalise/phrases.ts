@@ -8,7 +8,7 @@ const ADRESSE_HTTPS = "L'adresse doit commencer par https:// et ne contenir ni r
 const ADRESSE_INTERNE = "Cette adresse ne mène pas à un serveur public. Seule une adresse d'Internet est admise."
 const EXEMPLE = "Il manque un exemple d'appel que cette fonction accepte. Écrivez-en un, sans donnée réelle."
 const ADRESSE_REFUSEE = "Cette adresse n'est pas admise."
-const CONDITIONS = "L'adresse des conditions commence par https://, sur un nom de domaine simple, sans « # » ni paramètre de suivi."
+const CONDITIONS = "L'adresse des conditions doit commencer par https://, sans « # » ni paramètre de suivi."
 const FORMAT = "Cette partie ne suit pas le format des connecteurs."
 
 const PAR_CODE: Readonly<Record<string, string>> = {
@@ -31,7 +31,7 @@ const PAR_CODE: Readonly<Record<string, string>> = {
   custom_api_header_authenticates: "Cet en-tête porte la connexion ou l'acheminement de la demande : il ne se règle pas ici.",
   custom_api_name_reserved: "Le nom technique doit commencer par « custom_ ».",
   private_connector_namespace_taken: "Ce nom technique est déjà pris. Choisissez-en un autre.",
-  private_connector_terms_missing: "Donnez l'adresse des conditions du service, ou dites pourquoi il n'y en a pas.",
+  private_connector_terms_missing: "Donnez l'adresse des conditions d'utilisation, ou dites pourquoi il n'y en a pas.",
   private_connector_terms_address: CONDITIONS,
   private_connector_label_braces: "Le nom affiché ne peut pas contenir d'accolades.",
   custom_api_too_large: "Le connecteur est trop gros. Gardez moins de fonctions, 100 au plus.",

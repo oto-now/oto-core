@@ -124,14 +124,14 @@ describe("The custom connector, created on the screen", () => {
     await lireLeDocument(undefined, { termsAsked: true })
     repondre({ verdict: { problems: [{ code: "private_connector_terms_missing", path: "connector.terms", message: "terms" }], changes: null } })
     await presser("Contrôler")
-    await waitFor(() => expect(screen.getByLabelText(/^Adresse des conditions/)).toHaveAccessibleDescription(/Donnez l'adresse des conditions du service/))
+    await waitFor(() => expect(screen.getByLabelText(/^Adresse des conditions/)).toHaveAccessibleDescription(/Donnez l'adresse des conditions d'utilisation/))
     saisir(/^Adresse des conditions/, " https://orders.exemple.test/terms ")
     repondre({ verdict: { problems: [], changes: CHANGES } })
     await presser("Contrôler")
     await waitFor(() => expect(brouillonEnvoye().terms).toEqual({ url: "https://orders.exemple.test/terms" }))
     await presser("Retour")
 
-    choisirDansLaListe(await screen.findByRole("combobox", { name: /Conditions du service/ }), "Le service n'en publie pas")
+    choisirDansLaListe(await screen.findByRole("combobox", { name: /Conditions d'utilisation/ }), "L'outil n'en publie pas")
     expect(screen.queryByLabelText(/^Adresse des conditions/)).toBeNull()
     repondre({ verdict: { problems: [], changes: CHANGES } })
     await presser("Contrôler")
@@ -140,7 +140,7 @@ describe("The custom connector, created on the screen", () => {
 
     // Un outil ouvert : rien ne s'y branche, rien n'est demandé.
     choisirDansLaListe(await screen.findByRole("combobox", { name: /Façon de se connecter/ }), "Aucune : l'outil est ouvert")
-    expect(screen.queryByRole("combobox", { name: /Conditions du service/ })).toBeNull()
+    expect(screen.queryByRole("combobox", { name: /Conditions d'utilisation/ })).toBeNull()
   })
 
   it("should check the reads and leave the writes unchecked, say what is left out and why, then send only what is checked, as edited", async () => {

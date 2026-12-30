@@ -12,7 +12,7 @@ type Conditions = PrivateConnectorDraft["terms"]
 const PAGE = "page"
 const CHOIX = [
   { value: PAGE, label: "Une page les donne" },
-  { value: "no_terms", label: "Le service n'en publie pas" },
+  { value: "no_terms", label: "L'outil n'en publie pas" },
   { value: "not_found", label: "Je ne les trouve pas" },
   { value: "open_data", label: "Ce sont des données ouvertes" },
 ] as const
@@ -27,11 +27,11 @@ export function ConditionsDuService({ conditions, changer, erreur }: ConditionsD
   }
   return (
     <div className="grid gap-4 sm:grid-cols-2">
-      <Field label="Conditions du service" hint="Chacun accepte un texte avant de brancher son compte." error={sansPage === null ? undefined : erreur}>
+      <Field label="Conditions d'utilisation" hint="Chacun accepte un texte avant de brancher son compte." error={sansPage === null ? undefined : erreur}>
         <Select options={CHOIX.map((choix) => ({ ...choix }))} value={sansPage ?? PAGE} onChange={(evenement) => choisir(evenement.target.value)} />
       </Field>
       {sansPage === null && (
-        <Field label="Adresse des conditions" hint="Ce texte y renvoie par un lien." error={erreur}>
+        <Field label="Adresse des conditions" hint="Le texte que chacun accepte y mène par un lien." error={erreur}>
           <Input type="url" autoComplete="off" spellCheck={false} value={conditions && "url" in conditions ? conditions.url : ""} onChange={(evenement) => changer({ url: evenement.target.value.trim() })} />
         </Field>
       )}
