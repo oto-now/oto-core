@@ -410,8 +410,8 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`insert into platform.pseudonym_orgs (org_id, salt, witness) values (${b.id}, ${hex(12)}, 'AAAAAAAA')`
   // Un prestataire autorisé par B : lu par ses administrateurs seuls, écrit sous le rôle du serveur.
   await admin`
-    insert into platform.provider_authorizations (org_id, connector, user_id, user_email, gesture, digest, content)
-    values (${b.id}, 'mail', ${people.b.id}, 'b@example.test', 'adopted', ${hex(32)}, '{}')`
+    insert into platform.provider_authorizations (org_id, connector, gesture, digest, content)
+    values (${b.id}, 'mail', 'adopted', ${hex(32)}, '{}')`
   // Un siège désigné de B sur un connecteur (sièges des connecteurs) : écrit sous le rôle du serveur ; lu par les membres de B seuls.
   await admin`insert into platform.connector_seats (org_id, connector, user_id, assigned_by) values (${b.id}, 'mail', ${people.b.id}, ${people.b.id})`
   // Une personne retirée de B (entrée sans invitation) : son exclusion.

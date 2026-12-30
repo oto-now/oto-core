@@ -802,8 +802,8 @@ registerConnectors([messagerie.connector], {
   `digest`). Seul un administrateur de l'organisation l'ouvre, depuis sa session web, jamais l'équipe plateforme hors de ses propres
   organisations. Le jeton d'un assistant, ou d'origine inconnue, reçoit `forbidden` (raison `web_session_required`, la page à
   remettre dans `details.url`) : chez un émetteur OIDC, renseignez `PLATFORM_OIDC_CLIENT_ID`. Un hôte qui appelle le service
-  lui-même passe `{ holder }`, à qui le jeton a été émis. Chaque ouverture garde l'administrateur, la date et le texte (`platform.provider_authorizations`, migration
-  `20261230233000`, à appliquer avant), aussi longtemps que l'organisation, dans son export. Une organisation qui l'a déjà adopté
+  lui-même passe `{ holder }`, à qui le jeton a été émis. Chaque ouverture garde la date et le texte, sans nommer personne (`platform.provider_authorizations`, migration
+  `20261230233000`, à appliquer avant), aussi longtemps que l'organisation, dans son export ; son auteur est au journal. Une organisation qui l'a déjà adopté
   continue sans rien confirmer, et lit le texte sur la fiche de l'outil. Changer un mot ne redemande rien à qui l'a déjà ouvert.
 - **Texte à accepter, obligatoire avec `hostedLinks`** : `agreement`, ci-dessous (§ Texte à accepter avant tout branchement). Sans
   lui, `registerConnectors` lève et **l'application ne démarre pas**.

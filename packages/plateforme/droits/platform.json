@@ -663,9 +663,7 @@
             "content",
             "digest",
             "gesture",
-            "org_id",
-            "user_email",
-            "user_id"
+            "org_id"
           ]
         }
       }

@@ -1,7 +1,7 @@
 // Le prestataire montré à qui adopte ou débloque un connecteur payé par la clé de l'hôte (`connecteurs-et-comptes.md`
 // § Prestataire montré à l'adoption) : l'hôte en écrit le texte par connecteur (`registerConnectors`, `providers`) ; le
 // paquet n'en connaît aucun. Contrôlé ici, au montage ; `activateConnector` n'ouvre que sur l'empreinte de ce texte, par
-// toute porte, et garde la trace de ce qui a été montré, à qui et quand.
+// toute porte, et garde la trace de ce qui a été montré et quand, sans nommer personne.
 import type { ConnectorProvider, ShownProvider } from "../../schemas/connector-provider"
 import { CatalogRegistrationError } from "../catalog/registration-error"
 import { PlatformError } from "../errors"
@@ -49,13 +49,10 @@ export async function mayOpenProvider(sql: Tx, identity: Identity): Promise<bool
   return row?.allowed === true
 }
 
-/** Qui ouvre (`mayOpenProvider`), avec une adresse email, gardée avec son autorisation ; `forbidden` sinon, et rien n'est ouvert. */
+/** Qui ouvre (`mayOpenProvider`), ou `forbidden` sinon, et rien n'est ouvert. */
 export async function requireProviderAdministrator(sql: Tx, identity: Identity): Promise<void> {
   if (!(await mayOpenProvider(sql, identity))) {
     throw new PlatformError("forbidden", `Only an administrator of ${identity.org.name}, outside the platform team, opens this connector. Nothing was opened. Ask one of them to open it.`, { reason: "organisation_administrator_required" })
-  }
-  if (!identity.user.email.trim()) {
-    throw new PlatformError("forbidden", "Your account has no verified email address, which is kept with this authorization. Nothing was opened.", { reason: "authorization_email_required" })
   }
 }
 
@@ -65,9 +62,9 @@ export function providerRefusal(provider: ShownProvider): PlatformError {
   return new PlatformError("needs_confirmation", `${title.en}: ${description.en} ${authorization.en}`, { reason: "provider_notice", provider })
 }
 
-/** La trace d'une ouverture, dans la transaction qui ouvre : l'organisation, l'administrateur, la date et le texte montré. Jamais modifiée. */
+/** La trace d'une ouverture, dans la transaction qui ouvre : l'organisation, le connecteur, la date et le texte montré ; l'auteur est au journal. Jamais modifiée. */
 export async function keepProviderAuthorization(sql: Tx, identity: Identity, { connector, gesture }: { connector: string; gesture: "adopted" | "unblocked" }, { digest, ...content }: ShownProvider): Promise<void> {
   await sql`
-    insert into platform.provider_authorizations (org_id, connector, user_id, user_email, gesture, digest, content)
-    values (${identity.org.id}, ${connector}, ${identity.user.id}, ${identity.user.email}, ${gesture}, ${digest}, ${sql.json(content)})`
+    insert into platform.provider_authorizations (org_id, connector, gesture, digest, content)
+    values (${identity.org.id}, ${connector}, ${gesture}, ${digest}, ${sql.json(content)})`
 }

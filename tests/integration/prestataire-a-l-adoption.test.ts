@@ -37,8 +37,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the provider shown before a con
   const written = (person: Person) => person.db.tx(async (sql) => {
     const { org, user } = person.identity
     await sql`insert into platform.connector_activations (org_id, connector, state, activated_by) values (${org.id}, ${CONNECTOR}, 'active', ${user.id})`
-    await sql`insert into platform.provider_authorizations (org_id, connector, user_id, user_email, gesture, digest, content)
-              values (${org.id}, ${CONNECTOR}, ${user.id}, 'person@example.test', 'adopted', ${shown().digest}, ${sql.json(PROVIDER)})`
+    await sql`insert into platform.provider_authorizations (org_id, connector, gesture, digest, content)
+              values (${org.id}, ${CONNECTOR}, 'adopted', ${shown().digest}, ${sql.json(PROVIDER)})`
   }, "server")
   const openAs = ({ db, identity }: Person) => activateConnectorGesture(db, identity, { connector: CONNECTOR, providerDigest: shown().digest }, WEB)
   /** Quelqu'un de l'équipe plateforme, entré dans l'organisation comme `enter` le pose. */
@@ -52,7 +52,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the provider shown before a con
   const asMember = (userId: string, email: string) => door.admin`insert into platform.members (org_id, user_id, email, role) values (${door.o.org.id}, ${userId}, ${email}, 'admin')`
   const asGrant = (userId: string) => door.admin`insert into platform.platform_grants (org_id, user_id, reason, expires_at) values (${door.o.org.id}, ${userId}, 'test', now() + interval '1 hour')`
   const trace = () => door.admin`
-    select user_id, user_email, gesture, digest, content, authorized_at > now() - interval '5 minutes' as recent
+    select gesture, digest, content, authorized_at > now() - interval '5 minutes' as recent
       from platform.provider_authorizations where org_id = ${door.o.org.id} and connector = ${CONNECTOR} order by authorized_at`
 
   beforeAll(async () => {
@@ -85,8 +85,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the provider shown before a con
     expect([await states(), (await trace()).length]).toEqual([["active"], 1])
   })
 
-  it("should keep one line per opening, with who, when and the text shown, never rewritten by the next", async () => {
-    const { user } = door.people.ada.identity
+  it("should keep one line per opening, with when and the text shown, never rewritten by the next", async () => {
     const { digest: before } = shown()
     await open(before)
     await deactivateConnector(...ada(), { connector: CONNECTOR })
@@ -96,7 +95,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the provider shown before a con
     expect((await refusalOf(open(before))).details).toMatchObject({ reason: "provider_notice", provider: changed })
     expect(await states()).toEqual(["inactive"])
     expect((await open(shown().digest)).gesture).toBe("unblocked")
-    const line = { user_id: user.id, user_email: user.email, recent: true }
+    const line = { recent: true }
     expect(await trace()).toEqual([
       { ...line, gesture: "adopted", digest: before, content: PROVIDER },
       { ...line, gesture: "unblocked", digest: shown().digest, content: changed },
@@ -163,7 +162,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the provider shown before a con
       await expect(written(granted)).rejects.toThrow(/row-level security policy for table "provider_authorizations"/)
       expect([await states(), await trace()]).toEqual([[], []])
       expect((await openAs(member)).gesture).toBe("adopted")
-      expect([await states(), (await trace()).map((line) => line.user_id)]).toEqual([["active"], [member.identity.user.id]])
+      expect([await states(), (await trace()).length]).toEqual([["active"], 1])
     } finally {
       await door.admin`delete from platform.platform_orgs where org_id = ${door.o.org.id}`
     }
@@ -174,11 +173,16 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "the provider shown before a con
     expect([await states(), (await trace()).length]).toEqual([["active"], 1])
   })
 
-  it("should refuse a caller without an email address by name, and leave nothing behind", async () => {
-    const { db, identity, accessToken } = door.people.ada
-    const refused = await refusalOf(openAs({ db, accessToken, identity: { ...identity, user: { ...identity.user, email: "" } } }))
-    expect([refused.code, refused.details]).toEqual(["forbidden", { reason: "authorization_email_required" }])
-    expect([await states(), await trace()]).toEqual([[], []])
+  it("should write the author of an opening from the screen to the activity journal, and name them nowhere in the trace", async () => {
+    const { identity } = door.people.ada
+    await door.admin`delete from platform.journal where org_id = ${door.o.org.id}`
+    expect((await door.gate("ada", PATH, { providerDigest: shown().digest })).status).toBe(200)
+    // La ligne « commencé », puis celle de l'issue, qui dit le geste.
+    const lines = await door.admin`select user_id, method, tool, is_error, args ->> 'gesture' as gesture from platform.journal where org_id = ${door.o.org.id} and target = ${CONNECTOR} order by id`
+    const line = { user_id: identity.user.id, tool: "POST admin/connectors/activation", is_error: false }
+    expect(lines).toEqual([{ ...line, method: "api:started", gesture: null }, { ...line, method: "api", gesture: "adopted" }])
+    const [kept] = await door.admin`select to_jsonb(a)::text as line from platform.provider_authorizations a where org_id = ${door.o.org.id}`
+    for (const personal of [identity.user.id, identity.user.email, identity.user.name]) expect(kept.line).not.toContain(personal)
   })
 
   it("should ask nothing of an organisation that adopted before the provider was declared, and show it the text", async () => {

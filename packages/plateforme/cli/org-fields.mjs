@@ -189,8 +189,6 @@ export const FIELDS = {
   provider_authorizations: {
     org_id: ['identifiant', 'Organisation propriétaire (identifiant, voir orgs.jsonl).'],
     connector: ['texte', 'Nom du connecteur ouvert.'],
-    user_id: ['identifiant', 'Administrateur qui a ouvert le connecteur (identifiant, voir personnes.jsonl).'],
-    user_email: ['texte', 'Adresse e-mail de cet administrateur, au moment de l’ouverture.'],
     gesture: ['texte', 'Geste : `adopted` (première ouverture) ou `unblocked` (réouverture après un blocage).'],
     digest: ['texte', 'Empreinte SHA-256 du texte montré.'],
     content: ['objet', 'Texte montré avant l’ouverture, en français et en anglais : titre, description du prestataire, phrase d’autorisation.'],
