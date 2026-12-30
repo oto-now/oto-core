@@ -110,6 +110,15 @@ describe("RenduDUnBloc — page markdown forms (E10-S04)", () => {
     expect(container.querySelector("script")).toBeNull()
   })
 
+  it("should copy the code of a code block, and say so on the button", async () => {
+    const writeText = vi.fn(async () => {})
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText } })
+    rendre([bloc(id(9), "code", "select 1\nfrom t", { language: "sql" })])
+    fireEvent.click(screen.getByRole("button", { name: "Copier" }))
+    expect(await screen.findByRole("button", { name: "Copié" })).toBeInTheDocument()
+    expect(writeText).toHaveBeenCalledWith("select 1\nfrom t")
+  })
+
   it("should render nested lists as nested ul and ol, each with its start (AC-b1)", () => {
     const { container } = rendre([
       bloc(id(4), "list", null, {

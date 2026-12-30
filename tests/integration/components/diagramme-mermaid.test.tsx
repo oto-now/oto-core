@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BlockView } from "@otomata_tech/oto_platform/schemas"
 import { RenduDUnBloc } from "../../../packages/plateforme/ui/noeud/rendu-des-blocs"
 import { ouvrirLeChamp } from "../../helpers/champ-du-bloc"
+import { simulerLesDialogues } from "../../helpers/dialogue"
 import { bloc, ID, monterLEditeur, simulerLAPI } from "../../helpers/noeud"
 
 // Un bloc `mermaid` (1.1.3) à la lecture, par `RenduDUnBloc` : le texte rendu d'abord, puis le dessin de mermaid,
@@ -83,6 +84,18 @@ describe("DiagrammeMermaid — a mermaid block at reading (1.1.3)", () => {
     expect(dessin.querySelector("svg")).not.toBeNull()
     expect(screen.getByText("Voir le code").closest("details")).toContainElement(screen.getByText("Diagramme (texte)"))
     expect(mermaid.render).toHaveBeenCalledWith(expect.stringMatching(/^mermaid-[\w-]+$/), "---\ntitle: Circuit des devis\n---\ngraph TD; A-->B")
+  })
+
+  it("should open the drawing in a dialog, and close it", async () => {
+    simulerLesDialogues()
+    vi.stubGlobal("SVGGraphicsElement", class { getBBox() {} })
+    mermaid.render.mockResolvedValue({ svg: SVG })
+    lire("graph TD; A-->B")
+    fireEvent.click(await screen.findByRole("button", { name: "Ouvrir en grand" }))
+    const fenetre = screen.getByRole("dialog", { hidden: true })
+    expect(within(fenetre).getByRole("img", { hidden: true }).querySelector("svg")).not.toBeNull()
+    fireEvent.click(within(fenetre).getByRole("button", { name: "Fermer", hidden: true }))
+    await waitFor(() => expect(screen.queryByRole("dialog", { hidden: true })).toBeNull())
   })
 
   it("should draw in the dark theme under .dark, and draw again when the mode changes", async () => {

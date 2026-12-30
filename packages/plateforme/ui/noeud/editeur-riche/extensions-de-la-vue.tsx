@@ -28,6 +28,7 @@ import { autoliens, clicSurUnLien, correcteurCoupeSurLesLiens, lienAuCurseur, li
 import { blocCommente } from "./bloc-commente"
 import { plisDesTitres } from "./plis-des-titres"
 import { pressePapiers, type GestesDuCollage } from "./presse-papiers"
+import { vueDuCode } from "./vue-du-code"
 import { adresseSure, BLOC_ATOME, CASE_A_COCHER, ELEMENT_DE_LISTE, extensionsDuDocument, type Surcharges } from "./schema"
 import { gesteRefuse, selectionDeBlocs } from "./selection-de-blocs"
 import { allerAuBordDeLaLigne, VueDuDiagramme } from "./diagramme-de-la-vue"
@@ -147,7 +148,7 @@ function surchargesDeLaVue(options: OptionsDeLaVue): Surcharges {
       paragraph: avecClasse("p", "oto-reader-para"),
       heading: { renderHTML: ({ node }: { node: Noeud }): DOMOutputSpec => [`h${Math.min(Number(node.attrs.donnees?.level ?? 1) + 1, 6)}`, { class: "oto-reader-heading" }, 0] },
       callout: { renderHTML: (): DOMOutputSpec => ["div", { class: "oto-editeur-citation", role: "note" }, 0] },
-      code: { renderHTML: (): DOMOutputSpec => ["pre", { class: "oto-editeur-code" }, ["code", 0]] },
+      code: { addNodeView: () => vueDuCode },
       // Le diagramme au repos prend lui-même ses appuis : « Voir le code » se déplie sous le dessin, le reste ouvre la source.
       mermaid: {
         // Le texte du code dans un `span`, en ligne dans son `<code>`, comme le nœud de code : dans le `div` par défaut,
