@@ -399,7 +399,7 @@ describe.skipIf(!sqlConfigured)(portable("table.write on a real database"), { ti
       }
     }
 
-    it("should refuse a key that has its row under create_only, with the row as it is, create the others, and refuse a key written twice after creating it (AC-a1, AC-a3)", async () => {
+    it("should refuse a key that has its row under create_only, with the row as it is, create the others, and create once a key written twice, merged (AC-a1)", async () => {
       const simulated = await fixture.database(withProspect("Atelier 2", { revision: 3 }))
       const before = structuredClone(await fixture.row("Atelier 2"))
       const rows = [
@@ -411,17 +411,128 @@ describe.skipIf(!sqlConfigured)(portable("table.write on a real database"), { ti
       const atelier = PROSPECT_ROWS.find((row) => row.key === "Atelier 2")
       if (!atelier) throw new Error("fixture row")
       const current = toReadRow({ ...atelier, revision: 3 }, readHeader(), new Map())
-      const created = { key: "Boulangerie du Pont", revision: 1, set: { entreprise: "Boulangerie du Pont", ville: "Valbrune", statut: "à traiter" } }
       expect(lines(output)).toEqual([
-        "ventes/suivi_prospects: 1 row(s) written (1 created, 0 updated), 0 unchanged, 2 refused.",
+        "ventes/suivi_prospects: 1 row(s) written (1 created, 0 updated), 0 unchanged, 1 refused.",
         `Atelier 2: refused (conflict): a row with this key already exists (revision 3); nothing written (create_only). Current row: ${JSON.stringify(current)}. Pick another key, or write without create_only to update it.`,
-        "Boulangerie du Pont: created (revision 1): set ville; statut = « à traiter » (queue entry).",
-        `Boulangerie du Pont: refused (conflict): a row with this key already exists (revision 1); nothing written (create_only). Current row: ${JSON.stringify(created)}. Pick another key, or write without create_only to update it.`,
+        "Boulangerie du Pont: created (revision 1): set ville, contact; statut = « à traiter » (queue entry). Merged from rows 2 and 3 of the call (same key).",
       ])
-      expect(rowsOf(output).map((row) => [row.status, row.code ?? null])).toEqual([["refused", "conflict"], ["created", null], ["refused", "conflict"]])
+      expect(rowsOf(output).map((row) => [row.status, row.code ?? null])).toEqual([["refused", "conflict"], ["created", null]])
       expect(rowsOf(output)[0]).toMatchObject({ current })
       expect(await fixture.row("Atelier 2")).toEqual(before)
-      expect(await fixture.row("Boulangerie du Pont")).toMatchObject({ revision: 1, data: { entreprise: "Boulangerie du Pont", ville: "Valbrune", statut: "à traiter" } })
+      expect(await fixture.row("Boulangerie du Pont")).toMatchObject({ revision: 1, data: { entreprise: "Boulangerie du Pont", ville: "Valbrune", contact: "Anne Roy", statut: "à traiter" } })
+    })
+
+    it("should merge the occurrences of a key before writing: one row written and reported, with the merged ranks", async () => {
+      const simulated = await fixture.database(withProspect("Atelier 2", { revision: 3 }))
+      const rows = [
+        { key: "Boulangerie du Pont", set: { ville: proved("Valbrune") } },
+        { key: "Atelier 2", set: { ville: "Valbrune", notes: proved("Relancer") } },
+        { key: " Boulangerie du Pont ", set: { contact: proved("Anne Roy"), ville: "Valbrune" }, verified_empty: [{ column: "email", reason: "Rien sur le site" }] },
+        { key: "Atelier 2", revision: 3, clear: ["montant_estime"] },
+      ]
+      const output = await call(tableWrite, ref.identityOf("lea"), { table: PROSPECTS.path, rows }, simulated)
+      expect(lines(output)).toEqual([
+        "ventes/suivi_prospects: 2 row(s) written (1 created, 1 updated), 0 unchanged, 0 refused.",
+        "Boulangerie du Pont: created (revision 1): set ville, contact; verified_empty email; statut = « à traiter » (queue entry). Merged from rows 1 and 3 of the call (same key).",
+        "Atelier 2: updated (revision 4): set notes; montant_estime: cleared (was « 2000 »). Merged from rows 2 and 4 of the call (same key).",
+      ])
+      expect(output.data).toMatchObject({ written: 2, refused: 0, rows: [{ status: "created", merged_rows: [1, 3] }, { status: "updated", merged_rows: [2, 4] }] })
+      expect(blockWrites(simulated.calls).map((one) => one.op)).toEqual(["insert", "update"])
+      const row = await fixture.row("Boulangerie du Pont")
+      expect(row).toMatchObject({ revision: 1, data: { ville: "Valbrune", contact: "Anne Roy" }, provenance: { ville: { comment: PROOF } } })
+      // Un refus de la ligne fusionnée cite l'occurrence en cause, à son chemin dans l'appel.
+      const last = [{ key: "Atelier 2", set: { notes: proved("Vu") } }, { key: "Atelier 2", set: { contact: null } }]
+      expect(lines(await call(tableWrite, ref.identityOf("lea"), { table: PROSPECTS.path, rows: last }, simulated))[1]).toContain("rows.1.set.contact: null is refused")
+      const bare = [{ key: "Atelier 2", set: { notes: proved("Vu") } }, { key: "Atelier 2", set: { contact: "Anne Roy" } }]
+      expect(await refusal(tableWrite, ref.identityOf("lea"), { table: PROSPECTS.path, rows: bare }, simulated)).toMatchObject({ message: expect.stringContaining(`rows.1.set.contact: ${UNPROVED}`) })
+    })
+
+    it("should refuse the whole call when two occurrences of a key contradict each other, whichever way the key is spelled, writing nothing", async () => {
+      const simulated = await fixture.database()
+      const before = structuredClone(await fixture.row("Atelier 2"))
+      const other = { key: "Ferme du Coudray", set: { notes: proved("Relancer") } }
+      const differs = "rows 1 and 3 have the same key but say different things of ville; give each column once per key"
+      const revisions = "rows 1 and 3 have the same key but different revisions; give the revision you read"
+      const empty = [{ column: "ville", reason: "Rien trouvé" }]
+      const cases: [Record<string, unknown>, Record<string, unknown>, string][] = [
+        [{ set: { ville: proved("Coudray") } }, { set: { ville: proved("Port-Lise") } }, `rows.2.set.ville: ${differs}`],
+        [{ set: { ville: proved("Coudray") } }, { clear: ["ville"] }, `rows.2.clear: ${differs}`],
+        [{ verified_empty: empty }, { set: { ville: proved("Coudray") } }, `rows.2.set.ville: ${differs}`],
+        [{ set: { ville: proved("Coudray") } }, { verified_empty: empty }, `rows.2.verified_empty: ${differs}`],
+        [{ revision: 1 }, { revision: 2 }, `rows.2.revision: ${revisions}`],
+      ]
+      for (const [first, second, problem] of cases) {
+        for (const key of ["Atelier 2", "Atelier 2 "]) {
+          const rows = [{ key: "Atelier 2", ...first }, other, { key, ...second }]
+          expect(await refusal(tableWrite, ref.identityOf("lea"), { table: PROSPECTS.path, rows }, simulated)).toMatchObject({ code: "invalid_arguments", message: `Invalid arguments: ${problem}.` })
+        }
+      }
+      // Le rang cité est celui de l'occurrence en cause, pas celui de la première de la clé.
+      const third = [{ key: "Atelier 2" }, { key: "Atelier 2", revision: 1, set: { ville: proved("Coudray") } }, { key: "Atelier 2", revision: 2, set: { ville: proved("Port-Lise") } }, { key: "Atelier 2", set: { ville: proved("Coudray") } }]
+      expect(await refusal(tableWrite, ref.identityOf("lea"), { table: PROSPECTS.path, rows: third }, simulated)).toHaveProperty("message", `Invalid arguments: rows.2.set.ville: ${differs.replace("1 and", "2 and")}; rows.2.revision: ${revisions.replace("1 and", "2 and")}.`)
+      expect(blockWrites(simulated.calls)).toEqual([])
+      expect(await fixture.row("Atelier 2")).toEqual(before)
+    })
+
+    it("should refuse only its own row for a key that designates none, even repeated with other values, and merge two spellings of a number key", async () => {
+      const lea = ref.identityOf("lea")
+      for (const key of ["", "  ", "a\tb", "x".repeat(201), 1e21]) {
+        const simulated = await fixture.database()
+        const rows = [{ key: "Bonne", set: { ville: proved("Valbrune") } }, { key, set: { ville: proved("Coudray") } }, { key, set: { ville: proved("Port-Lise") } }]
+        const output = await call(tableWrite, lea, { table: PROSPECTS.path, rows }, simulated)
+        expect(rowsOf(output).map((row) => [row.status, row.merged_rows ?? null]), JSON.stringify(key)).toEqual([["created", null], ["refused", null], ["refused", null]])
+        expect(lines(output).slice(2).map((line) => line.split(":")[0])).toEqual(["row 2", "row 3"])
+      }
+      const typed = [{ key: "douze", set: { sujet: proved("Un") } }, { key: "douze", set: { sujet: proved("Deux") } }]
+      expect(rowsOf(await call(tableWrite, ref.identityOf("paul"), { table: TICKETS.path, rows: typed }, await fixture.database())).map((row) => row.status)).toEqual(["refused", "refused"])
+      const spelled = [{ key: 7, set: { sujet: proved("Facture corrigée") } }, { key: "7.0", set: { sujet: "Facture corrigée" } }]
+      const output = await call(tableWrite, ref.identityOf("paul"), { table: TICKETS.path, rows: spelled }, await fixture.database())
+      expect(rowsOf(output)).toMatchObject([{ key: 7, status: "updated", merged_rows: [1, 2] }])
+    })
+
+    it("should keep the proof of a value repeated with a blank comment, in either order, with or without the proof required", async () => {
+      const lea = ref.identityOf("lea")
+      const rows = [{ key: "Atelier 2", set: { ville: proved("Coudray") } }, { key: "Atelier 2", set: { ville: { value: "Coudray", comment: " " } } }]
+      const write = async (sent: typeof rows) => {
+        const output = await call(tableWrite, lea, { table: PROSPECTS.path, rows: sent }, await fixture.database())
+        return [rowsOf(output)[0].status, (await fixture.row("Atelier 2"))?.provenance]
+      }
+      const kept = ["updated", expect.objectContaining({ ville: expect.objectContaining({ comment: PROOF }) })]
+      expect([await write(rows), await write([...rows].reverse())]).toEqual([kept, kept])
+      await withoutProof(async () => expect([await write(rows), await write([...rows].reverse())]).toEqual([kept, kept]))
+    })
+
+    it("should merge occurrences that repeat their key in set under another spelling, and refuse the call when one names another key", async () => {
+      const lea = ref.identityOf("lea")
+      const named = (key: string, entreprise: string, column: string) => ({ key, set: { entreprise, [column]: proved("Vu") } })
+      for (const key of ["Atelier 2", "Atelier 2 "]) {
+        const rows = [named("Atelier 2", "Atelier 2", "notes"), named(key, "Atelier 2 ", "contact")]
+        const output = await call(tableWrite, lea, { table: PROSPECTS.path, rows }, await fixture.database())
+        expect(rowsOf(output)).toMatchObject([{ status: "updated", merged_rows: [1, 2] }])
+        expect((await fixture.row("Atelier 2"))?.data).toMatchObject({ entreprise: "Atelier 2", notes: "Vu", contact: "Vu" })
+      }
+      const tickets = [{ key: 7, set: { numero: 7, sujet: proved("Facture corrigée") } }, { key: 7, set: { numero: "7" } }]
+      const number = await call(tableWrite, ref.identityOf("paul"), { table: TICKETS.path, rows: tickets }, await fixture.database())
+      expect(rowsOf(number)).toMatchObject([{ key: 7, status: "updated", merged_rows: [1, 2] }])
+      const renamed = [named("Atelier 2", "Atelier 2", "notes"), named("Atelier 2 ", "Atelier 3", "contact")]
+      expect(await refusal(tableWrite, lea, { table: PROSPECTS.path, rows: renamed }, await fixture.database())).toMatchObject({ message: expect.stringContaining("rows.1.set.entreprise: rows 1 and 2") })
+      // Hors de la colonne clé, deux écritures restent deux valeurs.
+      const spaced = [{ key: "Atelier 2", set: { ville: proved("Coudray") } }, { key: "Atelier 2", set: { ville: proved("Coudray ") } }]
+      expect(await refusal(tableWrite, lea, { table: PROSPECTS.path, rows: spaced }, await fixture.database())).toMatchObject({ message: expect.stringContaining("rows.1.set.ville: rows 1 and 2") })
+    })
+
+    it("should refuse the merged row when one of its occurrences names a column twice, whichever it is (AC3)", async () => {
+      const simulated = await fixture.database()
+      const empty = { column: "email", reason: "Rien trouvé" }
+      const twice = [{ verified_empty: [empty, empty] }, { clear: ["notes", "notes"] }]
+      const once = [{ verified_empty: [empty] }, { clear: ["notes"] }]
+      for (const [index, op] of ["verified_empty", "clear"].entries()) {
+        for (const pair of [[twice[index], once[index]], [once[index], twice[index]]]) {
+          const output = await call(tableWrite, ref.identityOf("lea"), { table: PROSPECTS.path, rows: pair.map((said) => ({ key: "Atelier 2", ...said })) }, simulated)
+          expect(lines(output)[1]).toContain(`named twice in ${op}; name each column once per row.`)
+        }
+      }
+      expect(blockWrites(simulated.calls)).toEqual([])
     })
 
     it("should refuse, never update, a key another creation took meanwhile under create_only, and log the race (AC-a2)", async () => {

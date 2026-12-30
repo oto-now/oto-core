@@ -256,6 +256,44 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect((await tableOf(`support/reprise_${root}/${root}/suivi`)).header.proof).toBe(true)
   })
 
+  it("should write every row of a table whose source repeats a key with another value, in one batch or under another spelling, the last one kept", async () => {
+    const name = `lignes_${hex(3)}`
+    await write({ path: `${root}_doublons`, kind: "page", title: "Doublons", summary: "L'arrivée." })
+    const keys = Array.from({ length: 120 }, (_, index) => `K${index + 1}`)
+    keys[52] = "K52"
+    keys[110] = " K110"
+    const rows = keys.map((key, index) => ({ key, set: { note: `Note ${index + 1}` } }))
+    const header = { columns: [{ name: "cle", type: "text" }, { name: "note", type: "text" }], key: "cle", closed: false }
+    const pivot = { format: "oto-tree", version: 1, exported_at: "2026-12-30T00:00:00Z", source: { org: "source" }, roots: [{ path: name, name }], nodes: [{ path: name, kind: "table", title: "Lignes", summary: "Un tableau inventé.", table: { header, rows } }] }
+    const url = `https://exemple.test/${name}.json`
+    served.set(url, { bytes: strToU8(JSON.stringify(pivot)), type: "application/json" })
+    const output = await importTree({ source_url: url, parent: `${root}_doublons` })
+    expect(output.data).toMatchObject({ refused: [] })
+    const found = await findNode(ada.db, ada.identity, `${root}_doublons/${name}`)
+    const written = new Map((await loadRows(ada.db, found?.node.id ?? "", 200)).map((row) => [row.key, row.data]))
+    expect(written.size).toBe(118)
+    expect([written.get("K52"), written.get("K110"), written.get("K120")]).toMatchObject([{ note: "Note 53" }, { note: "Note 111" }, { note: "Note 120" }])
+  })
+
+  it("should say why a row of a table is refused, and write the others", async () => {
+    const name = `montants_${hex(3)}`
+    await write({ path: `${root}_refus`, kind: "page", title: "Refus", summary: "L'arrivée." })
+    const header = { columns: [{ name: "cle", type: "text" }, { name: "montant", type: "number" }], key: "cle", closed: false }
+    const rows = [{ key: "A", set: { montant: 12 } }, { key: "B", set: { montant: "douze" } }, { key: "", set: { montant: 3 } }]
+    const pivot = { format: "oto-tree", version: 1, exported_at: "2026-12-30T00:00:00Z", source: { org: "source" }, roots: [{ path: name, name }], nodes: [{ path: name, kind: "table", title: "Montants", summary: "Un tableau inventé.", table: { header, rows } }] }
+    const url = `https://exemple.test/${name}.json`
+    served.set(url, { bytes: strToU8(JSON.stringify(pivot)), type: "application/json" })
+    const output = await importTree({ source_url: url, parent: `${root}_refus` })
+    const table = `${root}_refus/${name}`
+    expect(output.data).toMatchObject({
+      refused: [
+        { path: `${table} (row B)`, reason: expect.stringMatching(/^montant: expected a number/) },
+        { path: `${table} (row )`, reason: "key: an empty key designates no row; nothing written." },
+      ],
+    })
+    expect((await tableOf(table)).rows.map((row) => row.key)).toEqual(["A"])
+  })
+
   it("should import a zip, a folder's page read from <folder>.md or <folder>/index.md, .md as pages, .csv as tables, links within the zip following", async () => {
     const zip = zipSync({
       "Base/Fiches.md": strToU8("---\ntitle: Les fiches\nsummary: Toutes les fiches.\n---\n\nVoir [[fiches/garantie]], [la garantie](Fiches/Garantie.md#duree), [les clients](Proc%C3%A9dures/Clients.csv) et [une page](Fiches/Perdue.md)."),

@@ -1,10 +1,13 @@
 // Les lignes d'un tableau du pivot (`transfert-d-arborescence.md` § Grand tableau) : écrites par lots, reprises à la ligne
 // où un appel s'est arrêté, et comptées quand un tableau déjà là n'a pas toutes celles de la source.
 import type { z } from "zod"
+import type { TableHeader } from "../../schemas/tables"
 import type { FunctionContext } from "../catalog/define"
 import { tableWriteArgsSchema } from "../../schemas/table-write"
 import { inTransaction } from "../errors"
 import { takeOverRows } from "../nodes/origins"
+import { loadTable } from "../tables/meta"
+import { rowKey } from "../tables/row-rules"
 import { tableWrite } from "../tables/write"
 import type { PlanNode } from "./formats"
 import { refusalOf, type ImportReport } from "./import-report"
@@ -29,21 +32,39 @@ export type RowsWrite = {
 }
 
 /**
+ * Les lignes d'un lot : 50 au plus, coupé avant une clé qu'il porte déjà. `table.write` refuserait l'appel entier, et le
+ * reste du tableau avec lui, quand deux lignes d'une clé se contredisent ; en deux lots, la dernière l'emporte.
+ */
+function batchFrom(header: TableHeader, rows: PlanRows, from: number): PlanRows {
+  const batch = rows.slice(from, from + ROWS_PER_WRITE)
+  const seen = new Set<string>()
+  for (const [index, row] of batch.entries()) {
+    const keyed = rowKey(header, row.key)
+    if (!("key" in keyed)) continue
+    if (seen.has(keyed.key)) return batch.slice(0, index)
+    seen.add(keyed.key)
+  }
+  return batch
+}
+
+/**
  * Les lignes d'un tableau, par lots de 50 : une ligne refusée est dite au rapport, les autres s'écrivent. Rend la ligne
  * d'où repartir quand le temps de l'appel est passé, `null` une fois toutes écrites.
  */
 export async function writeTableRows(context: FunctionContext, report: ImportReport, write: RowsWrite): Promise<number | null> {
   const { destination, rows } = write
-  for (let from = write.from; from < rows.length; from += ROWS_PER_WRITE) {
+  const { header } = await loadTable(context, destination)
+  let batch: PlanRows = []
+  for (let from = write.from; from < rows.length; from += batch.length) {
     if (from > write.from && write.outOfTime()) return from
-    const batch = rows.slice(from, from + ROWS_PER_WRITE)
+    batch = batchFrom(header, rows, from)
     const args = tableWriteArgsSchema.parse({ table: destination, rows: batch.map(write.asWritten) })
     // `run` d'une fonction du registre est typé sur l'union de ses schémas (`never` ici) : `args` sort de son propre schéma.
     const output = await tableWrite.run(context, args as never)
     // `data` d'une fonction est un objet libre : la forme des lignes est celle que `table.write` rend.
-    const outcomes = Array.isArray(output.data?.rows) ? (output.data.rows as { key?: unknown; status?: unknown; message?: unknown }[]) : []
+    const outcomes = Array.isArray(output.data?.rows) ? (output.data.rows as { key?: unknown; status?: unknown; problems?: string[] }[]) : []
     for (const outcome of outcomes) {
-      if (outcome.status === "refused") report.refused.push({ path: `${destination} (row ${String(outcome.key)})`, reason: String(outcome.message ?? "refused") })
+      if (outcome.status === "refused") report.refused.push({ path: `${destination} (row ${String(outcome.key)})`, reason: outcome.problems?.join(" ") ?? "refused" })
     }
     const statuses = new Map(outcomes.map((outcome) => [String(outcome.key), outcome.status]))
     const taken = batch.flatMap(({ key, origin }) => {

@@ -1,7 +1,7 @@
 # Transfert d'une arborescence
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-28
+- **Dernière révision** : 2026-12-30
 
 ## Résumé
 
@@ -90,7 +90,7 @@ Base locale, données inventées, un seul processus ; en production, la distance
 
 ### Grand tableau : repris à la ligne, jamais laissé incomplet en silence
 
-- **Reprise** : le budget de 40 s se juge aussi entre deux lots de 50 lignes (`writeTableRows`, `import-rows.ts`) ; `continue_from` porte la ligne atteinte, et la réponse dit « N of M rows written so far ». Un CSV s'écrit en une transaction : tout ou rien.
+- **Reprise** : le budget de 40 s se juge aussi entre deux lots de 50 lignes au plus (`writeTableRows`, `import-rows.ts`), coupés avant une clé que le lot porte déjà, dont la dernière ligne l'emporte ; `continue_from` porte la ligne atteinte, et la réponse dit « N of M rows written so far ». Un CSV s'écrit en une transaction : tout ou rien.
 - **Relance après une coupure** (`continue_from` perdu) : avec `skip`, un tableau à qui il manque des lignes de la source, comptées par leur clé, est rendu dans `incomplete` avec `present` et `wanted`, à blanc comme à l'import, avec le geste : relancer avec `overwrite`. Le rapport dit que ce mode remplace aussi le contenu des autres nœuds déjà là.
 - Un tel tableau garde l'en-tête ouvert de sa création : posé trop tôt, `closed` ou `proof` refuserait les lignes qui manquent.
 - **Écarté** : une seule transaction pour tout le tableau (elle ne tient pas dans le temps d'un appel), et compléter les lignes manquantes sous `skip` (une ligne retirée exprès reviendrait).

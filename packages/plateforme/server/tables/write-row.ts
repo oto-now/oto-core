@@ -78,8 +78,8 @@ export type RowWriteRequest = {
   header: TableHeader
   /** Le chemin du tableau, cité par le refus d'une colonne inconnue (AC5). */
   path: string
-  /** Le chemin de la ligne dans les arguments de l'appel (`rows.1`), cité par le refus d'un `null` (AC4, D49 B). */
-  argPath: string
+  /** Le chemin de la ligne dans les arguments de l'appel (`rows.1`), cité par le refus d'un `null` (AC4, D49 B) ; selon la colonne pour une ligne fusionnée. */
+  argPath: string | ((column: string) => string)
   /** L'adresse de la file de revue du tableau (`<origine>/n/<chemin>`), citée par AC17. */
   reviewQueue: string
   current: CurrentRow
@@ -172,7 +172,8 @@ function applySet(work: Work, column: TableColumn, raw: TableCellInput): void {
   const { value, comment, link }: Cell = typeof raw === "object" && raw !== null ? raw : { value: raw }
   // Un `null`, seul ou en `value`, refuse la ligne, nommé à son chemin dans l'appel (D49 B) ; les autres lignes du lot s'écrivent.
   if (value === null) {
-    work.problems.push(`${work.request.argPath}.set.${name}: ${NULL_REFUSED}.`)
+    const { argPath } = work.request
+    work.problems.push(`${typeof argPath === "string" ? argPath : argPath(name)}.set.${name}: ${NULL_REFUSED}.`)
     return
   }
   const stored = own(work.data, name)

@@ -1,5 +1,6 @@
 // `table.write` (E07-S02, AC1, AC2, AC7, AC8, AC12, AC13, AC18, AC19, AC29 ; H92, H94, H98, H100 ; N1 à
-// N4) : les lignes d'un appel écrites une à une, dans l'ordre, chacune atomique. Le tableau est chargé
+// N4) : les lignes d'un appel, une par clé (`mergeRepeatedRows`), écrites une à une, dans l'ordre, chacune
+// atomique. Le tableau est chargé
 // et l'écriture décidée avant toute lecture de lignes (`loadTable`, `requireWrite`) ; les lignes des
 // clés du lot sont lues en une fois ; chaque ligne est fusionnée par `applyRowWrite`, puis insérée ou
 // mise à jour sous garde de révision. Une écriture sans `revision` qui croise une autre est relue et
@@ -36,6 +37,7 @@ import { requireWrite, tableResult, tableTeamId } from "./output"
 import { EMPTY_KEY, rowKey } from "./row-rules"
 import { asJson, claimedBySentence, heldByOther, insertRow, leaseActive, rowByKey, rowsByKey, updateRow, type StoredRow } from "./row-store"
 import { toReadRow } from "./rows"
+import { mergeRepeatedRows, placeOf } from "./write-merge"
 import { applyRowWrite, type RowActor, type RowWrite } from "./write-row"
 import { writeReport, type RowOutcome, type RowRefusalCode } from "./write-report"
 import { sameValue } from "./write-values"
@@ -79,12 +81,14 @@ function provedColumn(header: TableHeader, name: string): boolean {
  * différente, ou sur une ligne à créer, elle s'écrit, sauf si le tableau exige la preuve (`proof`, fiche
  * D133) : elle refuse alors l'appel entier, nommée à son chemin. Une clé mal formée et une colonne inconnue
  * restent aux refus de leur ligne (N19, AC5). Sans elle, une ligne lue puis renvoyée telle quelle serait
- * refusée (AC29), ou remplacerait une provenance prouvée par une provenance nue (HN-E11S01-15).
+ * refusée (AC29), ou remplacerait une provenance prouvée par une provenance nue (HN-E11S01-15). `indexOf` rend
+ * la place dans l'appel d'une colonne d'une ligne fusionnée.
  */
 export function withoutBareValues(
   header: TableHeader,
   rows: readonly TableRowWrite[],
   stored: ReadonlyMap<string, { data: unknown }>,
+  indexOf: (index: number, column: string) => number = (index) => index,
 ): { rows: TableRowWrite[] } | { issues: { path: string[]; message: string }[] } {
   const issues: { path: string[]; message: string }[] = []
   const kept = rows.map((row, index) => {
@@ -97,7 +101,7 @@ export function withoutBareValues(
       if (value === undefined || column === undefined || !provedColumn(header, name)) return true
       const current = isRecord(data) && Object.hasOwn(data, name) ? data[name] : undefined
       if (sameValue(column, current, value)) return false
-      if (header.proof) issues.push({ path: ["rows", String(index), "set", name], message: NEW_VALUE_UNPROVED })
+      if (header.proof) issues.push({ path: ["rows", String(indexOf(index, name)), "set", name], message: NEW_VALUE_UNPROVED })
       return true
     })
     return { ...row, set: Object.fromEntries(set) }
@@ -113,15 +117,15 @@ type Scope = {
   createOnly: boolean
   reviewQueue: string
   now: number
-  /** Les lignes connues, par clé : lues en une fois, puis tenues à jour après chaque écriture. */
-  rows: Map<string, StoredRow>
+  /** Les lignes connues, par clé, lues en une fois : une clé ne s'écrit qu'une fois par appel. */
+  rows: ReadonlyMap<string, StoredRow>
 }
 
 /**
  * Une ligne d'entrée en cours d'écriture : la portée de l'appel, et le chemin de la ligne dans ses
- * arguments (`rows.1`), que cite le refus d'un `null` (AC4, D49 B).
+ * arguments (`rows.1`), selon la colonne pour une ligne fusionnée, que cite le refus d'un `null` (AC4, D49 B).
  */
-type RowScope = Scope & { argPath: string }
+type RowScope = Scope & { argPath: (column: string) => string }
 
 /**
  * Ce qu'une ligne d'entrée est devenue, ou le refus qui cite un titulaire ou la ligne telle qu'elle est :
@@ -131,7 +135,7 @@ type RowScope = Scope & { argPath: string }
 type Pending = RowOutcome | ((names: ReadonlyMap<string, string>) => RowOutcome)
 
 /** Une tentative : faite (ligne écrite ou refusée), ou à reprendre sur une ligne relue (N2, N3). */
-type Attempt = { kind: "done"; outcome: Pending; row?: StoredRow } | { kind: "again" }
+type Attempt = { kind: "done"; outcome: Pending } | { kind: "again" }
 
 /**
  * Une ligne refusée, rien d'écrit pour elle : ses problèmes (AC3 à AC17), ou la phrase entière d'un
@@ -143,8 +147,8 @@ function refusedRow(scope: Scope, key: string, refusal: { code: RowRefusalCode; 
   return { status: "refused", key: keyValue(key, scope.table.header), label: key, code, problems, ...(sentence ? { sentence } : {}), ...(current ? { current } : {}) }
 }
 
-function done(outcome: Pending, row?: StoredRow): Attempt {
-  return { kind: "done", outcome, ...(row ? { row } : {}) }
+function done(outcome: Pending): Attempt {
+  return { kind: "done", outcome }
 }
 
 /** AC12 : la ligne telle qu'elle est, en forme de lecture, et la révision à reprendre. */
@@ -205,7 +209,7 @@ async function create(scope: RowScope, input: TableRowWrite, key: string): Promi
   const { userId } = scope.actor
   const row = await insertRow(scope.context.db, { nodeId: scope.table.node.id, key, data: write.data, provenance: write.provenance, userId })
   if (row === "duplicate") return { kind: "again" }
-  return done({ status: "created", key: keyValue(key, scope.table.header), revision: row.revision, write }, row)
+  return done({ status: "created", key: keyValue(key, scope.table.header), revision: row.revision, write })
 }
 
 /** Une ligne existante (AC9, AC12, AC18) : bail d'un autre, révision périmée, fusion, puis mise à jour gardée. */
@@ -222,7 +226,7 @@ async function update(scope: RowScope, input: TableRowWrite, key: string, curren
   const values = { data: asJson(write.data), provenance: asJson(write.provenance), revision: current.revision + 1, updated_by: scope.actor.userId }
   const row = await updateRow(scope.context.db, current, values)
   if (!row) return { kind: "again" }
-  return done({ status: "updated", key: served, revision: row.revision, write }, row)
+  return done({ status: "updated", key: served, revision: row.revision, write })
 }
 
 /**
@@ -231,28 +235,23 @@ async function update(scope: RowScope, input: TableRowWrite, key: string, curren
  * relue sur une autre révision, ou sans ligne, est périmée (AC12, N26) ; au-delà, un conflit. Chaque
  * course qui refuse la ligne est journalisée (`security-patterns.md § Idempotence et mutations concurrentes`).
  */
-async function writeRow(scope: Scope, input: TableRowWrite, index: number): Promise<Pending> {
+async function writeRow(scope: Scope, input: TableRowWrite, indexOf: (column: string) => number): Promise<Pending> {
   const keyed = rowKey(scope.table.header, input.key)
   if ("problem" in keyed) {
     const sentence = keyed.problem === EMPTY_KEY ? { sentence: EMPTY_KEY } : {}
-    return { status: "refused", key: input.key, label: `row ${index + 1}`, code: "invalid_arguments", problems: [keyed.problem], ...sentence }
+    return { status: "refused", key: input.key, label: `row ${indexOf(scope.table.header.key) + 1}`, code: "invalid_arguments", problems: [keyed.problem], ...sentence }
   }
   const { key } = keyed
   const target = `${scope.table.node.id}#${key}`
-  const rowScope: RowScope = { ...scope, argPath: `rows.${index}` }
+  const rowScope: RowScope = { ...scope, argPath: (column) => `rows.${indexOf(column)}` }
   let current = scope.rows.get(key) ?? null
   for (let attempt = 0; attempt <= REAPPLY_MAX; attempt++) {
     const creating = current === null
     const tried = current === null ? await create(rowScope, input, key) : await update(rowScope, input, key, current)
-    if (tried.kind === "done") {
-      if (tried.row) scope.rows.set(key, tried.row)
-      return tried.outcome
-    }
+    if (tried.kind === "done") return tried.outcome
     current = await rowByKey(scope.context.db, scope.table.node.id, key)
-    // Une création croisée sous `create_only` (AC-a2) : la ligne relue est refusée, jamais mise à jour ; gardée
-    // pour qu'une seconde occurrence de la clé dans l'appel soit refusée aussi, sans nouvelle insertion.
+    // Une création croisée sous `create_only` (AC-a2) : la ligne relue est refusée, jamais mise à jour.
     if (scope.createOnly && creating && current) {
-      scope.rows.set(key, current)
       console.error("[platform] tables: write: create_only key taken meanwhile", target)
       return existingRow(scope, key, current)
     }
@@ -274,7 +273,9 @@ async function writeRows(context: FunctionContext, validated: TableWriteArgs): P
   const table = await loadTable(context, args.table)
   await requireWrite(context, table)
   const teamId = await tableTeamId(context.db, table)
-  const keys = args.rows.flatMap((row) => {
+  const merged = mergeRepeatedRows(table.header, args.rows)
+  const place = (index: number, column: string) => placeOf(args.rows, merged[index].indexes, column)
+  const keys = merged.flatMap(({ row }) => {
     const keyed = rowKey(table.header, row.key)
     return "key" in keyed ? [keyed.key] : []
   })
@@ -286,16 +287,19 @@ async function writeRows(context: FunctionContext, validated: TableWriteArgs): P
   const pending = await inTransaction(context.db, "tables: write", async () => {
     const scope: Scope = { context, table, actor, createOnly: args.create_only === true, reviewQueue, now, rows: await rowsByKey(context.db, table.node.id, keys) }
     // Les valeurs nues jugées sur les lignes lues, avant toute écriture : sur un tableau `proof`, une seule nouvelle refuse l'appel entier (HN-M53-5).
-    const sorted = withoutBareValues(table.header, args.rows, scope.rows)
+    const rows = merged.map(({ row }) => row)
+    const sorted = withoutBareValues(table.header, rows, scope.rows, place)
     if ("issues" in sorted) throw new PlatformError("invalid_arguments", `${BARE_CALL_REFUSED} ${issuesText(sorted.issues)}.`)
     const written: Pending[] = []
-    // Une à une, dans l'ordre : une clé écrite deux fois dans l'appel voit la première écriture.
-    for (const [index, row] of sorted.rows.entries()) written.push(await writeRow(scope, row, index))
+    for (const [index, row] of sorted.rows.entries()) written.push(await writeRow(scope, row, (column) => place(index, column)))
     return written
   })
   const named = pending.some((outcome) => typeof outcome === "function")
   const names = named ? await memberNames(context.db, context.identity.org.id) : new Map<string, string>()
-  const outcomes = pending.map((outcome) => (typeof outcome === "function" ? outcome(names) : outcome))
+  const outcomes = pending.map((outcome, index) => {
+    const { indexes } = merged[index]
+    return { ...(typeof outcome === "function" ? outcome(names) : outcome), ...(indexes.length > 1 ? { merged: indexes.map((place) => place + 1) } : {}) }
+  })
   return tableResult(table, writeReport(table.node.path, outcomes), teamId)
 }
 
@@ -305,7 +309,7 @@ export const tableWrite = defineFunction({
   class: "write",
   origin: "paquet",
   description:
-    `Writes rows of a table by key: set {column: value}, or {column: {value, comment | link}} with a comment saying where you found it or the link of the source; a new value needs its proof when the table requires it (table.schema says it), except the state column, set bare within its allowed changes; a bare value equal to the stored one is ignored. Other operations: clear columns, or verified_empty with the reason for 'searched, nothing found'. Use it to create or complete rows; null is refused and columns you do not name stay unchanged. Pass the revision you read to refuse a stale write. ${CREATE_ONLY_HELP}. 50 rows at most per call; each row is written or refused on its own, except a new value without its proof on a table that requires it, which refuses the whole call; the answer says which and why.`,
+    `Writes rows of a table by key: set {column: value}, or {column: {value, comment | link}} with a comment saying where you found it or the link of the source; a new value needs its proof when the table requires it (table.schema says it), except the state column, set bare within its allowed changes; a bare value equal to the stored one is ignored. Other operations: clear columns, or verified_empty with the reason for 'searched, nothing found'. Use it to create or complete rows; null is refused and columns you do not name stay unchanged. Pass the revision you read to refuse a stale write. ${CREATE_ONLY_HELP}. 50 rows at most per call; each row is written or refused on its own, except a new value without its proof on a table that requires it, or a key with two values, which refuse the whole call; the answer says which and why.`,
   schema: tableWriteArgsSchema,
   examples: [
     {
@@ -326,6 +330,7 @@ export const tableWrite = defineFunction({
     "A new value without its proof on a table that requires it (a bare value that differs from the stored one, or on a new row): nothing is written in the whole call; add the comment or the link, then call again.",
     "No row or more than 50 rows; a verified_empty reason of fewer than 3 characters.",
     "A row refused on its own, nothing written for it: null in set (use clear, or verified_empty with a reason), unknown column, a value of the wrong type, a column named twice, the key column changed, a required column missing at creation, a state set only by table.claim or by the review, a new key in a closed table.",
+    "Rows with the same key that contradict each other (two values, a value and clear or verified_empty, two revisions): nothing is written in the whole call.",
     "A stale revision: the row comes back as it is now; read it again, then write with its revision.",
     "With create_only, a key that already has its row: refused (conflict), the row comes back as it is; a row with revision and create_only is refused.",
     "A row claimed by someone else: wait for its release or the end of the lease.",
