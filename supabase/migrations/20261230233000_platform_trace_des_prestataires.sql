@@ -1,12 +1,11 @@
 -- La trace de chaque ouverture d'un connecteur dont l'hôte nomme le prestataire (`docs/conception/connecteurs-et-comptes.md`
 -- § Prestataire montré à l'adoption ; proposé). `connector_activations` ne tient qu'une ligne par connecteur, que la
--- réouverture suivante réécrit, et le journal se purge : aucun des deux ne dit, plus tard, qui a autorisé quoi.
+-- réouverture suivante réécrit, et le journal se purge : aucun des deux ne dit, plus tard, quel texte a été montré.
 --
--- `provider_authorizations` : une ligne par ouverture (adopter, débloquer), l'organisation, l'administrateur (identifiant et
--- adresse), la date, le texte montré en français et en anglais et son empreinte. Écrite sous le rôle du serveur, dans la
--- transaction qui ouvre, au nom de l'appelant ; aucun droit de la modifier ni de la supprimer. Lue par les
--- administrateurs de l'organisation, et portée par son export. Elle dure autant que l'organisation, et part avec elle ; une
--- personne oubliée (`forget_user`) y reste nommée, comme dans ses accords (`terms_agreements`).
+-- `provider_authorizations` : une ligne par ouverture (adopter, débloquer), l'organisation, le connecteur, la date, le
+-- texte montré en français et en anglais et son empreinte. Aucune personne n'y est nommée : l'auteur du geste est au journal.
+-- Écrite sous le rôle du serveur, dans la transaction qui ouvre ; aucun droit de la modifier ni de la supprimer. Lue par les
+-- administrateurs de l'organisation, et portée par son export. Elle dure autant que l'organisation, et part avec elle.
 --
 -- `may_open_provider` : qui ouvre. Un membre de l'organisation au rôle administrateur, un accès de l'équipe plateforme n'y
 -- suffisant pas ; quelqu'un de cette équipe, présente ou passée, seulement dans une organisation de l'équipe
@@ -32,19 +31,16 @@ CREATE TABLE platform.provider_authorizations (
     id uuid DEFAULT gen_random_uuid() NOT NULL,
     org_id uuid NOT NULL,
     connector text NOT NULL,
-    user_id uuid NOT NULL,
-    user_email text NOT NULL,
     gesture text NOT NULL,
     digest text NOT NULL,
     content jsonb NOT NULL,
     authorized_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT provider_authorizations_email_check CHECK ((user_email <> ''::text)),
     CONSTRAINT provider_authorizations_gesture_check CHECK ((gesture = ANY (ARRAY['adopted'::text, 'unblocked'::text]))),
     CONSTRAINT provider_authorizations_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
     CONSTRAINT provider_authorizations_content_check CHECK ((jsonb_typeof(content) = 'object'::text))
 );
 
-COMMENT ON TABLE platform.provider_authorizations IS 'Une ligne par ouverture d''un connecteur dont l''hôte nomme le prestataire : qui, quand, et le texte montré. Jamais modifiée ; part avec l''organisation.';
+COMMENT ON TABLE platform.provider_authorizations IS 'Une ligne par ouverture d''un connecteur dont l''hôte nomme le prestataire : quand, et le texte montré, sans personne. Jamais modifiée ; part avec l''organisation.';
 
 ALTER TABLE ONLY platform.provider_authorizations
     ADD CONSTRAINT provider_authorizations_pkey PRIMARY KEY (id);
@@ -59,11 +55,11 @@ ALTER TABLE platform.provider_authorizations ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS provider_authorizations_select_admin ON platform.provider_authorizations;
 CREATE POLICY provider_authorizations_select_admin ON platform.provider_authorizations FOR SELECT TO authenticated USING (((org_id IN ( SELECT platform.member_orgs() AS member_orgs)) AND platform.is_org_admin(org_id)));
 DROP POLICY IF EXISTS provider_authorizations_insert_admin ON platform.provider_authorizations;
-CREATE POLICY provider_authorizations_insert_admin ON platform.provider_authorizations FOR INSERT TO platform_server WITH CHECK (((org_id IN ( SELECT platform.member_orgs() AS member_orgs)) AND platform.may_open_provider(org_id) AND (user_id = ( SELECT auth.uid() AS uid))));
+CREATE POLICY provider_authorizations_insert_admin ON platform.provider_authorizations FOR INSERT TO platform_server WITH CHECK (((org_id IN ( SELECT platform.member_orgs() AS member_orgs)) AND platform.may_open_provider(org_id)));
 
 REVOKE ALL ON TABLE platform.provider_authorizations FROM PUBLIC, anon, authenticated, platform_server;
 GRANT SELECT ON TABLE platform.provider_authorizations TO authenticated;
-GRANT INSERT(org_id,connector,user_id,user_email,gesture,digest,content) ON TABLE platform.provider_authorizations TO platform_server;
+GRANT INSERT(org_id,connector,gesture,digest,content) ON TABLE platform.provider_authorizations TO platform_server;
 
 -- ROLLBACK: (jamais exécuté depuis le paquet ; efface la trace : l'exporter d'abord)
 --   drop table platform.provider_authorizations ; drop function platform.may_open_provider(uuid).

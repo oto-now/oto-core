@@ -56,8 +56,8 @@ export async function seedEveryTable(fx: SqlFixtures, org: SqlReferenceOrg, staf
   await fx.addRule({ orgId: org.org.id, nodeId: page, teamId: org.teams.support, level: "read" })
   await fx.addActivation(org.org.id, "mail")
   await admin`
-    insert into platform.provider_authorizations (org_id, connector, user_id, user_email, gesture, digest, content)
-    values (${org.org.id}, 'mail', ${claire.id}, 'claire@example.test', 'adopted', ${sha()}, '{"title": {"fr": "Un prestataire", "en": "A provider"}}')`
+    insert into platform.provider_authorizations (org_id, connector, gesture, digest, content)
+    values (${org.org.id}, 'mail', 'adopted', ${sha()}, '{"title": {"fr": "Un prestataire", "en": "A provider"}}')`
   await admin`insert into platform.connector_seats (org_id, connector, user_id, assigned_by) values (${org.org.id}, 'mail', ${claire.id}, ${org.people.ada.id})`
   await admin`
     insert into platform.connector_consents (state_hash, org_id, user_id, connector, expires_at)

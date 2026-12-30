@@ -199,7 +199,7 @@ ADDED.push("connector_sends_select_holder")
 // `oto-platform agreements read` sur la connexion d'administration.
 ADDED.push("account_share_proofs_select_none")
 // Les prestataires autorisés à l'ouverture d'un connecteur (`20261230233000`) : lus par les administrateurs de l'organisation,
-// ajoutés sous le rôle du serveur par un administrateur, à son nom (`ROLE_REQUIRED`) ; jamais modifiés ni retirés.
+// ajoutés sous le rôle du serveur par qui peut les ouvrir (`ROLE_REQUIRED`) ; jamais modifiés ni retirés.
 ADDED.push("provider_authorizations_select_admin", "provider_authorizations_insert_admin")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
