@@ -882,7 +882,7 @@ registerConnectors([messagerie.connector], {
   `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`, l'URL dans
   `PLATFORM_DATABASE_URL`, celle de l'application (journal et journal de l'équipe plateforme ; tickets `feedback` ;
   détail du grand livre de votre clé). La tâche devient `platform_server` sans personne et n'exécute que
-  `platform.purge_retention` et `platform.purge_at_term` (migration `20261229190000`) ; la première refuse une durée inférieure à 12 mois : 365 jours pour le
+  `platform.purge_retention` et `platform.purge_at_term` (migration `20261229193100`) ; la première refuse une durée inférieure à 12 mois : 365 jours pour le
   journal et les retours, 12 mois pour le grand livre (`22023`, « below the server floor »). Une rétention plus courte
   passe par la connexion du propriétaire (`PLATFORM_ADMIN_DATABASE_URL` sans `PLATFORM_DATABASE_URL` dans
   l'environnement de la tâche), qui joue `purge_expired` et `purge_usage` sans plancher. Sans `PLATFORM_DATABASE_URL`,

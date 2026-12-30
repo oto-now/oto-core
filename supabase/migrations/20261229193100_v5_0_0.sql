@@ -1,3 +1,18 @@
+-- Version 5.0.0 du paquet (un seul fichier de migration par version publiée, database-patterns.md § Règles) :
+-- les 4 migrations ajoutées depuis la version précédente, réunies au contenu identique, dans l'ordre
+-- de leurs horodatages, chacune précédée d'une bannière qui nomme son fichier d'origine. Aucune ligne des parties
+-- n'est changée ; une est ajoutée ci-dessous, le plafond d'attente.
+
+-- Au-delà de 5 s d'attente d'un verrou (`orgs`, `nodes`, `members` et `comment_threads`, que visent les clés étrangères des
+-- deux tables neuves : leurs écritures attendent un instant, pas leurs lectures), la migration échoue sans rien écrire,
+-- plutôt qu'attendre derrière une longue transaction en bloquant les autres ; elle se relance. Pour cette transaction seule :
+-- la CLI applique chaque fichier dans la sienne.
+SET LOCAL lock_timeout = '5s';
+
+-- ====================================================================================================
+-- Partie 1 sur 4 : écrite en 20261229190000_platform_taches_sous_le_role_du_serveur.sql.
+-- ====================================================================================================
+
 -- Les deux tâches planifiées du paquet sous le rôle du serveur (base et portabilité, § Port de base) :
 -- `oto-platform journal purge` et `oto-platform comments notify` tournaient sur la connexion d'administration, sous le
 -- propriétaire des tables, que l'hôte devait donc laisser dans l'environnement de ses tâches. Elles se connectent
@@ -294,3 +309,168 @@ GRANT EXECUTE ON FUNCTION platform.comment_digest_mark(p_org uuid, p_user uuid, 
 --   drop function platform.comment_digest_orgs(uuid[]) ; drop function platform.comment_digest_readers(uuid[], uuid[]) ;
 --   drop function platform.comment_digest_members(uuid[], uuid[]) ; drop function platform.comment_digest_pending() ;
 --   drop function platform.purge_at_term() ; drop function platform.purge_retention(integer, integer, integer).
+
+-- ====================================================================================================
+-- Partie 2 sur 4 : écrite en 20261229191000_platform_favoris.sql.
+-- ====================================================================================================
+
+-- Migration : platform_favoris
+-- Description : les favoris de chacun. Une ligne par personne et par contenu : le menu les montre en tête, à elle seule.
+-- Sans elle, un contenu ouvert tous les jours se cherche dans tout l'arbre, ou se garde dans un seul navigateur.
+--
+-- La personne ne lit, n'ajoute et ne retire que ses propres lignes ; elle n'ajoute qu'un contenu de son organisation
+-- qu'elle lit (`node_level_for` >= 1). Un favori n'ouvre aucun droit : devenu illisible, il ne se montre plus, et revient
+-- avec la lecture. L'ordre est celui de l'ajout. Une personne retirée de l'organisation ou oubliée (`forget_user`) emporte
+-- ses lignes (clé vers `members`, en cascade), un contenu purgé aussi (clé vers `nodes`). Jamais exportée.
+-- Additive au sens de FR-INST-04 : une table, ses policies et ses privilèges ; aucune ligne réécrite, tout dans
+-- `platform`. Portable : Supabase comme Postgres nu.
+
+CREATE TABLE platform.node_favorites (
+    org_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    node_id uuid NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+COMMENT ON TABLE platform.node_favorites IS 'Favoris de chacun : une ligne par personne et par contenu, lue et écrite par elle seule.';
+
+ALTER TABLE ONLY platform.node_favorites
+    ADD CONSTRAINT node_favorites_pkey PRIMARY KEY (org_id, user_id, node_id);
+
+ALTER TABLE ONLY platform.node_favorites
+    ADD CONSTRAINT node_favorites_org_id_fkey FOREIGN KEY (org_id) REFERENCES platform.orgs(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY platform.node_favorites
+    ADD CONSTRAINT node_favorites_node_id_fkey FOREIGN KEY (node_id) REFERENCES platform.nodes(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY platform.node_favorites
+    ADD CONSTRAINT node_favorites_member_fkey FOREIGN KEY (org_id, user_id) REFERENCES platform.members(org_id, user_id) ON DELETE CASCADE;
+
+-- La cascade d'un contenu supprimé (purge de la corbeille) : sans lui, chaque suppression parcourrait la table.
+CREATE INDEX idx_node_favorites_node_id ON platform.node_favorites USING btree (node_id);
+
+ALTER TABLE platform.node_favorites ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS node_favorites_select_own ON platform.node_favorites;
+CREATE POLICY node_favorites_select_own ON platform.node_favorites FOR SELECT TO authenticated USING (((user_id = ( SELECT auth.uid() AS uid)) AND (org_id IN ( SELECT platform.member_orgs() AS member_orgs))));
+
+DROP POLICY IF EXISTS node_favorites_insert_own ON platform.node_favorites;
+CREATE POLICY node_favorites_insert_own ON platform.node_favorites FOR INSERT TO authenticated WITH CHECK (((user_id = ( SELECT auth.uid() AS uid)) AND (org_id IN ( SELECT platform.member_orgs() AS member_orgs)) AND (EXISTS ( SELECT 1
+   FROM platform.nodes n
+  WHERE ((n.id = node_favorites.node_id) AND (n.org_id = node_favorites.org_id) AND (platform.node_level_for(n.org_id, n.lpath, n.owner_kind, n.owner_team_id, n.owner_user_id) >= 1))))));
+
+DROP POLICY IF EXISTS node_favorites_delete_own ON platform.node_favorites;
+CREATE POLICY node_favorites_delete_own ON platform.node_favorites FOR DELETE TO authenticated USING (((user_id = ( SELECT auth.uid() AS uid)) AND (org_id IN ( SELECT platform.member_orgs() AS member_orgs))));
+
+GRANT SELECT,DELETE ON TABLE platform.node_favorites TO authenticated;
+
+GRANT INSERT(org_id),INSERT(user_id),INSERT(node_id) ON TABLE platform.node_favorites TO authenticated;
+
+-- ROLLBACK: (jamais exécuté depuis le paquet)
+--   drop table platform.node_favorites.
+
+-- ====================================================================================================
+-- Partie 3 sur 4 : écrite en 20261229191500_platform_commentaires_lus_par_l_assistant.sql.
+-- ====================================================================================================
+
+-- Ce que l'assistant d'une personne a lu des commentaires (`docs/conception/commentaires.md` § Ce que l'assistant a lu).
+-- `comment_assistant_reads` : une ligne par fil et par personne, la date de la dernière écriture d'un autre (création ou
+-- modification d'un commentaire) transmise à son assistant, et l'heure de cette transmission. Sans elle, la personne ne sait pas ce que son assistant a déjà lu, et
+-- `comment.list` sans chemin resservirait toujours les mêmes fils.
+--
+-- Chacun lit et écrit ses seules lignes, sur un fil qu'il lit (`comment_threads_select_reader` s'applique dans la
+-- policy) : l'auteur d'un commentaire n'apprend pas qu'il a été lu. La base ne sait pas si un assistant a lu : la ligne est
+-- une indication, comme `via_assistant`. Une personne retirée ou oubliée (clé vers `members`), un fil supprimé ou sa page
+-- purgée emportent leurs lignes. Jamais exportée. Aucune suppression sous une session.
+--
+-- Additif : une table, aucune ligne réécrite. S'applique avant le code qui la lit ; le paquet d'avant marche avec, sauf
+-- `org export`, qui refuse une table inconnue jusqu'à sa mise à jour.
+CREATE TABLE platform.comment_assistant_reads (
+    thread_id uuid NOT NULL,
+    user_id uuid NOT NULL,
+    org_id uuid NOT NULL,
+    last_comment_at timestamp with time zone NOT NULL,
+    read_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+COMMENT ON TABLE platform.comment_assistant_reads IS 'Les commentaires transmis à l''assistant d''une personne : par fil, la date de la dernière écriture d''un autre transmise et l''heure de la transmission. Lue et écrite par la personne seule.';
+
+ALTER TABLE ONLY platform.comment_assistant_reads
+    ADD CONSTRAINT comment_assistant_reads_pkey PRIMARY KEY (thread_id, user_id);
+
+ALTER TABLE ONLY platform.comment_assistant_reads
+    ADD CONSTRAINT comment_assistant_reads_thread_id_fkey FOREIGN KEY (thread_id) REFERENCES platform.comment_threads(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY platform.comment_assistant_reads
+    ADD CONSTRAINT comment_assistant_reads_org_id_fkey FOREIGN KEY (org_id) REFERENCES platform.orgs(id) ON DELETE CASCADE;
+
+ALTER TABLE ONLY platform.comment_assistant_reads
+    ADD CONSTRAINT comment_assistant_reads_member_fkey FOREIGN KEY (org_id, user_id) REFERENCES platform.members(org_id, user_id) ON DELETE CASCADE;
+
+-- La cascade d'un membre retiré ou oublié.
+CREATE INDEX idx_comment_assistant_reads_org_id_user_id ON platform.comment_assistant_reads USING btree (org_id, user_id);
+
+ALTER TABLE platform.comment_assistant_reads ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS comment_assistant_reads_select_own ON platform.comment_assistant_reads;
+CREATE POLICY comment_assistant_reads_select_own ON platform.comment_assistant_reads FOR SELECT TO authenticated USING (((user_id = ( SELECT auth.uid() AS uid)) AND (org_id IN ( SELECT platform.member_orgs() AS member_orgs))));
+
+DROP POLICY IF EXISTS comment_assistant_reads_insert_own ON platform.comment_assistant_reads;
+CREATE POLICY comment_assistant_reads_insert_own ON platform.comment_assistant_reads FOR INSERT TO authenticated WITH CHECK (((user_id = ( SELECT auth.uid() AS uid)) AND (org_id IN ( SELECT platform.member_orgs() AS member_orgs)) AND (EXISTS ( SELECT 1
+   FROM platform.comment_threads t
+  WHERE ((t.id = comment_assistant_reads.thread_id) AND (t.org_id = comment_assistant_reads.org_id))
+ OFFSET 0))));
+
+DROP POLICY IF EXISTS comment_assistant_reads_update_own ON platform.comment_assistant_reads;
+CREATE POLICY comment_assistant_reads_update_own ON platform.comment_assistant_reads FOR UPDATE TO authenticated USING (((user_id = ( SELECT auth.uid() AS uid)) AND (org_id IN ( SELECT platform.member_orgs() AS member_orgs)))) WITH CHECK (((user_id = ( SELECT auth.uid() AS uid)) AND (org_id IN ( SELECT platform.member_orgs() AS member_orgs)) AND (EXISTS ( SELECT 1
+   FROM platform.comment_threads t
+  WHERE ((t.id = comment_assistant_reads.thread_id) AND (t.org_id = comment_assistant_reads.org_id))
+ OFFSET 0))));
+
+REVOKE ALL ON TABLE platform.comment_assistant_reads FROM PUBLIC, anon, authenticated, platform_server;
+
+GRANT SELECT ON TABLE platform.comment_assistant_reads TO authenticated;
+
+GRANT INSERT(thread_id),INSERT(user_id),INSERT(org_id),INSERT(last_comment_at) ON TABLE platform.comment_assistant_reads TO authenticated;
+
+GRANT UPDATE(last_comment_at),UPDATE(read_at) ON TABLE platform.comment_assistant_reads TO authenticated;
+
+-- ROLLBACK: (jamais exécuté depuis le paquet)
+--   drop table platform.comment_assistant_reads.
+
+-- ====================================================================================================
+-- Partie 4 sur 4 : écrite en 20261229193000_platform_email_sans_ce_que_l_assistant_a_lu.sql.
+-- ====================================================================================================
+
+-- L'email groupé des commentaires ne cite plus ce que l'assistant de la personne a déjà lu
+-- (`docs/conception/commentaires.md` § L'email groupé). `comment_digest_assistant_reads(commentaires)` rend, pour chaque
+-- commentaire, les personnes dont l'assistant l'a reçu tel qu'il est écrit : comparé à sa dernière écriture, comme à
+-- l'écran (`comment_assistant_reads`, `20261229191500`). La règle, une mention directe part toujours, est dans
+-- `cli/comments-notify.mjs`. Au rôle du serveur seul, en session sans personne, comme les autres `comment_digest_*`
+-- (`20261229190000`). Elle ne dit ni l'heure de la lecture ni le texte.
+--
+-- Additif : une fonction, rien d'autre. S'applique avant le code qui l'appelle ; le paquet d'avant marche avec elle, et
+-- cite encore ce que l'assistant a lu.
+CREATE FUNCTION platform.comment_digest_assistant_reads(p_comments uuid[])
+    RETURNS TABLE(comment_id uuid, user_id uuid)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+#variable_conflict use_column
+begin
+  if (select auth.uid()) is not null then
+    raise exception 'server session without a person only' using errcode = '42501';
+  end if;
+  return query
+    select c.id, r.user_id
+      from platform.comments c
+      join platform.comment_assistant_reads r on r.thread_id = c.thread_id and r.last_comment_at >= greatest(c.created_at, c.edited_at)
+     where c.id = any (p_comments);
+end
+$$;
+
+REVOKE ALL ON FUNCTION platform.comment_digest_assistant_reads(p_comments uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION platform.comment_digest_assistant_reads(p_comments uuid[]) TO platform_server;
+
+-- ROLLBACK: (jamais exécuté depuis le paquet)
+--   drop function platform.comment_digest_assistant_reads(uuid[]).

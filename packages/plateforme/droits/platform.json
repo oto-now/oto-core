@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229193000_platform_email_sans_ce_que_l_assistant_a_lu",
+  "derniere_migration": "20261229193100_v5_0_0",
   "roles": [
     "PUBLIC",
     "anon",

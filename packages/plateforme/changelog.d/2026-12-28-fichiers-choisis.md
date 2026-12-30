@@ -1,3 +1,0 @@
-### Hosts
-- Server: `registerConnectors` takes `filePickers`, per `oauth2_user` connector: the public `clientId`, `apiKey` and `appId` of the provider's file picker, the `scopes` you expect (a connector that can ask for any other right is refused at start), and the two read functions that list the opened files and read one back. `filePickerStep` returns what your page shows. Without the option, nothing is served.
-- API: `GET connector-files?account=&cursor=` lists the files one of the caller's own accounts already opens; `POST connector-files/check` (`{ account, ids }`, 50 at most) returns those of a choice the account really opens.
