@@ -1,14 +1,14 @@
 # Connecteurs privés
 
 - **Statut** : validé avec JB le 27/11/2026
-- **Dernière révision** : 2026-12-23 (`oauth2_user` : chacun y connecte son compte, sous l'application OAuth de
-  l'organisation, ou celle que l'hôte fournit)
+- **Dernière révision** : 2026-12-30 (création à l'écran Connecteurs, par l'équipe plateforme, depuis un document OpenAPI)
 
 ## Résumé
 
 Une organisation a des connecteurs privés : les opérations de l'API interne d'un de ses outils (un ERP, typiquement),
 décrites en données, sans code ni déploiement, hors du catalogue de l'instance. Une définition **est** un
 `connector.yaml` du format, restreint par le profil Custom API de la lib de connecteurs. L'équipe plateforme l'écrit,
+par l'assistant ou à l'écran Connecteurs, où elle part d'un document OpenAPI ;
 les membres la lisent, l'organisation pose ses clés à l'écran Connecteurs, ou y enregistre l'application OAuth sous
 laquelle chacun connecte son compte. Chaque enregistrement est contrôlé en entier et ajoute une version ; une définition
 refusée laisse servie la précédente.
@@ -36,7 +36,8 @@ plateforme. Le découpage du chantier : stockage et validation, puis exposition 
 `call` sous un compte, la garde de sortie sur toute requête, l'origine d'un secret gardée sur son compte), puis la
 rédaction par l'assistant (fonctions natives derrière `call`), puis l'écran.
 
-Non-objectifs : un format à part (le profil est repris tel quel) ; un outil MCP de plus (ADR-002) ; un éditeur à l'écran ;
+Non-objectifs : un format à part (le profil est repris tel quel) ; un outil MCP de plus (ADR-002) ; un éditeur
+libre à l'écran, qui écrirait une définition sans document de départ ; une création par l'administrateur d'une organisation ;
 une entrée au catalogue de l'instance.
 
 ## Conception
@@ -188,6 +189,42 @@ fournisseur : il a été lu par les membres, et reste quelques jours dans les sa
 
 **Exposition, garde de sortie et origine d'un secret** : [connecteurs-prives-exposition.md](connecteurs-prives-exposition.md).
 
+### Création à l'écran
+
+« Connecteur personnalisé », le nom d'un connecteur privé à l'écran : une entrée de la fenêtre « Ajouter un connecteur », et
+un îlot « Connecteurs personnalisés » de l'écran Connecteurs, montrés à l'équipe plateforme seule
+(`platformPrivateConnectors`, `null` pour tout autre, administrateur compris). Cette visibilité ne décide rien : chaque
+porte refuse d'abord, dans le service (`server/private-connectors/screen.ts`, `requirePlatformTeam`), avant même de juger la
+forme de la demande.
+
+Le parcours, chaque temps par sa porte sous `admin/private-connectors` :
+
+1. **Décrire** (`POST …/proposal`) : l'adresse du document OpenAPI, son fichier ou son texte. Sans document, l'écran donne
+   la demande à faire à l'assistant. Une adresse se lit par le transport gardé (`https`, adresse résolue contrôlée à la
+   connexion), sans redirection, sans rien de l'appelant, 5 Mo et une durée bornés ; tout échec du réseau rend le même refus.
+   JSON seul : lire du YAML demanderait une dépendance de plus.
+2. **Choisir** : `fromOpenApi` de la lib convertit, oto propose (`proposal.ts`). Les lectures sont cochées, les écritures
+   jamais ; une lecture qui a un problème ne l'est pas. Chaque fonction se relit et se modifie (nom, description, classe,
+   exemple), et les opérations écartées sont listées avec leur raison. Un exemple absent du document est composé d'après le
+   schéma, et le dit. Une `$ref` externe n'est jamais suivie ; le nombre d'opérations (100), leur taille et la profondeur du
+   document sont bornés avant la conversion (`openapi-bounds.ts`), et les motifs de texte retirés des schémas.
+3. **Vérifier** (`POST …/check`) : le contrôle à blanc du service. Tous les problèmes reviennent à leur place, en français ;
+   sans problème, le récapitulatif dit les fonctions ajoutées, changées et retirées, où partira la clé, et les comptes qu'un
+   changement d'origine met de côté. « Enregistrer » (`POST …/save`) renvoie le brouillon entier, que le service rejuge : rien
+   d'un contrôle passé n'est cru.
+4. **Se connecter** : la version servie, la façon de s'y connecter, les hôtes joints et l'adresse de retour OAuth, puis la
+   fiche de l'outil (sa clé) ou l'îlot de son application OAuth, ceux de tout connecteur. Aucun secret ne passe par ces portes.
+
+Depuis l'îlot, la fiche d'un connecteur (`GET …/<espace>`) montre ses fonctions et ses versions, revient à une version
+(`POST …/<espace>/restore-check`, puis `…/restore`) et importe une nouvelle version. Celle-ci garde l'adresse, le nom et la
+façon de se connecter servis ; ses fonctions se rapprochent de celles du document par leur opération (méthode et chemin) :
+le texte relu reste, l'appel et les arguments viennent du document. Une fonction servie qui n'y est plus reste cochée, et se dit.
+
+`base` porte la dernière version que la personne a lue, `null` à la création : une version enregistrée entre-temps rend
+`conflict`, au contrôle puis sous le verrou de l'écriture. Un enregistrement ou un retour inscrit sa ligne au journal
+d'administration (outil `private_connector_screen`), la définition réduite à son empreinte ; le journal de la porte ne garde
+ni l'adresse du document ni son texte. Le retrait ne se fait pas à l'écran : il reste à `admin_connector`.
+
 ### Consentement d'une personne
 
 Un connecteur privé `oauth2_user` court sur le compte de chaque personne, connecté par le parcours commun ([connecteurs et
@@ -317,7 +354,13 @@ OAuth s'enregistre de nouveau. La définition servie est contrôlée à l'import
 - **Exceptions de sortie** (JB, 27/11/2026) : aucune ; une API joignable seulement en réseau privé passe par un pont
   exposé en `https` public. Des exceptions déclarées par l'hôte, liées à une organisation, pourront s'ajouter sans rien
   casser.
-- **Écran** (JB, 27/11/2026) : la définition en lecture à l'écran Connecteurs ; écarté, un éditeur dans le paquet.
+- **Écran** (décidé par Alexis le 30/12/2026) : l'équipe plateforme crée et versionne un connecteur à l'écran Connecteurs,
+  depuis un document OpenAPI. Écarté : la définition en seule lecture, sans éditeur dans le paquet (JB, 27/11/2026) ; créer un
+  connecteur demandait alors de passer par l'assistant même quand l'outil publie sa description. Écartés aussi : l'ouvrir à
+  l'administrateur d'une organisation (« Qui écrit la définition », inchangé) ; un second écran, quand la fenêtre d'ajout mène
+  déjà à la clé ; y retirer un connecteur, geste rare qui coupe des comptes, laissé à l'administration.
+- **Écritures décochées d'office** : écarté, tout cocher ; un document écrit par un tiers donnerait à l'assistant le droit de
+  modifier l'outil sans que personne l'ait choisi.
 - **Historique** (JB, 27/11/2026) : une table de versions en ajout seul, avec retour à une version. Écarté : le numéro
   de version seul et le journal d'administration, sans retour possible ni trace des textes servis.
 - **Le document dans la table du connecteur** : écarté ; il n'est que dans sa version, une seule copie.
@@ -372,7 +415,9 @@ OAuth s'enregistre de nouveau. La définition servie est contrôlée à l'import
   les refus le disent.
 - Revenir à une version peut laisser une personne au-dessus d'`accounts_per_owner_max` : les comptes mis de côté y comptent
   de nouveau, et seuls la création ou la reprise suivante d'un compte sont refusées.
-- Pas encore écrit : la conversion d'un document OpenAPI par l'assistant ; la définition en lecture à l'écran.
+- Écrit aussi : la création à l'écran (§ Création à l'écran).
+- Pas encore écrit : la conversion d'un document OpenAPI par l'assistant ; un document YAML ; la définition en lecture à
+  l'écran pour les membres hors de l'équipe plateforme.
 
 ## Questions ouvertes
 
@@ -382,6 +427,9 @@ OAuth s'enregistre de nouveau. La définition servie est contrôlée à l'import
 
 ## Historique
 
+- 2026-12-30 : création, nouvelle version et retour à une version à l'écran Connecteurs, par l'équipe plateforme, depuis un
+  document OpenAPI ; remplace la définition en seule lecture à l'écran — décidé par Alexis (source : sa décision du
+  30/12/2026).
 - 2026-12-23 : l'hôte peut fournir l'application OAuth d'un connecteur privé (`privateOauthApplications`), sous sa seule
   liaison : personne ne saisit d'identifiant ni de secret — décidé par Alexis (source : sa décision du 23/12/2026).
 - 2026-12-22 : l'application gardée d'un connecteur repassé à la clé se retire à l'écran ; le récapitulatif dit une adresse

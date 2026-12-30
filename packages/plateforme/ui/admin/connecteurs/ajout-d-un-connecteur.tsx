@@ -6,9 +6,11 @@
 // saisir (`FormulaireDAjout`) ou sa connexion chez le tiers (`ConnexionParConsentement`), et ce que l'assistant pourra
 // y faire. Un logo du mur ouvre directement la fiche de son
 // outil. Au plafond d'outils de l'offre, lu par un administrateur, la fiche d'un outil que l'organisation n'utilise pas
-// encore le dit avant la saisie. L'îlot ne reçoit que des données et du contenu déjà rendu ; la recherche et l'outil
-// choisi sont un état de la fenêtre, perdu à sa fermeture.
+// encore le dit avant la saisie. Pour l'équipe plateforme, « Connecteur personnalisé » décrit un outil hors du catalogue
+// (`personnalise/parcours.tsx`), puis mène à la même fiche. L'îlot ne reçoit que des données et du contenu déjà rendu ; la
+// recherche et l'outil choisi sont un état de la fenêtre, perdu à sa fermeture.
 import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react"
+import { flushSync } from "react-dom"
 import { ArrowsSplit } from "@phosphor-icons/react/dist/csr/ArrowsSplit"
 import { CaretLeft } from "@phosphor-icons/react/dist/csr/CaretLeft"
 import { Key } from "@phosphor-icons/react/dist/csr/Key"
@@ -25,6 +27,8 @@ import { ANCRE_DU_CATALOGUE, CatalogueDeLAjout, type GouvernanceDesOutils } from
 import type { CompteExistant, FaconDeLOutil, Nommage, OutilAAjouter } from "./catalogue-des-connecteurs"
 import { ConnexionChezLeTiers } from "./connexion-chez-le-tiers"
 import { FormulaireDAjout } from "./formulaire-d-ajout"
+import type { Branchement } from "./personnalise/etape-branchement"
+import { ParcoursPersonnalise } from "./personnalise/parcours"
 import { PlaceDuPied } from "./pied-de-la-fiche"
 import { connexionEnAttente, titreDeLApplication } from "./refus-des-connecteurs"
 import { adresseDeLaVue } from "./lignes-des-connecteurs"
@@ -242,11 +246,16 @@ type AjoutDUnConnecteurProps = {
   gouvernance?: GouvernanceDesOutils
   /** À qui partager dès l'ajout : les équipes et les personnes de l'organisation. */
   sujets: SujetsDeRegle
+  /**
+   * Pour l'équipe plateforme : « Connecteur personnalisé » au catalogue, et les connecteurs dont l'écran montre l'îlot de
+   * l'application OAuth. Absent : aucune entrée.
+   */
+  personnalise?: { applications: string[] }
   /** L'état vide de l'écran, déjà rendu : le bouton et le mur de logos viennent avec lui ; absent, le bouton seul. */
   vide?: ReactNode
 }
 
-export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici, moi, gouvernance, sujets, vide }: AjoutDUnConnecteurProps) {
+export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici, moi, gouvernance, sujets, personnalise, vide }: AjoutDUnConnecteurProps) {
   const { naviguer } = useHote()
   // Le prénom, le premier mot du nom dans l'annuaire : « Pennylane de Nadia ».
   const prenom = sujets.personnes.find((personne) => personne.id === moi)?.nom.split(" ")[0] ?? null
@@ -254,6 +263,8 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici
   const [ouvert, setOuvert] = useState(false)
   const [choisi, setChoisi] = useState<string | null>(null)
   const [revenu, setRevenu] = useState(false)
+  const [cree, setCree] = useState(false)
+  const [retenu, setRetenu] = useState(false)
   const outil = outils.find((candidat) => candidat.connecteur === choisi && candidat.bloquePar === null)
   const ouvrir = (cle: string | null) => {
     setChoisi(cle)
@@ -263,6 +274,7 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici
     setOuvert(false)
     setChoisi(null)
     setRevenu(false)
+    setCree(false)
   }
   // Un compte créé : la fenêtre se ferme, la liste le montre et son détail s'ouvre.
   const ouvrirLeDetail = (compte: { id: string }) => {
@@ -272,6 +284,21 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici
   const retour = () => {
     setChoisi(null)
     setRevenu(true)
+  }
+  // Un connecteur personnalisé enregistré se branche comme un autre : sa fiche, ou d'abord l'îlot de son application OAuth.
+  const branchementDe = (cle: string): Branchement => {
+    const sien = outils.find((candidat) => candidat.connecteur === cle && candidat.bloquePar === null)
+    if (sien && !applicationEnAttente(sien)) return { vers: "fiche", aller: () => ouvrirLaFiche(cle) }
+    return personnalise?.applications.includes(cle) ? { vers: "application", aller: () => allerALApplication(cle) } : null
+  }
+  const ouvrirLaFiche = (cle: string) => {
+    setCree(false)
+    setChoisi(cle)
+  }
+  const allerALApplication = (cle: string) => {
+    // Fermée avant le focus : tant que la fenêtre est ouverte, le reste de la page ne peut pas le recevoir.
+    flushSync(fermer)
+    document.getElementById(`application-${cle}`)?.focus()
   }
   const bouton = (
     <Button type="button" variant="primary" onClick={() => ouvrir(null)}>
@@ -293,12 +320,14 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici
       )}
       {/* Montée à l'ouverture : fermée, ni le formulaire ni sa saisie ne restent dans le document. */}
       {ouvert && (
-        <Dialog open onClose={fermer} title={TITRE} size="lg" footer={outil ? <PlaceDuPied /> : undefined}>
-          {outil ? (
+        <Dialog open onClose={fermer} retenu={retenu} title={cree ? "Connecteur personnalisé" : TITRE} size="lg" footer={outil || cree ? <PlaceDuPied /> : undefined}>
+          {cree ? (
+            <ParcoursPersonnalise fermer={fermer} occuper={setRetenu} branchementDe={branchementDe} />
+          ) : outil ? (
             // Une instance par outil : la saisie d'un outil ne passe jamais à un autre.
             <OutilChoisi key={outil.connecteur} outil={outil} equipes={equipes} nommage={nommage} ici={ici} gouvernance={gouvernance} sujets={sujets} moi={moi} retour={retour} apresAjout={ouvrirLeDetail} />
           ) : (
-            <CatalogueDeLAjout outils={outils} choisir={setChoisi} auRetour={revenu} moi={moi} gouvernance={gouvernance} />
+            <CatalogueDeLAjout outils={outils} choisir={setChoisi} auRetour={revenu} moi={moi} gouvernance={gouvernance} creer={personnalise && (() => setCree(true))} />
           )}
         </Dialog>
       )}

@@ -15,6 +15,7 @@ import {
   orgConnectorAccountForms,
   orgConnectorApplications,
   orgConnectorSeats,
+  platformPrivateConnectors,
   type Identity,
   type PlatformDb,
 } from "@otomata_tech/oto_platform/server"
@@ -41,8 +42,9 @@ import { ADRESSES } from "../adresses"
 // (`listUnsharedAccounts`), à débrancher. Les sièges des services payés par l'application (`orgConnectorSeats`) se lisent
 // pour tout membre : le service rend à l'administrateur les sièges, au membre le sien ; de même l'application OAuth des
 // connecteurs privés (`orgConnectorApplications`), vide pour un membre, avec l'adresse de retour à déclarer chez le tiers,
-// tirée de l'adresse publique de la requête. Chaque service redécide son
-// droit ; tout se lit avec le jeton de la session.
+// tirée de l'adresse publique de la requête. L'équipe plateforme seule lit aussi les connecteurs personnalisés de
+// l'organisation (`platformPrivateConnectors`, `null` pour tout autre), ce qui lui ouvre leur création à l'écran. Chaque
+// service redécide son droit ; tout se lit avec le jeton de la session.
 // L'écran écrit par `/api/platform/admin/*`, partages compris (`admin/account-rules`), et connecte un compte à
 // consentement par `/api/platform/connector-consent`, dont le retour ramène ici avec son issue en query.
 export const metadata: Metadata = {
@@ -69,11 +71,11 @@ async function administration(db: PlatformDb, identity: Identity, connectors: Do
 }
 
 async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): Promise<DonneesDesConnecteurs> {
-  // Huit lectures indépendantes, en parallèle (`performance-patterns.md § Data Fetching Performance`). L'annuaire sert au
+  // Neuf lectures indépendantes, en parallèle (`performance-patterns.md § Data Fetching Performance`). L'annuaire sert au
   // partage, dans le détail comme dans la fiche d'ajout (« Qui pourra s'en servir »), et à l'attribution d'un siège ; les
   // formulaires comprennent ceux des connecteurs privés de l'organisation. Les sièges lisent les capacités de l'hôte : leur
   // panne ne retire que leur bloc, comme celle des capacités sur l'écran Équipes, dite au journal du serveur.
-  const [accounts, connectors, teams, proprietaires, members, formulaires, sieges, applications] = await Promise.all([
+  const [accounts, connectors, teams, proprietaires, members, formulaires, sieges, applications, personnalises] = await Promise.all([
     listOrgAccounts(db, identity),
     listConnectorsForOrg(db, identity),
     listTeams(db, identity),
@@ -85,6 +87,7 @@ async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): 
       return undefined
     }),
     getRequestOrigin().then((origin) => orgConnectorApplications(db, identity, { origin })),
+    platformPrivateConnectors(db, identity),
   ])
   const administre = isOrgAdmin(identity)
   const [partages, reserve, jamaisPartages] = await Promise.all([
@@ -105,6 +108,7 @@ async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): 
     sieges,
     applications,
     jamaisPartages,
+    personnalises,
   }
 }
 

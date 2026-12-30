@@ -212,6 +212,9 @@ export type { PrivateApplication } from "./catalog/connector-source"
 // retire à l'écran Connecteurs, et ce que cet écran en montre, jamais le secret.
 export { removeConnectorApplication, setConnectorApplication } from "./private-connectors/application"
 export { orgConnectorApplications } from "./private-connectors/application-view"
+// Les connecteurs privés de l'organisation que l'équipe plateforme crée et versionne à l'écran Connecteurs ; `null` pour
+// toute autre personne, et l'écran ne montre alors rien d'eux.
+export { platformPrivateConnectors } from "./private-connectors/screen"
 export { connectionStep } from "./connectors/connect-page"
 // Ce que montre la page du choix des fichiers d'un connecteur dont l'hôte a donné le sélecteur (`filePickers`) ; ses
 // lectures passent par la porte (`connector-files`).

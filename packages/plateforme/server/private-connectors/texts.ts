@@ -182,7 +182,7 @@ const consequencesOf = ({ origin, application, tokenAddress }: PrivateConnectorC
 })
 
 /** Les fonctions ajoutées, retirées et changées d'une définition à l'autre, par leur nom, et les champs changés du connecteur. */
-function changesOf(served: Record<string, unknown>, next: Record<string, unknown>) {
+export function changesOf(served: Record<string, unknown>, next: Record<string, unknown>) {
   const byName = (document: Record<string, unknown>) => new Map(functionsOf(document).map((fn) => [functionName(fn) ?? "?", fn]))
   const [before, after] = [byName(served), byName(next)]
   const [was, is] = [served.connector, next.connector].map((part) => (isJsonObject(part) ? part : {}))
