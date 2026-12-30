@@ -1137,6 +1137,9 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   paramètres, à `platform_server` seul ; celle à trois reste pour le paquet d'avant. Additive : aucune ligne réécrite ; le paquet
   d'avant marche avec, sauf `org export`, qui refuse une colonne qu'il ne connaît pas ; ce paquet sans elle : aucun
   branchement ni réactivation sous un texte, aucun départ de consentement, `agreements count` en échec. **À appliquer avant le code.** Rollback dans le fichier.
+- `20261230220000_platform_google_ferme_a_l_equipe.sql` (accès de l'équipe plateforme, § Les connecteurs fermés) : `gemini` et
+  `google_drive_files` dans `staff_closed_connectors`. Additive : deux lignes ; le paquet d'avant marche avec, et ce paquet
+  sans elle. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

@@ -6,3 +6,4 @@
 - Private connectors saved before that keep serving, and no account is disconnected: the text shows without a link (`not_found`), and the Connectors screen tells each person who has an account.
 - Screen: « Connecteur personnalisé » asks for the terms of the service, filled in from the document when it names them.
 - Needs `@otomata_tech/connectors` at a version whose Custom API profile admits `terms`; an older one refuses the key.
+- Migration `20261230220000`: closes the `gemini` and `google_drive_files` accounts of a client to the platform team, like the other Google connectors. Additive.
