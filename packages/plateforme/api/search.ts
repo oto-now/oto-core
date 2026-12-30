@@ -6,10 +6,11 @@
 // que le rail montre. Pour un hôte dont les écrans lisent par l'API (la palette, « @ ») : un genre (`kind`, le `type` de
 // `find`), un sous-arbre (`root`, filtré sur les nœuds trouvés, qu'elle lit déjà) et le nombre de nœuds (`limit`).
 import { isRecord } from "../schemas/tables"
-import { recentQuerySchema, searchQuerySchema, type SearchMatch } from "../schemas/search"
+import { recentQuerySchema, searchQuerySchema, type SearchMatch, type SearchResults } from "../schemas/search"
 import { recentDocuments } from "../server/context/blocks/recent"
 import { invalidInput } from "../server/errors"
 import { find } from "../server/find"
+import { absentWords } from "../server/find-absent-words"
 import { inSubtree, readableSubtree, type Subtree } from "../server/nodes/subtree"
 import type { ResourceRoutes, Route } from "./handler"
 
@@ -32,13 +33,14 @@ function correspondances(lus: unknown): SearchMatch[] {
  * Les nœuds rendus et ce qui reste : les nœuds en détail de `find`, puis ses suivants, ceux du sous-arbre, `limit` au
  * plus. `more` : sans sous-arbre, les nœuds trouvés au-delà de ceux rendus (`more_nodes` compte ceux qui suivent les
  * nœuds en détail) ; avec un sous-arbre, ceux du sous-arbre parmi les nœuds lus, au-delà de ceux rendus.
+ * `trouves` : ceux du sous-arbre, avant `limit`.
  */
-function resultats(data: Record<string, unknown> | undefined, subtree: Subtree, limit: number): { matches: SearchMatch[]; more: number } {
+function resultats(data: Record<string, unknown> | undefined, subtree: Subtree, limit: number): SearchResults & { trouves: SearchMatch[] } {
   const detail = correspondances(data?.matches)
   const trouves = [...detail, ...correspondances(data?.others)].filter((match) => inSubtree(subtree, match.path))
   const matches = trouves.slice(0, limit)
   const total = subtree === null ? detail.length + (typeof data?.more_nodes === "number" ? data.more_nodes : 0) : trouves.length
-  return { matches, more: Math.max(0, total - matches.length) }
+  return { trouves, matches, more: Math.max(0, total - matches.length) }
 }
 
 const searchRoute: Route = {
@@ -50,7 +52,10 @@ const searchRoute: Route = {
     // Une racine que la personne ne lit pas est refusée avant toute recherche, comme un chemin inconnu (H68).
     const subtree = await readableSubtree(db, identity, root)
     const output = await find(db, identity, { query: q, type: kind }, { functions: [], activeConnectors: new Set<string>() })
-    return { status: 200, data: resultats(output.data, subtree, limit) }
+    const { trouves, ...data } = resultats(output.data, subtree, limit)
+    // Avec une racine, un mot se juge sur les seuls nœuds de son sous-arbre, que `find` ne connaît pas.
+    const absent = subtree === null ? output.data?.absent_words : await absentWords(db, identity, q, trouves.map((match) => match.id))
+    return { status: 200, data: { ...data, ...(Array.isArray(absent) && absent.length > 0 ? { absent } : {}) } }
   },
 }
 

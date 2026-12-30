@@ -11,6 +11,7 @@ import { getPrompt, type ProcedurePrompt, unknownPromptMessage } from "../server
 import { checkTokens, designatedText } from "../server/pseudonym/arguments"
 import { resolvedPath, type TokenInputs } from "../server/pseudonym/inputs"
 import type { Pseudonymizer } from "../server/pseudonym/service"
+import { TOKEN_PATTERN } from "../server/pseudonym/token"
 import type { ToolOutput } from "../server/tool-output"
 import { MAX_RESULT_CHARS, summaryTooLong } from "./result"
 import type { ToolKey } from "./tools"
@@ -64,6 +65,14 @@ export async function gatedPrompt(db: PlatformDb, identity: Identity, gate: Pseu
     description: gate ? gate.text(prompt.description) : prompt.description,
     messages: [{ role: "user" as const, content: { type: "text" as const, text: gate ? gate.text(prompt.text) : prompt.text } }],
   }
+}
+
+/**
+ * Une requête de `find` telle que reçue, sans ses jetons ni les noms que la porte masque : seuls ses autres mots peuvent être
+ * dits absents. Mot par mot, un nom résolu passerait la porte, qui laisse en clair un prénom ou un nom courant seul.
+ */
+export function withoutPersons(entry: Pseudonymizer | null | undefined, query: string): string {
+  return entry ? entry.text(query).replace(TOKEN_PATTERN, " ") : query
 }
 
 /**

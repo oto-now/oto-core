@@ -428,11 +428,12 @@ describe.skipIf(!sqlConfigured)(portable("find on the real database, Acme on O")
 
       const found = await session.call("find", { ctx: code, query })
       expect(found.isError).toBe(false)
-      expect(Object.keys(found.result.structuredContent ?? {}).sort()).toEqual(["functions", "matches", "more_nodes", "next_actions", "others", "text"])
+      expect(Object.keys(found.result.structuredContent ?? {}).sort()).toEqual(["absent_words", "functions", "matches", "more_nodes", "next_actions", "others", "text"])
       expect(found.result.structuredContent).toMatchObject({
         text: found.text,
         matches: [{ path: GRILLE, kind: "page", title: "Grille tarifaire 2026", score: 1, places: [{ match: "title", block: null, block_type: null, column: null }] }],
         more_nodes: 0,
+        absent_words: ["x".repeat(250)],
         functions: [],
         next_actions: [`${prefix}_read`],
       })

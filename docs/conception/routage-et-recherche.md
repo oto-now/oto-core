@@ -1,7 +1,7 @@
 # Routage et recherche
 
 - **Statut** : validé avec JB le 23/09/2026
-- **Dernière révision** : 2026-12-29
+- **Dernière révision** : 2026-12-30
 
 ## Résumé
 
@@ -52,6 +52,7 @@ L'utilisateur parle ; une phrase doit trouver seule la bonne procédure, sans qu
 - Un déclencheur par table (`nodes_lexicon_sync`, `blocks_lexicon_sync`) sert `lexicon_sync()` sur le contenu publié ; chaque insertion prend ses mots `order by word`, `on conflict do nothing` : deux publications s'attendent sans s'interbloquer (HN-E01S13-13). `forget_user` reconstruit le lexique des organisations des nœuds qu'elle supprime (`lexicon_rebuild`, definer, sans exécution accordée) : les mots privés partent avec la personne (HN-E01S13-20).
 - La correction s'écrit une fois, dans `platform.lexicon_fix` (forme du mot, absence du lexique, mot le plus proche) ; `search_content` l'appelle et garde en ligne son exception du dernier mot, cherché par préfixe (HN-E11S04-4). Son seuil est la clause `set pg_trgm.similarity_threshold = '0.3'` de `lexicon_fix`, sans paramètre : ses deux appelants corrigent à 0,3 (HN-E11S04-13).
 - Dans `find`, la correction ne sert qu'en dernier recours : un terme de 5 lettres ou plus absent du lexique reçoit le mot le plus ressemblant (`similarity` ≥ 0,3) ; termes tels quels (ET), puis chacun OU sa correction, puis l'un d'eux (OU) (HN-E01S13-1). `find` n'affiche aucune correction : elle révélerait un mot d'un nœud illisible (HN-E01S13-3).
+- **Mot absent** : un vrai mot absent des pages se corrige comme une faute (« subvention » rend « invention »). `find` nomme donc les mots demandés qu'aucun des contenus rendus, en détail ou suivants, ne porte (`absentWords`, `server/find-absent-words.ts` ; `absent_words` en données, `absent` par l'API, jugé dans le sous-arbre de `root`), et les écrans le disent. Il n'affirme rien au-delà : une page non rendue peut porter le mot, l'assistant est donc invité à le chercher seul. Une faute de frappe est dite absente elle aussi, ses pages toujours servies ; les mots de formulation (liste fermée) ne le sont jamais, ni une personne pseudonymisée ([pseudonymisation](pseudonymisation.md) § Les jetons dans les arguments).
 - Le routage tente toujours la correction, en plus de la demande telle quelle (pas en dernier recours comme `find`) ; mots de 5 à 40 lettres, seuil 0,3, sans l'exception du dernier mot (HN-E11S04-3).
 
 ### Classement des fonctions

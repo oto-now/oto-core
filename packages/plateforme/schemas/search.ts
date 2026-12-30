@@ -34,6 +34,12 @@ export const recentQuerySchema = z.object({ exclude: nodePathSchema.optional() }
 /** Un nœud trouvé, tel que l'écran le montre : son identifiant stable, son chemin, son genre, son titre, un extrait. */
 export type SearchMatch = { id: string; path: string; kind: string; title: string; snippet: string | null }
 
+/**
+ * La réponse de `GET /api/platform/search` : les nœuds rendus, combien d'autres (`more`), et, seulement quand il y en a, les
+ * mots cherchés qu'aucun nœud trouvé (rendu, ou coupé par `limit`) ne porte (`absent`).
+ */
+export type SearchResults = { matches: SearchMatch[]; more: number; absent?: string[] }
+
 /** La tête d'un nœud : sa révision publiée, son titre, le brouillon ouvert (titre, tampon) quand on l'écrit. */
 export type NodeHead = {
   path: string

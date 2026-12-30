@@ -10,12 +10,14 @@
 import fs from "fs"
 import path from "path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { find } from "../../packages/plateforme/server/find"
 import { withAnonSession } from "../../packages/plateforme/server/sql"
 import { EXPORTED, LEFT } from "../../packages/plateforme/cli/org-map.mjs"
 import { blockUuid, OTHER_ORG, type ContentNode, type Person } from "../helpers/reference-org"
 import type { ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { adminAsCaller } from "../helpers/admin-sql"
 import { seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
+import { NO_CATALOG } from "./fixtures/acme"
 import { seedAcme } from "./fixtures/acme-sql"
 
 const NETWORK_TIMEOUT = 60_000
@@ -62,6 +64,9 @@ const FORFAITS: { node: ContentNode; text: string }[] = [
   { node: { path: "ventes/forfait_neuf", title: "Grille B", summary: "Tarifs de l'équipe." }, text: "Tarif du forfait intermittent 1 2 3 4 5 6 7 8 9" },
   { node: { path: "ventes/forfait_gras", title: "Grille C", summary: "Tarifs de l'équipe." }, text: "Le **tarif** du forfait intermittent : 250 € HT." },
 ]
+
+/** « ornithologie » n'est que là ; « mythologie » est un vrai mot, absent, que la correction lui ramène. */
+const OISEAUX: ContentNode = { path: "ventes/oiseaux", title: "Sorties du samedi", summary: "Un club d'ornithologie." }
 
 type Hit = {
   node_id: string
@@ -146,7 +151,7 @@ describe.skipIf(!ready)(
     beforeAll(async () => {
       seed = seedWithAdmin()
       ref = await seedAcme(seed)
-      await ref.addNodes([RAPPELS, COURRIERS, DEPOT, NUIT, TOURNEES, CARNET, ...FORFAITS.map((forfait) => forfait.node)])
+      await ref.addNodes([RAPPELS, COURRIERS, DEPOT, NUIT, TOURNEES, CARNET, OISEAUX, ...FORFAITS.map((forfait) => forfait.node)])
       await ref.addBlocks(CARNET.path, "published", [{ type: "paragraph", text: "Une fleur zygomorphe dans le jardin." }])
       for (const { node, text } of FORFAITS) await ref.addBlocks(node.path, "published", [{ type: "paragraph", text }])
       ;[rappel] = await ref.addBlocks(RAPPELS.path, "published", [{ type: "paragraph", text: RAPPEL_TEXT }])
@@ -228,6 +233,39 @@ describe.skipIf(!ready)(
     it("should give no row, as a request without result, when the corrected word is only in a node the caller does not read (AC-b6)", async () => {
       expect(await search("lea", ref.org.id, "escarbile")).toEqual([])
       expect(paths(await search("paul", ref.org.id, "escarbile"))).toEqual([NUIT.path])
+    })
+
+    describe("find: a word that none of the contents served holds", () => {
+      const run = async (person: Person, query: string) => find(await ref.db(person), ref.identityOf(person), { query, type: "page" }, NO_CATALOG)
+
+      it("should say that a real word is absent from the close contents it serves, without naming the correction, and still find a typo", async () => {
+        for (const query of ["mythologie", "ornithologei"]) {
+          const found = await run("lea", query)
+          expect(found.data, query).toMatchObject({ matches: [{ path: OISEAUX.path }], absent_words: [query] })
+          expect(found.text.split("\n")[1], query).toBe(
+            `None of the contents listed contains « ${query} »: they are only close matches. Before telling the user that a word is nowhere, search for it alone, unless you just did.`,
+          )
+        }
+      })
+
+      it("should name only the words that no content holds, once and as typed, never the words that phrase a request", async () => {
+        expect((await run("lea", "Peux-tu me dire où trouver les Mythologie des factures aujourd'hui, mythologie ?")).data?.absent_words).toEqual(["Mythologie"])
+        for (const query of ["factures", "comment rappeler une facture", "ornitho", "je voudrais chercher une facture d'aujourd’hui"]) {
+          const found = await run("lea", query)
+          expect(found.data?.matches, query).not.toEqual([])
+          expect(found.data, query).not.toHaveProperty("absent_words")
+          expect(found.text, query).not.toContain("None of the contents")
+        }
+      })
+
+      it("should answer a word held only by a node the caller does not read as a word held by none", async () => {
+        // « escarbille » n'est que dans Support, que Léa ne lit pas ; Paul, si.
+        const [hidden, unknown, typo] = [await run("lea", "facture escarbille"), await run("lea", "facture wxwxwxwxwx"), await run("lea", "facture escarbile")]
+        expect(hidden.data?.absent_words).toEqual(["escarbille"])
+        expect(hidden.text.replaceAll("escarbille", "wxwxwxwxwx")).toBe(unknown.text)
+        expect(typo.text).not.toContain("escarbille")
+        expect((await run("paul", "escarbille")).data).not.toHaveProperty("absent_words")
+      })
     })
 
     it("should add the words of a node and of its blocks once published, never those of a draft block (AC-b7)", async () => {
