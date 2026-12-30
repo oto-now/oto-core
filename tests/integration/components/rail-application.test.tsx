@@ -1216,6 +1216,16 @@ describe("RailApplication search (AC-a7)", () => {
     fireEvent.click(within(dansLeContenu).getByRole("option", { name: /Qualifier un prospect/ }))
     expect(hote.naviguer).toHaveBeenLastCalledWith("/n/ventes/qualifier")
   })
+
+  it("should say that no content found holds the word, never that other pages contain it", async () => {
+    simulerLAPI({ data: { matches: [{ path: "ventes/brevets", kind: "page", title: "Brevets", snippet: "Déposer une **invention**" }], more: 2, absent: ["subvention"] } })
+    monter()
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true })
+    const palette = within(screen.getByRole("dialog", { name: "Palette de commandes" }))
+    fireEvent.change(palette.getByRole("combobox"), { target: { value: "subvention" } })
+    expect(await palette.findByRole("option", { name: /Brevets/ })).toBeInTheDocument()
+    expect(palette.getByRole("status")).toHaveTextContent(/^Aucun de ces contenus ne contient « subvention » : voici les plus proches\.$/)
+  })
 })
 
 describe("RailApplication, the tree kept up to date (E11-S20)", () => {

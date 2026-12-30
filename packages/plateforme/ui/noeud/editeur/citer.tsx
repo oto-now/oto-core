@@ -13,7 +13,7 @@
 // et les lignes du menu du design system (`oto-pop`, `oto-menu-item`), posée dans le flux sous le champ.
 import { useEffect, useState, type KeyboardEvent } from "react"
 import type { SearchMatch } from "../../../schemas/search"
-import { useRechercheDeContenus, type RechercheDeContenus } from "../../api/use-recherche-de-contenus"
+import { phraseDesAbsents, useRechercheDeContenus, type RechercheDeContenus } from "../../api/use-recherche-de-contenus"
 import { CITER } from "../libelles"
 import { useCheminDeLaFile } from "./file-d-operations"
 
@@ -40,9 +40,10 @@ export function lienVers(trouve: Pick<SearchMatch, "path" | "title">): string {
 
 const PHRASES: Record<Exclude<RechercheDeContenus["etat"], "lue" | "recents">, string> = { repos: CITER.invite, "en-cours": CITER.recherche, "en-panne": CITER.panne }
 
-/** La phrase au-dessus de la liste : aucune quand des trouvés s'y lisent, sauf les récents, qui se nomment. */
+/** La phrase au-dessus de la liste : aucune quand des trouvés s'y lisent, sauf un mot qu'aucun ne porte et les récents, qui se nomment. */
 function phraseDe(resultat: RechercheDeContenus): string {
-  if (resultat.etat === "lue") return resultat.trouves.length === 0 ? CITER.aucun : ""
+  if (resultat.etat === "lue" && resultat.trouves.length > 0) return resultat.absents.length > 0 ? phraseDesAbsents(resultat.absents) : ""
+  if (resultat.etat === "lue") return CITER.aucun
   // Sans récent, la liste reste celle d'avant AC-b4 : l'invite à taper.
   if (resultat.etat === "recents") return resultat.trouves.length === 0 ? CITER.invite : CITER.recents
   return PHRASES[resultat.etat]

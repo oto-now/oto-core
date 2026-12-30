@@ -245,6 +245,35 @@ describe.skipIf(!sqlConfigured)(portable("the tokens in the arguments, through M
     return { run, camille, jean }
   }
 
+  it("should never say absent a person by a word of the name, whether the token or the name was sent, the organisation on or off", async () => {
+    // Un prénom et un nom courants, que la porte laisse en clair quand ils sont seuls.
+    const bernard: SensitiveEntity = { id: "c-4", values: { firstNames: "Bernard", lastName: "Martin" } }
+    const lit = { on: true }
+    registerSensitiveEntities([{ kind: "client", list: async () => [CAMILLE, JEAN, bernard], read: async () => null }], { enabled: async () => lit.on })
+    forgetDictionaries()
+    await ref.addNodes([{ path: "ventes/garanties", kind: "page", title: "Garantie", summary: "Les garanties." }])
+    const { run } = await session()
+    const absent = async (query: string) => {
+      const { text, result } = await run("find", { query, type: "page" })
+      expect(text, query).toContain("ventes/garanties")
+      expect(text, query).toContain("None of the contents listed contains « subvention »: ")
+      expect(result.structuredContent, query).toMatchObject({ absent_words: ["subvention"] })
+      return JSON.stringify(result)
+    }
+    const token = new RegExp(PERSON, "u").exec(await absent("garantie subvention Bernard Martin"))?.[0]
+    expect(token).toEqual(expect.any(String))
+    for (const person of [token, "Bernard Martin", "BERNARD MARTIN", "bernard martin", "Bérnard Martín", "Martin Bernard"]) {
+      expect(await absent(`garantie subvention ${person}`), person).not.toMatch(/b[eé]rnard|mart[ií]n/iu)
+    }
+    // Avec une personne, le dernier mot se juge entier ; sans elle, il vaut aussi comme début de mot.
+    const last = async (query: string) => (await run("find", { query, type: "page" })).result.structuredContent
+    expect(await last(`subvention ${token} garan`)).toMatchObject({ absent_words: ["subvention", "garan"] })
+    expect(await last("subvention garan")).toMatchObject({ absent_words: ["subvention"] })
+    // Éteinte, `find` redit la requête en clair ; un jeton gardé d'avant ne donne toujours aucun mot absent.
+    lit.on = false
+    await absent(`garantie subvention ${token}`)
+  })
+
   it("should read a page by a path served with a token, find by a token, and write a page whose path carries one", async () => {
     const { run, camille, jean } = await session()
     const procedure = await run("read", { path: `ventes/relance_${jean}` })

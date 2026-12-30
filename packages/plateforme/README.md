@@ -149,7 +149,8 @@ Pour une application Next 15 (App Router) sur Supabase.
    - `GET search?q=` : `{ matches: [{ id, path, kind, title, snippet }], more }`, les trois nœuds que `find` sert en
      détail. `kind=page|procedure|table` (le `type` de `find`, Contextes compris dans `page`), `root=<chemin>` (filtré sur
      les nœuds trouvés ; une racine illisible ou inconnue : `not_found`) et `limit=` (de 1 à 20 ; au-delà de trois, les
-     nœuds suivants de `find`, treize au plus, sans extrait).
+     nœuds suivants de `find`, treize au plus, sans extrait). `absent`, seulement quand il y en a : les mots de `q`
+     qu'aucun de ces nœuds trouvés ne porte (ceux du sous-arbre avec `root`, `limit` ou non) ; ils n'en sont que proches.
    - `GET nodes/links?path=|id=` : liens sortants et entrants d'un nœud (« Contenus liés »), avec l'`id` et le `kind`
      du nœud lié (`null` pour un lien sans cible).
    - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace ; `pass`, vers le
