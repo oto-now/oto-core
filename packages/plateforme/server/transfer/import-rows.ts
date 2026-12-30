@@ -62,9 +62,9 @@ export async function writeTableRows(context: FunctionContext, report: ImportRep
     // `run` d'une fonction du registre est typé sur l'union de ses schémas (`never` ici) : `args` sort de son propre schéma.
     const output = await tableWrite.run(context, args as never)
     // `data` d'une fonction est un objet libre : la forme des lignes est celle que `table.write` rend.
-    const outcomes = Array.isArray(output.data?.rows) ? (output.data.rows as { key?: unknown; status?: unknown; message?: unknown }[]) : []
+    const outcomes = Array.isArray(output.data?.rows) ? (output.data.rows as { key?: unknown; status?: unknown; problems?: string[] }[]) : []
     for (const outcome of outcomes) {
-      if (outcome.status === "refused") report.refused.push({ path: `${destination} (row ${String(outcome.key)})`, reason: String(outcome.message ?? "refused") })
+      if (outcome.status === "refused") report.refused.push({ path: `${destination} (row ${String(outcome.key)})`, reason: outcome.problems?.join(" ") ?? "refused" })
     }
     const statuses = new Map(outcomes.map((outcome) => [String(outcome.key), outcome.status]))
     const taken = batch.flatMap(({ key, origin }) => {

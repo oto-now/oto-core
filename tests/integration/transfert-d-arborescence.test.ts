@@ -275,6 +275,25 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect([written.get("K52"), written.get("K110"), written.get("K120")]).toMatchObject([{ note: "Note 53" }, { note: "Note 111" }, { note: "Note 120" }])
   })
 
+  it("should say why a row of a table is refused, and write the others", async () => {
+    const name = `montants_${hex(3)}`
+    await write({ path: `${root}_refus`, kind: "page", title: "Refus", summary: "L'arrivée." })
+    const header = { columns: [{ name: "cle", type: "text" }, { name: "montant", type: "number" }], key: "cle", closed: false }
+    const rows = [{ key: "A", set: { montant: 12 } }, { key: "B", set: { montant: "douze" } }, { key: "", set: { montant: 3 } }]
+    const pivot = { format: "oto-tree", version: 1, exported_at: "2026-12-30T00:00:00Z", source: { org: "source" }, roots: [{ path: name, name }], nodes: [{ path: name, kind: "table", title: "Montants", summary: "Un tableau inventé.", table: { header, rows } }] }
+    const url = `https://exemple.test/${name}.json`
+    served.set(url, { bytes: strToU8(JSON.stringify(pivot)), type: "application/json" })
+    const output = await importTree({ source_url: url, parent: `${root}_refus` })
+    const table = `${root}_refus/${name}`
+    expect(output.data).toMatchObject({
+      refused: [
+        { path: `${table} (row B)`, reason: expect.stringMatching(/^montant: expected a number/) },
+        { path: `${table} (row )`, reason: "key: an empty key designates no row; nothing written." },
+      ],
+    })
+    expect((await tableOf(table)).rows.map((row) => row.key)).toEqual(["A"])
+  })
+
   it("should import a zip, a folder's page read from <folder>.md or <folder>/index.md, .md as pages, .csv as tables, links within the zip following", async () => {
     const zip = zipSync({
       "Base/Fiches.md": strToU8("---\ntitle: Les fiches\nsummary: Toutes les fiches.\n---\n\nVoir [[fiches/garantie]], [la garantie](Fiches/Garantie.md#duree), [les clients](Proc%C3%A9dures/Clients.csv) et [une page](Fiches/Perdue.md)."),
