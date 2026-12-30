@@ -16,7 +16,7 @@
 // § Écran Connecteurs). L'écran masque un geste, le service le décide.
 import type { ReactNode } from "react"
 import { Plug } from "@phosphor-icons/react/dist/ssr/Plug"
-import type { AccountOwnerChoices, AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector, OrgConnectorApplication, OrgConnectorSeats, OrgLimitsView, UnsharedAccountView } from "../../../schemas"
+import type { AccountOwnerChoices, AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector, OrgConnectorApplication, OrgConnectorSeats, OrgLimitsView, PrivateConnectorSummary, UnsharedAccountView } from "../../../schemas"
 import type { Resultat } from "../../api/resultat"
 import { ErreurDeLecture } from "../../components/erreur-de-lecture"
 import { Island, IslandBody } from "../../ds/react/island"
@@ -35,6 +35,7 @@ import { adresseDeLaVue, bloquePar, fonctionsDe, libelleDuConnecteur, lignesDesC
 import { ListeDesConnecteurs } from "./liste-des-connecteurs"
 import { PartageAuRetour } from "./partage-au-retour"
 import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, SANS_SIEGE } from "./refus-des-connecteurs"
+import { ConnecteursPersonnalises } from "./personnalise/connecteurs-personnalises"
 import { MesSieges, SiegesDuConnecteur } from "./sieges-du-connecteur"
 
 /** Ce que la page lit pour l'écran : les comptes que la personne voit, le catalogue, leurs partages, et à qui partager. */
@@ -75,6 +76,11 @@ export type DonneesDesConnecteurs = {
    * (`listUnsharedAccounts`), qu'il voit et débranche. Absents, ou vides : pas de bloc.
    */
   jamaisPartages?: UnsharedAccountView[]
+  /**
+   * Pour l'équipe plateforme seule : les connecteurs personnalisés de l'organisation (`platformPrivateConnectors`), servis
+   * ou retirés, une liste vide comprise. Absents, ou `null` : ni « Connecteur personnalisé » à l'ajout, ni leur îlot.
+   */
+  personnalises?: PrivateConnectorSummary[] | null
 }
 
 /**
@@ -190,6 +196,7 @@ function Ajout({ donnees, moi, ici, vide }: AjoutProps) {
       moi={moi}
       gouvernance={donnees.administration}
       sujets={donnees.sujets}
+      personnalise={donnees.personnalises ? { applications: (donnees.applications ?? []).map(({ connector }) => connector) } : undefined}
       vide={vide}
     />
   )
@@ -354,6 +361,7 @@ export function EcranConnecteurs({ resultat, moi, vue, Lien, ici, consentement }
           <Sieges donnees={lu} />
           <JamaisPartages donnees={lu} />
           <Applications donnees={lu} />
+          {(lu.personnalises ?? []).length > 0 && <ConnecteursPersonnalises connecteurs={lu.personnalises ?? []} />}
           <Detail donnees={lu} moi={moi} vue={vue} ici={ici} />
         </div>
       ) : (

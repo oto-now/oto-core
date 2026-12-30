@@ -23,6 +23,7 @@ import { Alert, Button } from "../../ds/react/primitives"
 import { dateLisible } from "../../format/dates"
 import { useRafraichir } from "../../hote/rafraichir"
 import { Ilot } from "../ilot"
+import { EtapesDeLApplication } from "./etapes-de-l-application"
 import { REFUS_DE_L_APPLICATION, REFUS_DU_RETRAIT_DE_L_APPLICATION, titreDeLApplication } from "./refus-des-connecteurs"
 
 type Etat = OrgConnectorApplication["state"]
@@ -128,9 +129,10 @@ function Presentation({ application }: { application: OrgConnectorApplication })
   const { label, state, clientId } = application
   if (state === "missing") {
     return (
-      <p className="text-sm text-ink">
-        {`Pour que chacun connecte son compte, créez une application chez ${label}, déclarez-y cette adresse de retour, puis saisissez ici son identifiant et son secret.`}
-      </p>
+      <div className="flex flex-col gap-3">
+        <p className="text-sm text-ink">{`Personne ne peut encore connecter son compte ${label} : il manque son application OAuth. Trois gestes, dans l'ordre :`}</p>
+        <EtapesDeLApplication outil={label} adresse={application.redirectUri} ou="ici" />
+      </div>
     )
   }
   if (state === "stale") {
@@ -207,7 +209,8 @@ export function ApplicationDuConnecteur({ application }: { application: OrgConne
         ) : (
           <Presentation application={application} />
         )}
-        {!inutile && <AdresseDeRetour outil={label} adresse={application.redirectUri} />}
+        {/* L'application manquante la dit dans sa première étape. */}
+        {!inutile && (state !== "missing" || changees) && <AdresseDeRetour outil={label} adresse={application.redirectUri} />}
         {(posee || inutile) && (
           <div className="flex flex-wrap items-start gap-2">
             {posee && (

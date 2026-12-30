@@ -26,7 +26,7 @@ import { cookieOf, prepareSession, SESSION_LOGIN, sessionToken, type SessionAuth
 import { addressProblem, resolveAddress, type AccountSettings, type AddressSpec, type ResolvedAddress } from "./settings"
 import { basicOf, clientPlacement, exchangeBoundMs, expiryOf, givenAccessToken, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
 
-const HEADER_NAME = /^[A-Za-z0-9-]+$/
+const HEADER_NAME = /^[A-Za-z0-9_-]+$/
 const QUERY_NAME = /^[A-Za-z0-9_.-]+$/
 
 /** Les sortes d'authentification que le moteur exécute. */

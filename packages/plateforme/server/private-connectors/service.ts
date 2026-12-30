@@ -322,17 +322,20 @@ export function requireNotPurged(detail: PrivateConnectorDetail, version: number
 
 /**
  * Le retour à une version passée, réservé à l'équipe plateforme : son document, contrôlé à nouveau (l'instance a pu
- * changer depuis), devient une version neuve qui la nomme (`restoredFrom`). Refus : connecteur ou version inconnus
+ * changer depuis), devient une version neuve qui la nomme (`restoredFrom`). `base` : la version servie que l'appelant a
+ * lue, relue sous le verrou de l'écriture (`requireBase`). Refus : connecteur ou version inconnus
  * (`not_found`), version purgée (`conflict`) ; une version refusée aujourd'hui rend ses problèmes, rien n'est écrit.
  */
-export async function restorePrivateConnector(db: PlatformDb, identity: Identity, namespace: string, version: number): Promise<PrivateConnectorOutcome> {
+export async function restorePrivateConnector(db: PlatformDb, identity: Identity, namespace: string, asked: number | { version: number; base: number }): Promise<PrivateConnectorOutcome> {
   requirePlatformTeam(identity)
+  const { version, base } = typeof asked === "number" ? { version: asked, base: undefined } : asked
   const detail = await readPrivateConnector(db, identity, namespace, version)
+  if (base !== undefined) requireBase(namespace, detail.version, base)
   requireNotPurged(detail, version)
   const checked = await judged(db, identity, detail.document)
   if (checked.problems.length > 0) return { kind: "refused", problems: checked.problems, current: checked.current }
   if (version === detail.version && !detail.removedAt) return { kind: "unchanged", view: detail }
-  return writeVersion(db, identity, { namespace, document: detail.document, restoredFrom: version })
+  return writeVersion(db, identity, { namespace, document: detail.document, restoredFrom: version, base })
 }
 
 /**

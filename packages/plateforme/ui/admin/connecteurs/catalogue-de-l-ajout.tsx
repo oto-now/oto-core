@@ -4,12 +4,13 @@
 // personne peut ajouter (`outilsAAjouter`), son nom, « Connecté » quand un connecteur à elle en sert déjà (la carte
 // reste ouverte : elle en ajoute un de plus), et ce que l'outil fait ; pour un administrateur, le blocage de l'outil
 // pour l'organisation, révélé sur la carte (`BlocageDeLOutil`). Les outils bloqués viennent en bas, grisés, avec qui les
-// a bloqués et, pour un administrateur, « Débloquer ». Sans ce module, ajout et gouvernance vivaient dans deux listes
+// a bloqués et, pour un administrateur, « Débloquer » ; pour l'équipe plateforme, « Connecteur personnalisé ». Sans ce module, ajout et gouvernance vivaient dans deux listes
 // de l'écran, et la fenêtre d'ajout dépassait sa taille.
 import { useEffect, useRef, useState } from "react"
 import { Check } from "@phosphor-icons/react/dist/csr/Check"
 import { Lock } from "@phosphor-icons/react/dist/csr/Lock"
 import { MagnifyingGlass } from "@phosphor-icons/react/dist/csr/MagnifyingGlass"
+import { Plus } from "@phosphor-icons/react/dist/csr/Plus"
 import type { DeactivationImpact } from "../../../schemas"
 import { Icon } from "../../ds/react/icon"
 import { InputAffix } from "../../ds/react/input-affix"
@@ -146,9 +147,27 @@ type CatalogueDeLAjoutProps = {
   /** L'identifiant de qui regarde : « Bloqué par vous ». */
   moi: string
   gouvernance: GouvernanceDesOutils | undefined
+  /** Pour l'équipe plateforme : décrire un outil qui n'est pas au catalogue. */
+  creer?: () => void
 }
 
-export function CatalogueDeLAjout({ outils, choisir, auRetour, moi, gouvernance }: CatalogueDeLAjoutProps) {
+/** La carte « Connecteur personnalisé », pour l'équipe plateforme seule. */
+function CartePersonnalise({ creer }: { creer: () => void }) {
+  return (
+    // `.oto-card[data-interactive]` pose `display: block` : la rangée en flex vit dans un enfant.
+    <button type="button" data-interactive="" className="oto-card cursor-pointer text-ink focus-visible:ring-2 focus-visible:ring-ink" onClick={creer}>
+      <span className="flex items-center gap-3">
+        <Icon as={Plus} size="md" />
+        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="font-semibold">Connecteur personnalisé</span>
+          <span className="oto-caption">Décrire un outil qui n&apos;est pas dans la liste, pour cette organisation. Réservé à l&apos;équipe plateforme.</span>
+        </span>
+      </span>
+    </button>
+  )
+}
+
+export function CatalogueDeLAjout({ outils, choisir, auRetour, moi, gouvernance, creer }: CatalogueDeLAjoutProps) {
   const [q, setQ] = useState("")
   const titre = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
@@ -182,6 +201,7 @@ export function CatalogueDeLAjout({ outils, choisir, auRetour, moi, gouvernance 
         )}
       </div>
       <Ouverts outils={trouves} choisir={choisir} gouvernance={gouvernance} />
+      {creer && <CartePersonnalise creer={creer} />}
       <Bloques outils={trouves} moi={moi} gouvernance={gouvernance} />
       <hr className="oto-separator" data-orientation="horizontal" />
       <p className="oto-caption">

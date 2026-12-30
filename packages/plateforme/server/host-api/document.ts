@@ -1,27 +1,22 @@
 // Le document OpenAPI de l'API d'un hôte (`fonctions-d-un-hote.md` § Source par organisation) : lu à
 // `<adresse>/openapi.json`, sans authentification, en `https`, sans redirection, 5 Mo au plus, par le transport gardé
-// (`address-guard.ts` : IP publiques seules) ; jugé par le profil hôte de la lib de connecteurs (`fromHostOpenApi`), puis
+// (`remote-json.ts` : IP publiques seules) ; jugé par le profil hôte de la lib de connecteurs (`fromHostOpenApi`), puis
 // par ce qu'oto exige en plus : l'émetteur de l'API est celui de l'instance, chaque schéma d'entrée se compile. Sans ce
 // module, le catalogue d'une organisation ne saurait rien de l'API de son hôte.
 import { fromHostOpenApi, toDefinition, type SchemaCompiler, type SchemaIssue } from "@otomata_tech/connectors/custom-api"
 import Ajv2020, { type ValidateFunction } from "ajv/dist/2020"
-import { readBounded } from "../bounded-read"
 import { JsonSchemaArguments, PERSONAL_KEYWORD } from "../catalog/arguments"
 import type { FunctionClass } from "../catalog/define"
 import { servedName } from "../catalog/registry"
-import { guardedFetch } from "../connectors/address-guard"
 import type { ConnectorDefinition } from "../connectors/definition"
-import type { Fetch } from "../connectors/http"
 import { isResource, RESOURCE_RULE } from "../connectors/oauth-user"
-import { PlatformError } from "../errors"
+import { readRemoteJson } from "../connectors/remote-json"
 import { issuerProblem } from "./exchange"
 
 /** Au plus, en octets, le document d'un hôte. */
 export const HOST_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024
 /** Le chemin du document sous l'adresse de l'hôte. */
 export const HOST_DOCUMENT_PATH = "/openapi.json"
-/** Délai de la lecture du document, corps compris. */
-const DOCUMENT_TIMEOUT_MS = 10_000
 /** Au plus, en caractères, un `ETag` gardé (la colonne `host_apis.etag`). */
 const ETAG_MAX = 500
 
@@ -42,45 +37,27 @@ const refused = (code: string, message: string): DocumentReading => ({ kind: "re
  * exception : un document injoignable laisse la version précédente servie, et le refus se lit à l'administration.
  */
 export async function readHostDocument(address: string, etag: string | null): Promise<DocumentReading> {
-  // `guardedFetch` lu à l'appel : un test le remplace par son serveur local.
-  const fetcher: Fetch = guardedFetch()
-  const signal = AbortSignal.timeout(DOCUMENT_TIMEOUT_MS)
-  let answer: Response
-  try {
-    answer = await fetcher(`${address}${HOST_DOCUMENT_PATH}`, {
-      method: "GET",
-      headers: { accept: "application/json", ...(etag ? { "if-none-match": etag } : {}) },
-      redirect: "error",
-      signal,
-    })
-  } catch (error) {
-    if (error instanceof PlatformError) return refused("host_address_refused", `the address is refused: ${error.message}`)
-    return refused("host_document_unreachable", `the document could not be read (${error instanceof Error ? error.name : "error"})`)
+  const read = await readRemoteJson(`${address}${HOST_DOCUMENT_PATH}`, { maxBytes: HOST_DOCUMENT_MAX_BYTES, etag })
+  switch (read.kind) {
+    case "not_modified":
+      return { kind: "not_modified" }
+    case "address_refused":
+      return refused("host_address_refused", `the address is refused: ${read.message}`)
+    case "unreachable":
+      return refused("host_document_unreachable", `the document could not be read (${read.cause})`)
+    case "status": {
+      const redirect = read.status >= 300 && read.status < 400 ? ": redirections are not followed" : ""
+      return refused("host_document_status", `the document answered HTTP ${read.status}${redirect}`)
+    }
+    case "too_large":
+      return refused("host_document_too_large", `the document is larger than ${HOST_DOCUMENT_MAX_BYTES / 1024 / 1024} MB`)
+    case "not_json":
+      return refused("host_document_not_json", "the document is not JSON")
+    case "document": {
+      const tag = read.headers.get("etag")
+      return { kind: "document", document: read.document, etag: tag && tag.length <= ETAG_MAX ? tag : null }
+    }
   }
-  if (answer.status === 304 && etag) {
-    await answer.body?.cancel()
-    return { kind: "not_modified" }
-  }
-  if (answer.status !== 200) {
-    await answer.body?.cancel()
-    const redirect = answer.status >= 300 && answer.status < 400 ? ": redirections are not followed" : ""
-    return refused("host_document_status", `the document answered HTTP ${answer.status}${redirect}`)
-  }
-  let bytes: Uint8Array | null
-  try {
-    bytes = answer.body ? await readBounded(answer.body, HOST_DOCUMENT_MAX_BYTES, () => null) : new Uint8Array()
-  } catch (error) {
-    return refused("host_document_unreachable", `the document could not be read (${error instanceof Error ? error.name : "error"})`)
-  }
-  if (bytes === null) return refused("host_document_too_large", `the document is larger than ${HOST_DOCUMENT_MAX_BYTES / 1024 / 1024} MB`)
-  let document: unknown
-  try {
-    document = JSON.parse(new TextDecoder().decode(bytes))
-  } catch {
-    return refused("host_document_not_json", "the document is not JSON")
-  }
-  const tag = answer.headers.get("etag")
-  return { kind: "document", document, etag: tag && tag.length <= ETAG_MAX ? tag : null }
 }
 
 /**
