@@ -121,4 +121,4 @@ Aucun.
   client pour l'équipe plateforme de son propre chef, aucun compte Google sans exception, seul le premier administrateur
   nommé par elle — décidé par Alexis.
 - 2026-12-29 : la fermeture vaut pour le compte personnel d'un membre parti (migration `20261229170900`).
-- 2026-12-30 : `gemini` et `google_drive_files`, arrivés avec la bibliothèque (migration `20261230220000`).
+- 2026-12-30 : `gemini` et `google_drive_files`, arrivés avec la bibliothèque (migration `20261230233100`).

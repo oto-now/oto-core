@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261230233000_platform_trace_des_prestataires",
+  "derniere_migration": "20261230233100_v6_0_0",
   "roles": [
     "PUBLIC",
     "anon",

@@ -1129,24 +1129,34 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   3. `20261229191500_platform_commentaires_lus_par_l_assistant.sql` (commentaires, § Ce que l'assistant a lu) : `comment_assistant_reads`, ce que l'assistant de chacun a reçu d'un fil, lu et écrit par la personne seule. Additive, à appliquer avant le code qui la lit ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
   4. `20261229193000_platform_email_sans_ce_que_l_assistant_a_lu.sql` (commentaires, § L'email groupé) : fonction `comment_digest_assistant_reads(commentaires)`, les personnes dont l'assistant a lu chaque commentaire tel qu'il est écrit, au rôle du serveur seul, en session sans personne. Additive, à appliquer avant le code qui l'appelle ; le code d'avant marche avec elle. Rollback dans le fichier.
 
-- `20261230200500_platform_accord_avant_tout_branchement.sql` (connecteurs et comptes, § Texte à accepter et § Journal des
-  accords) : `connector_consents.terms_agreement_id`, `accounts.shares_unconfirmed_at` et `terms_texts.wording`, nulles ; les
-  versions gardées passent de 40 à 120 caractères ; `account_is_connected` dit seule ce qu'est un compte branché (clé, jeton ou
-  identifiant), et `settle_terms_agreements`, `accounts_settle_terms` et `purge_terms_agreements` la suivent. Fonctions
-  `account_connected`, `own_terms_agreement`, `attach_terms_agreement`, `terms_text_matches` et `archive_terms_text` à quatre
-  paramètres, à `platform_server` seul ; celle à trois reste pour le paquet d'avant. Additive : aucune ligne réécrite ; le paquet
-  d'avant marche avec, sauf `org export`, qui refuse une colonne qu'il ne connaît pas ; ce paquet sans elle : aucun
-  branchement ni réactivation sous un texte, aucun départ de consentement, `agreements count` en échec. **À appliquer avant le code.** Rollback dans le fichier.
-- `20261230220000_platform_google_ferme_a_l_equipe.sql` (accès de l'équipe plateforme, § Les connecteurs fermés) : `gemini` et
-  `google_drive_files` dans `staff_closed_connectors`. Additive : deux lignes ; le paquet d'avant marche avec, et ce paquet
-  sans elle. Rollback dans le fichier.
-- `20261230233000_platform_trace_des_prestataires.sql` (connecteurs et comptes, § Prestataire montré à l'adoption) : table
-  `provider_authorizations`, une ligne par ouverture d'un connecteur dont l'hôte nomme le prestataire (organisation, connecteur,
-  date, texte montré et son empreinte), ajoutée sous `platform_server` par qui peut ouvrir, jamais modifiée, partie avec
-  l'organisation ; fonction `may_open_provider` (membre au rôle administrateur, hors de l'équipe plateforme sauf dans ses propres
-  organisations), que le service interroge aussi. Aucune personne n'y est nommée. Additive : une table et une fonction neuves ;
-  le paquet d'avant marche avec, sauf `org export`, qui refuse une table qu'il ne connaît pas ; ce paquet sans elle : un
-  connecteur à prestataire ne s'ouvre pas. **À appliquer avant le code.** Rollback dans le fichier.
+- `20261230233100_v6_0_0.sql` (version 6.0.0 ; un seul fichier de migration par version publiée, fiche D124) : les trois migrations
+  ajoutées depuis la 5.0.0, réunies par `scripts/reunir-migrations.mjs`, au contenu identique, dans l'ordre de leurs
+  horodatages, une bannière avant chacune ; une ligne est ajoutée en tête, `SET LOCAL lock_timeout = '5s'`. Aucune version
+  publiée ne portait les trois fichiers d'origine (§ « Hôtes qui avaient appliqué une migration de la 6.0.0 »). **Elle
+  s'applique avant que le nouveau code serve**, après `20261229193100_v5_0_0.sql`. Rien à compter ni à réparer avant, aucune
+  ligne existante réécrite. Le paquet 5.0.0 marche sur la base migrée, à cinq réserves près (§ « Revenir de la 6.0.0 au
+  paquet 5.0.0 »). Elle fait attendre un instant, jusqu'à sa validation, les lectures et les écritures sur `accounts`,
+  `connector_consents`, `hosted_link_requests` et `terms_texts`, et les seules écritures sur `orgs`. Si une autre transaction lui fait attendre un verrou 5 s, elle
+  échoue sans rien écrire et se relance ; par `psql`, toujours avec `--single-transaction`. Entre la migration et la mise en
+  service du nouveau code, `org export` du paquet 5.0.0 refuse la base : aucun export d'organisation dans cet intervalle.
+  1. `20261230200500_platform_accord_avant_tout_branchement.sql` (connecteurs et comptes, § Texte à accepter et § Journal des
+     accords) : `connector_consents.terms_agreement_id`, `accounts.shares_unconfirmed_at` et `terms_texts.wording`, nulles ; les
+     versions gardées passent de 40 à 120 caractères ; `account_is_connected` dit seule ce qu'est un compte branché (clé, jeton ou
+     identifiant), et `settle_terms_agreements`, `accounts_settle_terms` et `purge_terms_agreements` la suivent. Fonctions
+     `account_connected`, `own_terms_agreement`, `attach_terms_agreement`, `terms_text_matches` et `archive_terms_text` à quatre
+     paramètres, à `platform_server` seul ; celle à trois reste pour le paquet d'avant. Additive : aucune ligne réécrite ; le paquet
+     d'avant marche avec, sauf `org export`, qui refuse une colonne qu'il ne connaît pas ; ce paquet sans elle : aucun
+     branchement ni réactivation sous un texte, aucun départ de consentement, `agreements count` en échec. **À appliquer avant le code.** Rollback dans le fichier.
+  2. `20261230220000_platform_google_ferme_a_l_equipe.sql` (accès de l'équipe plateforme, § Les connecteurs fermés) : `gemini` et
+     `google_drive_files` dans `staff_closed_connectors`. Additive : deux lignes ; le paquet d'avant marche avec, et ce paquet
+     sans elle. Rollback dans le fichier.
+  3. `20261230233000_platform_trace_des_prestataires.sql` (connecteurs et comptes, § Prestataire montré à l'adoption) : table
+     `provider_authorizations`, une ligne par ouverture d'un connecteur dont l'hôte nomme le prestataire (organisation, connecteur,
+     date, texte montré et son empreinte), ajoutée sous `platform_server` par qui peut ouvrir, jamais modifiée, partie avec
+     l'organisation ; fonction `may_open_provider` (membre au rôle administrateur, hors de l'équipe plateforme sauf dans ses propres
+     organisations), que le service interroge aussi. Elle garde la date et le texte montré, et ne nomme personne ; le nom de la personne est au journal d'activité, douze mois. Additive : une table et une fonction neuves ;
+     le paquet d'avant marche avec, sauf `org export`, qui refuse une table qu'il ne connaît pas ; ce paquet sans elle : un
+     connecteur à prestataire ne s'ouvre pas. **À appliquer avant le code.** Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
@@ -1657,6 +1667,73 @@ quatre fichiers :
   fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
 
 Les copies des quatre dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Hôtes qui avaient appliqué une migration de la 6.0.0
+
+Les trois fichiers d'origine de `20261230233100_v6_0_0.sql` (`20261230200500`, `20261230220000` et `20261230233000`) n'ont été publiés par aucune
+version : seule une base de développement, une base d'essai d'un hôte qui épinglait un commit de `main`, ou une base de test, a
+pu en appliquer. Comme pour la 5.0.0 (§ « Hôtes qui avaient appliqué une migration de la 5.0.0 »), par qui exploite la base,
+jamais par la CI, à la racine d'un dépôt dont `supabase/migrations/` porte `20261230233100_v6_0_0.sql` et plus aucun des trois
+fichiers :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les trois appliquées** : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261230200500 20261230220000 20261230233000
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261230233100
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **La première forme de `20261230233000`** : ce fichier a changé avant d'être publié ; sa première forme donnait à
+  `provider_authorizations` les colonnes `user_id` et `user_email`. **Avant la mise en service**, constater qu'aucune base qui
+  dure ne l'a jouée, par cette lecture seule, qui ne rend aucune ligne sur une base saine :
+
+  ```sql
+  select a.attname from pg_catalog.pg_attribute a
+    join pg_catalog.pg_class c on c.oid = a.attrelid join pg_catalog.pg_namespace n on n.oid = c.relnamespace
+   where n.nspname = 'platform' and c.relname = 'provider_authorizations' and a.attname in ('user_id', 'user_email');
+  ```
+
+  Lue au catalogue, elle dit vrai sous tout rôle (`information_schema` cache les colonnes sans droit).
+
+  Elle en rend une ou deux : ne rien réparer dans l'historique et ne pas mettre en service. Une base de test se recrée ; pour
+  toute autre, qui l'exploite décide du sort des lignes, puis remplace la table par celle de la partie 3 du fichier de version.
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
+
+Les copies des trois dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Revenir de la 6.0.0 au paquet 5.0.0
+
+La base reste migrée, rien n'est à défaire, et aucun compte n'est débranché. *Geste, dans la même livraison que le retour* :
+remettre `hostedTerms` et `consentNotices` dans `registerConnectors`, à la place d'`agreement`, en retirer `providers`, et la
+version des connecteurs que l'application épinglait avant la 6.0.0. Le paquet 5.0.0 marche alors, à cinq réserves près, chacune avec son geste :
+
+- **Les accords.** Celui donné avant la 6.0.0, à la même version, reste valable. Celui donné sous la 6.0.0 porte une empreinte
+  que la 5.0.0 ne reconnaît pas. Pour un compte rattaché : il sert toujours à sa personne, et ses partages restent ; elle voit de
+  nouveau le rappel du texte ; un partage neuf et une réactivation sont refusés (`terms_required`) ; qui l'emprunte n'a que les
+  fonctions de `sharesKeep`, si l'hôte en nomme. *Geste* : elle accepte de nouveau, sur la page de connexion, sans rien
+  rebrancher ; les deux accords restent au journal. Pour une clé ou un consentement, la 5.0.0 ne demande plus rien : l'accord donné
+  reste sur le compte, même si une autre personne change la clé, et un consentement parti sous la 6.0.0 et revenu sous la
+  5.0.0 se branche sans que le sien y soit rangé. *Geste, une fois revenu à la 6.0.0* : faire accepter le texte aux personnes que l'écran
+  Connecteurs signale, et faire reposer les clés changées pendant le retour par qui les a changées.
+- **Le prestataire d'un connecteur payé par la clé de l'hôte.** La 5.0.0 ne connaît pas `providers` : elle ne montre aucun texte,
+  laisse ouvrir le connecteur à tout administrateur, à l'équipe plateforme sous accès en cours et à l'assistant de l'un d'eux, et
+  ne garde pas le texte en vigueur ; le geste et son auteur sont au journal d'activité, douze mois. Les traces déjà gardées (`provider_authorizations`) restent. Un connecteur ouvert pendant le retour l'est
+  encore sous la 6.0.0, qui ne redemande rien. *Geste, le temps du retour* : `hostCredentials` de ce connecteur rend `null` pour
+  toute organisation qui ne l'avait pas ouvert ; l'appel y est refusé (`not_enabled`, `host_closed`). *Une fois revenu à la
+  6.0.0* : bloquer puis débloquer ceux ouverts entre-temps, le texte se montre et la trace s'écrit.
+- **Les connecteurs personnalisés.** Ceux enregistrés avec leurs conditions (`connector.terms`) restent servis ; la 5.0.0 refuse
+  d'en enregistrer une version qui porte cette clé, et ses écrans n'ont ni la création ni les versions de la 6.0.0. Celui dont la clé
+  part dans un en-tête dont le nom porte un tiret bas n'est plus servi : ses fonctions disparaissent, ses comptes et sa définition
+  restent. *Geste* : attendre le retour à la 6.0.0, qui le sert de nouveau.
+- **`org export` y refuse la base**, sans rien lire (« la base n'est pas celle que ce paquet connaît »), et `grants check` sort en
+  code 3, base plus récente. *Geste* : exporter depuis une installation du paquet 6.0.0 ; retirer `grants check` des étapes qui
+  bloquent une livraison le temps du retour, et ne jouer aucun SQL qu'il propose.
+- **`transit purge` n'y efface plus les envois jamais confirmés**, et ceux déjà effacés ne reviennent pas. *Geste* : aucun ; ils
+  partent de nouveau au premier passage de la 6.0.0.
 
 ## Revenir de la 5.0.0 au paquet 4.0.0
 

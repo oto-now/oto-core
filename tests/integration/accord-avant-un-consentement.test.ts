@@ -14,7 +14,7 @@ import { hex } from "../helpers/plateforme"
 import { connectorDoor, type Caller, type ConnectorDoor } from "../helpers/porte-d-un-connecteur"
 import { SQL_SKIP_REASON, sqlConfigured, testAdminSql } from "../helpers/sql"
 
-const VERSION = "20261230200500"
+const VERSION = "20261230233100"
 const pending = (await pendingMigrations()).includes(VERSION)
 const CONNECTOR = `t${hex(4)}`
 const SUITE = "the text of the host before a consent"

@@ -28,7 +28,7 @@ vi.mock("../../packages/plateforme/server/connectors/address-guard", async (impo
   resolutionFault: async () => null,
 }))
 
-const VERSION = "20261230200500"
+const VERSION = "20261230233100"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SUITE = "the text of the host before a private connector"
 const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE

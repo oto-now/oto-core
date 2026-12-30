@@ -802,8 +802,8 @@ registerConnectors([messagerie.connector], {
   `digest`). Seul un administrateur de l'organisation l'ouvre, depuis sa session web, jamais l'équipe plateforme hors de ses propres
   organisations. Le jeton d'un assistant, ou d'origine inconnue, reçoit `forbidden` (raison `web_session_required`, la page à
   remettre dans `details.url`) : chez un émetteur OIDC, renseignez `PLATFORM_OIDC_CLIENT_ID`. Un hôte qui appelle le service
-  lui-même passe `{ holder }`, à qui le jeton a été émis. Chaque ouverture garde la date et le texte, sans nommer personne (`platform.provider_authorizations`, migration
-  `20261230233000`, à appliquer avant), aussi longtemps que l'organisation, dans son export ; son auteur est au journal. Une organisation qui l'a déjà adopté
+  lui-même passe `{ holder }`, à qui le jeton a été émis. Chaque ouverture garde la date et le texte montré (`platform.provider_authorizations`, migration
+  `20261230233100`, à appliquer avant), aussi longtemps que l'organisation, dans son export ; cette trace ne nomme personne, le nom de la personne est au journal d'activité, douze mois. Une organisation qui l'a déjà adopté
   continue sans rien confirmer, et lit le texte sur la fiche de l'outil. Changer un mot ne redemande rien à qui l'a déjà ouvert.
 - **Texte à accepter, obligatoire avec `hostedLinks`** : `agreement`, ci-dessous (§ Texte à accepter avant tout branchement). Sans
   lui, `registerConnectors` lève et **l'application ne démarre pas**.
@@ -902,7 +902,7 @@ registerConnectors(definitions, {
   dates gardées. `oto-platform journal purge`, dans votre tâche planifiée, efface à terme, sans option de plus. Pour lire :
   `oto-platform agreements read --by <email de l'équipe plateforme> --person <email ou id>` (ou `--org <slug ou id>`), tracé au
   journal de l'équipe plateforme. Dites cette durée aux personnes. Base : migrations `20261229170900_v4_0_0.sql`
-  puis `20261230200500_platform_accord_avant_tout_branchement.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
+  puis `20261230233100_v6_0_0.sql`, à appliquer avant le code. Un compte supprimé laisse la trace de ses
   partages, gardée aussi longtemps que l'accord et lue par la même commande (`shares`) : `20261229170900_v4_0_0.sql`.
 
 - **Sonde** : `probeAccount(db, identity, { account_id })` joue la sonde du connecteur (`probe`) sur un compte, pour
