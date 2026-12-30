@@ -38,7 +38,7 @@ export const SHOW_THRESHOLD = 0.3
  * Lignes demandées à `route_candidates`, déjà lisibles par la personne depuis E01-S13 (AC-a2) : le
  * filtre de niveau du service les redécide (N22).
  */
-const PREFILTER = 50
+export const PREFILTER = 50
 /** Le genre de nœud que le routage sert (N18) : `p_kind` de `route_candidates`. */
 const ROUTED_KIND = "procedure"
 const ROUTING_USAGE_DAYS = 30
@@ -71,6 +71,8 @@ export type Candidate = {
   /** Équipe propriétaire effective (`node_owner`) ; nulle pour un nœud d'organisation. */
   ownerTeamId: string | null
   score: number
+  /** La demande est son titre (`titledRows`). */
+  titled?: true
 }
 
 export type RoutingSettings = { threshold: number; gap: number }
@@ -84,6 +86,9 @@ type RouteRow = Components & {
   kind: string
   owner_team_id: string | null
 }
+
+/** Une ligne de `titledRows`, sans composantes : son score est 1. */
+type TitledRow = Omit<RouteRow, keyof Components> & { lexical?: undefined }
 
 /**
  * Mélange : le résumé ou le titre, la meilleure formulation du résumé, puis les lexèmes partagés (titre
@@ -105,10 +110,12 @@ export function applyBonuses(blend: number, bonus: { team: boolean; usage: boole
 /**
  * Le candidat dont les étapes sont servies : le premier, s'il atteint le seuil et, quand il y a un
  * deuxième, si l'écart n'est pas inférieur à l'écart réglé (comparaison sur les flottants, comme la
- * maquette) ; sinon `null`. `candidates` est trié par score décroissant.
+ * maquette) ; sinon `null`. `candidates` est trié par score décroissant. Une demande égale à un titre
+ * décide sans seuil ni écart : sa procédure si elle est seule à le porter, aucune entre homonymes.
  */
 export function decide(candidates: readonly Candidate[], settings: RoutingSettings): Candidate | null {
   const [first, second] = candidates
+  if (first?.titled) return second?.titled ? null : first
   if (!first || first.score < settings.threshold) return null
   if (second && first.score - second.score < settings.gap) return null
   return first
@@ -347,6 +354,21 @@ async function routeRows(db: PlatformDb, identity: Identity, query: string, kind
 }
 
 /**
+ * Les procédures publiées dont le titre est la demande, sans casse ni accents : ce qu'envoie le prompt MCP d'une
+ * procédure (P37). Lues à part de `route_candidates`, dont la coupe à `PREFILTER` lignes peut écarter la bonne.
+ * `normalizeTitle` décide : `platform.norm`, qui présélectionne en base, confond aussi « 1½ » et « 11/2 ». `owner_team_id`
+ * est ici la colonne du nœud, non le propriétaire effectif : le score d'un titre ne le lit pas.
+ */
+async function titledRows(db: PlatformDb, identity: Identity, query: string): Promise<TitledRow[]> {
+  const rows = await inTransaction(db, "rankCandidates: titles", (sql) => sql<TitledRow[]>`
+    select n.id as node_id, n.path, n.title, n.summary, n.kind, n.owner_team_id
+      from platform.nodes n
+     where n.org_id = ${identity.org.id} and n.kind = ${ROUTED_KIND} and n.status = 'published' and n.deleted_at is null
+       and platform.norm(btrim(n.title)) = (select platform.norm(${query.trim()}))`)
+  return rows.filter((row) => normalizeTitle(row.title) === normalizeTitle(query))
+}
+
+/**
  * Les chemins ciblés par la personne dans l'organisation depuis 30 jours (N5), filtrés dans la
  * requête, sur ses `READ_PAGE_ROWS` lignes les plus récentes : une lecture bornée, pour un bonus qui ne
  * fait que départager (N32). En panne, aucun : sa lecture ne refuse pas `context` ; la panne n'est dite
@@ -377,6 +399,8 @@ export async function usedPaths(db: PlatformDb, identity: Identity): Promise<Set
  * rend déjà que les procédures publiées que la demande présélectionne et que la personne lit (E01-S13,
  * AC-a2), et le service garde sa propre décision (`security-patterns.md § Droits dans le service`). `used` : les cibles
  * récentes déjà lues par l'appelant (`usedPaths`), pour ne pas relire le journal ; absentes, elles se lisent ici.
+ * Sans `kinds` (le routage de `context`), les procédures dont le titre est la demande passent devant, de score 1, au-delà
+ * de `limit` s'il le faut (`PREFILTER` au plus) : des homonymes se nomment tous.
  */
 export async function rankCandidates(
   db: PlatformDb,
@@ -384,25 +408,30 @@ export async function rankCandidates(
   request: { query: string; limit: number; kinds?: readonly string[]; used?: Promise<ReadonlySet<string>> },
 ): Promise<Candidate[]> {
   const kinds = request.kinds ?? [ROUTED_KIND]
-  const [all, used] = await Promise.all([routeRows(db, identity, request.query, kinds.length === 1 ? kinds[0] : null), request.used ?? usedPaths(db, identity)])
-  const rows = all.filter((row) => kinds.includes(row.kind))
+  const [all, titled, used] = await Promise.all([
+    routeRows(db, identity, request.query, kinds.length === 1 ? kinds[0] : null),
+    request.kinds ? [] : titledRows(db, identity, request.query),
+    request.used ?? usedPaths(db, identity),
+  ])
+  const titledIds = new Set(titled.map((row) => row.node_id))
+  const rows = [...titled, ...all.filter((row) => kinds.includes(row.kind) && !titledIds.has(row.node_id))]
   const levels = await nodeLevels(db, identity, rows.map((row) => row.node_id))
   const teams = new Set(identity.teams.map((team) => team.id))
-  return rows
+  const ranked = rows
     .filter((row) => (levels.get(row.node_id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read)
-    .map((row) => ({
+    .map((row): Candidate => ({
       nodeId: row.node_id,
       path: row.path,
       title: row.title,
       summary: row.summary,
       kind: row.kind,
       ownerTeamId: row.owner_team_id,
-      score: applyBonuses(blendScore(row), {
-        team: row.owner_team_id !== null && teams.has(row.owner_team_id),
-        usage: used.has(row.path),
-      }),
+      ...(row.lexical === undefined
+        ? { score: 1, titled: true }
+        : { score: applyBonuses(blendScore(row), { team: row.owner_team_id !== null && teams.has(row.owner_team_id), usage: used.has(row.path) }) }),
     }))
     .filter((candidate) => candidate.score >= SHOW_THRESHOLD)
-    .sort((a, b) => b.score - a.score || a.path.localeCompare(b.path))
-    .slice(0, request.limit)
+    .sort((a, b) => Number(b.titled ?? false) - Number(a.titled ?? false) || b.score - a.score || a.path.localeCompare(b.path))
+  const named = ranked.filter((candidate) => candidate.titled).length
+  return ranked.slice(0, Math.max(request.limit, Math.min(named, PREFILTER)))
 }

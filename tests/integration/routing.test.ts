@@ -8,9 +8,10 @@
 // retiré : Delta, les phrases stockées et les voisines (P37), le synonyme « PdV » (ADR-011 § 7). Suite
 // portable depuis E01-S10 f2 (jb par `fx.as`, sans Supabase Auth ni PostgREST) : le job `bare-postgres` la joue.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
-import { hex } from "../helpers/plateforme"
+import { hex, type SeedNode } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures } from "../helpers/sql"
 import { blockInputSchema, normalizeTitle } from "../../packages/plateforme/schemas"
+import { buildContext } from "../../packages/plateforme/server/context"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { CANDIDATES_SHOWN, decide, rankCandidates, routingSettings } from "../../packages/plateforme/server/routing"
@@ -115,8 +116,7 @@ describe.skipIf(!sqlConfigured)(
       return outcomes
     }
 
-    // Le prompt MCP d'une procédure envoie exactement son titre (P37). Un titre d'un seul mot n'est pas couvert : sa part
-    // lexicale est atténuée (`SHORT_QUERY_LEXEMES`), et il reste sous le seuil si le résumé ne reprend pas le mot.
+    // Le prompt MCP d'une procédure envoie exactement son titre (P37) ; les titres d'un seul mot ont leur jeu plus bas.
     it("should route a request equal to the title, of several words, of a published procedure to that procedure", async () => {
       const outcomes = await route(ACME_PROCEDURES.map(({ path, title }) => ({ kind: "formulation", phrase: title, expect: path })))
       expect(outcomes.map(({ phrase, served }) => [phrase, served])).toEqual(ACME_PROCEDURES.map(({ path, title }) => [title, path]))
@@ -251,6 +251,110 @@ describe.skipIf(!sqlConfigured)(
         (outcome) => (outcome.expect === "shown" && !outcome.shown.includes(outcome.path ?? "")) || (outcome.expect === "never" && outcome.served !== null),
       )
       expect(missed.map(({ phrase, served, shown }) => ({ phrase, served, shown }))).toEqual([])
+    })
+  },
+)
+
+// Une demande égale au titre d'une procédure lisible (le message de son prompt MCP, P37) : une organisation jetable, un
+// membre de Ventes qui ne lit pas Support, au réglage par défaut. Aucun résumé ne reprend le mot du titre, sauf mention.
+describe.skipIf(!sqlConfigured)(
+  sqlConfigured ? "routing a request equal to a procedure's title" : `routing a request equal to a procedure's title (${SQL_SKIP_REASON})`,
+  { timeout: NETWORK_TIMEOUT },
+  () => {
+    let fx: SqlFixtures
+    let db: PlatformDb
+    let member: Identity
+
+    const procedure = (path: string, title: string, summary: string, ownerTeamId?: string): SeedNode => ({ path, kind: "procedure", title, summary, ownerTeamId })
+
+    beforeAll(async () => {
+      fx = createSqlFixtures()
+      const host = `t${hex(4)}.example.invalid`
+      const org = await fx.createOrg({ name: "Title Test", hosts: [host] })
+      await fx.createTree(org.id)
+      const user = await fx.createUser({ fullName: "Membre Titre" })
+      const ventes = (await fx.createTeam(org.id, { slug: "ventes", name: "Ventes" })).id
+      const support = (await fx.createTeam(org.id, { slug: "support", name: "Support" })).id
+      await fx.addMember(org.id, user.id, { role: "member" })
+      await fx.addTeamMember(ventes, user.id)
+      await fx.seedNodes(org.id, [
+        procedure("gestion/facturation", "Facturation", "Prépare les pièces du mois et les envoie au comptable."),
+        procedure("gestion/releve", "Relève", "Note les index des compteurs."),
+        // Que des mots vides : aucun lexème, un score sous `SHOW_THRESHOLD`.
+        procedure("gestion/pour_tous", "Pour tous", "Annonce une nouvelle aux salariés."),
+        // Homonymes lisibles ; le résumé du premier porte la demande mot pour mot : son score le ferait décider.
+        procedure("ventes/conges", "Congés", "Pose une absence. Se demande : « congés ».", ventes),
+        procedure("gestion/conges", "CONGES", "Valide le planning de l'atelier."),
+        // Deux titres que `platform.norm` rend égaux, sans qu'ils le soient à la casse et aux accents près.
+        procedure("gestion/taux_demi", "Taux ½", "Fixe la remise."),
+        procedure("gestion/taux_fraction", "Taux 1/2", "Fixe la marge."),
+        // Plus d'homonymes que `CANDIDATES_SHOWN`.
+        ...Array.from({ length: 51 }, (_, index) => procedure(`accueil/n${String(index).padStart(2, "0")}`, "Accueil", "Prépare un badge.")),
+        // Homonyme illisible du membre, et procédure illisible sans homonyme lisible.
+        procedure("gestion/astreinte", "Astreinte", "Organise le tour du week-end."),
+        procedure("support/astreinte", "Astreinte", "Réveille le technicien de garde.", support),
+        procedure("support/escalade", "Escalade", "Prévient le responsable.", support),
+        // Plus de procédures qui portent le mot que `route_candidates` n'en rend, toutes avant la bonne par leur chemin.
+        ...Array.from({ length: 55 }, (_, index) => procedure(`archives/n${String(index).padStart(2, "0")}`, `Archive ${index}`, "Inventaire.")),
+        procedure("stock/inventaire", "Inventaire", "Compte les articles du dépôt."),
+      ])
+      db = fx.as(user)
+      member = await resolveIdentity(db, host, { userId: user.id, email: user.email })
+    }, SETUP_TIMEOUT)
+
+    afterAll(async () => {
+      await fx?.cleanup()
+    }, SETUP_TIMEOUT)
+
+    it("should route it to that procedure, without case or accents, whatever its score, and leave the other requests to the threshold", async () => {
+      const expected = {
+        Facturation: "gestion/facturation",
+        " FACTURATION ": "gestion/facturation",
+        releve: "gestion/releve",
+        // La même lettre accentuée, en deux caractères.
+        [`Rele${String.fromCodePoint(0x300)}ve`]: "gestion/releve",
+        "Pour tous": "gestion/pour_tous",
+        Inventaire: "stock/inventaire",
+        "taux ½": "gestion/taux_demi",
+        "Taux 1/2": "gestion/taux_fraction",
+        "la facturation": null,
+        Facturations: null,
+      }
+      const outcomes: Record<string, string | null> = {}
+      for (const phrase of Object.keys(expected)) {
+        const candidates = await rankCandidates(db, member, { query: phrase, limit: CANDIDATES_SHOWN })
+        outcomes[phrase] = decide(candidates, routingSettings(null))?.path ?? null
+      }
+      expect(outcomes).toEqual(expected)
+    })
+
+    it("should name the procedures of the same title and choose none", async () => {
+      const { text, data, target } = await buildContext(db, member, { phrase: "Congés" }, { userAgent: null })
+      expect(data).toMatchObject({ served: null, candidates: [{ path: "gestion/conges" }, { path: "ventes/conges" }] })
+      expect(target).toBeNull()
+      expect(text).toContain("no clear match. Closest procedures:")
+      for (const line of ["- gestion/conges — CONGES", "- ventes/conges — Congés"]) expect(text).toContain(line)
+
+      // Nommés au-delà des candidates montrées d'ordinaire, 50 au plus.
+      const many = await rankCandidates(db, member, { query: "Accueil", limit: CANDIDATES_SHOWN })
+      expect(many.map((candidate) => candidate.path)).toEqual(Array.from({ length: 50 }, (_, index) => `accueil/n${String(index).padStart(2, "0")}`))
+      expect(decide(many, routingSettings(null))).toBeNull()
+      // Au-delà de 50 homonymes, la réponse le dit ; en deçà, non.
+      expect((await buildContext(db, member, { phrase: "Accueil" }, { userAgent: null })).text).toContain("The list stops at 50: there may be more.")
+      expect(text).not.toContain("The list stops at")
+    })
+
+    it("should treat a procedure the person cannot read as absent, with or without a readable one of the same title", async () => {
+      const homonym = await buildContext(db, member, { phrase: "Astreinte" }, { userAgent: null })
+      expect(homonym.data).toMatchObject({ served: { path: "gestion/astreinte" }, candidates: [{ path: "gestion/astreinte" }] })
+      expect(JSON.stringify(homonym)).not.toContain("support/")
+
+      // La même réponse que pour un mot qu'aucune procédure ne porte, au code et à la demande près.
+      const answer = async (phrase: string) => {
+        const { text, data } = await buildContext(db, member, { phrase }, { userAgent: null })
+        return { request: text.slice(text.indexOf("## This request")).replaceAll(phrase, "…"), data: { ...data, ctx: null } }
+      }
+      expect(await answer("Escalade")).toEqual(await answer("Xylophone"))
     })
   },
 )

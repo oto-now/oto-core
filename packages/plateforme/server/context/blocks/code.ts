@@ -10,7 +10,7 @@ import { SERVED_RULES } from "../../../schemas"
 import { catalogNames } from "../../catalog/registry"
 import { boundedList } from "../../errors"
 import { clip, MAX_TARGET_CHARS } from "../../journal"
-import type { Candidate, RequestKind } from "../../routing"
+import { PREFILTER, type Candidate, type RequestKind } from "../../routing"
 import type { ContextBlock } from "../engine"
 import { hintLines, type RoutingHints } from "../hints"
 import { servedSentence } from "./contexts"
@@ -137,7 +137,9 @@ function routingLine({ prefix, phrase, candidates, served, kind }: CodeBlockInpu
     return `${request}: closest procedures, the best match first:\n${candidateLines(listed, served.path)}\n${bestMatchLine(prefix, served, kind)}`
   }
   if (candidates.length > 0) {
-    return `${request}: no clear match. Closest procedures:\n${candidateLines(candidates)}\nRead the one that fits the request with ${prefix}_read, if any; otherwise search with ${prefix}_find or ask the user.`
+    // Seuls des homonymes dépassent `CANDIDATES_SHOWN`, coupés à `PREFILTER`.
+    const cut = candidates.length === PREFILTER ? `\nThe list stops at ${PREFILTER}: there may be more.` : ""
+    return `${request}: no clear match. Closest procedures:\n${candidateLines(candidates)}${cut}\nRead the one that fits the request with ${prefix}_read, if any; otherwise search with ${prefix}_find or ask the user.`
   }
   const question = `It is a question: search with ${prefix}_find, ${prefix}_read or ${prefix}_call table.rows and answer it`
   if (kind === "data") return `${request}: no procedure matches. ${question}.`
