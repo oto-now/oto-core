@@ -22,7 +22,9 @@ import { bucketObjects, STORAGE_VARIABLES, storageConfig, TRANSIT_PREFIX } from 
 /**
  * Un envoi vers une page jamais confirmé (`pending`) part après ce délai, le même que celui d'un fichier en transit. Une
  * demande d'envoi de l'organisation l'emporte dès une heure (`purge_pending_files`) ; sans elle, il restait. Rien ne le
- * cite ni ne le lit : un bloc ne s'écrit qu'une fois le fichier `ready`.
+ * lit, et aucun bloc ne cite un envoi : il ne s'écrit qu'une fois le fichier `ready`. Une exception, la copie d'un fichier
+ * d'une page dupliquée : elle naît `pending`, et le bloc de la page copiée la cite déjà. Copie manquée, elle le reste, et
+ * part ici elle aussi ; le bloc dit alors le fichier indisponible, et l'original reste.
  */
 const UNCONFIRMED = '24 hours'
 
