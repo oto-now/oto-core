@@ -1094,10 +1094,10 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      marche avec. À appliquer avant le code.
   10. `20261229170300_platform_trace_des_partages.sql` (connecteurs et comptes, § Trace des partages) : `account_share_proofs`, les partages d'un compte personnel supprimé dont la personne a un accord, copiés par le déclencheur `accounts_keep_shares` ; `purge_terms_agreements` et `forget_user`, re-versionnées. Additive ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
   11. `20261229170500_platform_envois_lus_par_le_titulaire.sql` (connecteurs et comptes, § Liste des envois) : la personne qui tient un compte hébergé lit les envois faits depuis lui par une autre (`connector_sends_select_holder`) ; `holder_user_id` lisible au rôle du serveur. Additive ; le code d'avant marche avec elle.
-- `20261229191900_v5_0_0.sql` (version 5.0.0 ; un seul fichier de migration par version publiée, fiche D124) : les
-  trois migrations ajoutées depuis la 4.0.0, réunies par `scripts/reunir-migrations.mjs`, au contenu identique, dans l'ordre de
+- `20261229193100_v5_0_0.sql` (version 5.0.0 ; un seul fichier de migration par version publiée, fiche D124) : les
+  quatre migrations ajoutées depuis la 4.0.0, réunies par `scripts/reunir-migrations.mjs`, au contenu identique, dans l'ordre de
   leurs horodatages, une bannière avant chacune ; une ligne est ajoutée en tête, `SET LOCAL lock_timeout = '5s'`. Aucune
-  version publiée ne portait les trois fichiers d'origine (§ « Hôtes qui avaient appliqué une migration de la 5.0.0 »).
+  version publiée ne portait les quatre fichiers d'origine (§ « Hôtes qui avaient appliqué une migration de la 5.0.0 »).
   **Elle s'applique avant que le nouveau code serve**, après `20261229170900_v4_0_0.sql` : sans elle, ni l'arbre du rail ni les
   commentaires ne se lisent, et `journal purge` et `comments notify` échouent. Rien à compter ni à réparer avant, aucune ligne
   existante réécrite. Le paquet 4.0.0 marche sur la base migrée, à trois réserves près (§ « Revenir de la 5.0.0 au paquet
@@ -1127,6 +1127,7 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
      contenu (cascades). Additive, aucune ligne réécrite : le paquet précédent marche avec, sauf `org export`, qui refuse une
      table inconnue. **Elle s'applique avant que le nouveau code serve** : sans elle, l'arbre du rail ne se lit pas. Rien à relancer avant. Rollback dans le fichier.
   3. `20261229191500_platform_commentaires_lus_par_l_assistant.sql` (commentaires, § Ce que l'assistant a lu) : `comment_assistant_reads`, ce que l'assistant de chacun a reçu d'un fil, lu et écrit par la personne seule. Additive, à appliquer avant le code qui la lit ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
+  4. `20261229193000_platform_email_sans_ce_que_l_assistant_a_lu.sql` (commentaires, § L'email groupé) : fonction `comment_digest_assistant_reads(commentaires)`, les personnes dont l'assistant a lu chaque commentaire tel qu'il est écrit, au rôle du serveur seul, en session sans personne. Additive, à appliquer avant le code qui l'appelle ; le code d'avant marche avec elle. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
@@ -1617,18 +1618,18 @@ Les copies des onze dans `supabase/migrations/` de l'hôte se suppriment : `migr
 
 ## Hôtes qui avaient appliqué une migration de la 5.0.0
 
-Les trois fichiers d'origine de `20261229191900_v5_0_0.sql` (`20261229190000`, `20261229191000` et `20261229191500`) n'ont été publiés par
+Les quatre fichiers d'origine de `20261229193100_v5_0_0.sql` (`20261229190000`, `20261229191000`, `20261229191500` et `20261229193000`) n'ont été publiés par
 aucune version : seule une base de développement, une base d'essai d'un hôte qui épinglait un commit de `main`, ou une base de
 test, a pu en appliquer. Comme pour la 4.0.0 (§ « Hôtes qui avaient appliqué une migration de la 4.0.0 »), par qui exploite la
-base, jamais par la CI, à la racine d'un dépôt dont `supabase/migrations/` porte `20261229191900_v5_0_0.sql` et plus aucun des
-trois fichiers :
+base, jamais par la CI, à la racine d'un dépôt dont `supabase/migrations/` porte `20261229193100_v5_0_0.sql` et plus aucun des
+quatre fichiers :
 
 - **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
-- **Les trois appliquées** : seul l'historique change.
+- **Les quatre appliquées** : seul l'historique change.
 
   ```bash
-  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261229190000 20261229191000 20261229191500
-  npx supabase migration repair --db-url "$DB_URL" --status applied 20261229191900
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261229190000 20261229191000 20261229191500 20261229193000
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261229193100
   npx supabase migration list --db-url "$DB_URL"
   npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
   ```
@@ -1636,7 +1637,7 @@ trois fichiers :
 - **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
   fichier d'origine manque (sa bannière le nomme), puis le cas précédent.
 
-Les copies des trois dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+Les copies des quatre dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
 
 ## Revenir de la 5.0.0 au paquet 4.0.0
 
@@ -1649,7 +1650,7 @@ La base reste migrée, rien n'est à défaire. Le paquet 4.0.0 y marche, à troi
   une archive écrite par la 5.0.0, et `grants check` sort en code 3, base plus récente. *Geste* : exporter et importer depuis une
   installation du paquet 5.0.0 ; retirer `grants check` des étapes qui bloquent une livraison le temps du retour, et ne jouer
   aucun SQL qu'il propose.
-- **Il ne montre ni les favoris, ni ce que l'assistant a lu**, et les descriptions de connecteurs qui portent
+- **Il ne montre ni les favoris, ni ce que l'assistant a lu**, que son email groupé cite de nouveau, et les descriptions de connecteurs qui portent
   `request.inlineFiles` ou `output.file.within` y sont refusées au démarrage. *Geste* : remettre la version des connecteurs que l'application
   épinglait avant la 5.0.0, et retirer `filePickers` de `registerConnectors`. Les favoris gardés reviennent avec la 5.0.0.
 

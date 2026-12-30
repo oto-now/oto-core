@@ -4,7 +4,7 @@
  * réunit ce qui est arrivé depuis son précédent email. L'hôte la lance chaque heure de sa tâche planifiée, sous le
  * rôle du serveur sans personne (`server-task.mjs`), par son relais SMTP (`mail.mjs`). Qui est prévenu, la fenêtre d'une
  * heure et le modèle sont dans `comments-mail.mjs` ; ici, la lecture de la base, l'envoi et son état (`comment_mails`,
- * `comment_mail_items`), chaque geste par sa fonction `platform.comment_digest_*` (migration `20261229191900`), dans sa
+ * `comment_mail_items`), chaque geste par sa fonction `platform.comment_digest_*` (migration `20261229193100`), dans sa
  * transaction : l'heure prise est validée avant l'envoi. Relancée, elle n'envoie rien en double ; un envoi en échec
  * laisse ses commentaires au passage suivant et s'écrit au journal de l'équipe plateforme (`admin_journal`), sans
  * adresse. Rien du mot de passe de la base ni du relais n'est jamais écrit. TLS hors de la machine locale.
@@ -59,10 +59,11 @@ async function pendingByPerson(session) {
 }
 
 /**
- * Ce que l'envoi lit de plus, en trois requêtes pour toutes les personnes : les membres (email ; son nom de profil, sinon
+ * Ce que l'envoi lit de plus, en quatre requêtes pour toutes les personnes : les membres (email ; son nom de profil, sinon
  * de compte, nul sinon, « Un membre » dans l'email, à la différence de `platform.member_directory`, qui retombe sur le
  * début de l'email ; dernier email), qui lit encore quelle page (`platform.node_level_of`, le niveau que la RLS des
- * commentaires applique : 1 au moins), et chaque organisation (nom, logo, adresses).
+ * commentaires applique : 1 au moins), de qui l'assistant a lu quel commentaire tel qu'il est écrit
+ * (`comment_assistant_reads`), et chaque organisation (nom, logo, adresses).
  * @param {Session} session
  * @param {{ orgId: string, userId: string, comments: any[] }[]} people
  */
@@ -71,16 +72,19 @@ async function readFacts(session, people) {
   const authors = people.flatMap((person) => person.comments.map((comment) => comment.author)).filter((author) => author !== null)
   const personIds = [...new Set([...people.map((person) => person.userId), ...authors])]
   const pairs = [...new Set(people.flatMap((person) => person.comments.map((comment) => `${comment.node_id}:${person.userId}`)))].map((pair) => pair.split(':'))
-  const [members, reading, orgs] = await session((sql) =>
+  const commentIds = [...new Set(people.flatMap((person) => person.comments.map((comment) => comment.id)))]
+  const [members, reading, assistantReading, orgs] = await session((sql) =>
     Promise.all([
       sql`select * from platform.comment_digest_members(${orgIds}::uuid[], ${personIds}::uuid[])`,
       sql`select * from platform.comment_digest_readers(${pairs.map(([nodeId]) => nodeId)}::uuid[], ${pairs.map(([, userId]) => userId)}::uuid[])`,
+      sql`select * from platform.comment_digest_assistant_reads(${commentIds}::uuid[])`,
       sql`select * from platform.comment_digest_orgs(${orgIds}::uuid[])`,
     ]),
   )
   return {
     members: new Map(members.map((member) => [`${member.org_id}:${member.user_id}`, member])),
     reads: new Set(reading.map((row) => `${row.node_id}:${row.user_id}`)),
+    assistantReads: new Set(assistantReading.map((row) => `${row.comment_id}:${row.user_id}`)),
     orgs: new Map(orgs.map((org) => [org.id, org])),
   }
 }
@@ -134,8 +138,8 @@ async function markSent(session, { orgId, userId }, commentIds, now) {
 }
 
 /**
- * Le service : un passage. Pour chaque personne qui a des commentaires à recevoir, lisibles par elle aujourd'hui, et
- * dont l'heure est passée : un email, puis ses commentaires marqués. Rend le compte du passage ; un échec d'envoi est
+ * Le service : un passage. Pour chaque personne qui a des commentaires à recevoir, lisibles par elle aujourd'hui, que son
+ * assistant n'a pas lus ou qui la mentionnent, et dont l'heure est passée : un email, puis ses commentaires marqués. Rend le compte du passage ; un échec d'envoi est
  * compté et nommé sur `printError`, jamais levé. `session` : la transaction de chaque geste (`taskSession`) ; `send` :
  * l'envoi par le relais, ou un transport de capture ; `styles` : l'habillage aux couleurs de l'hôte (`mailStyles`), le
  * neutre sans lui.
@@ -147,12 +151,14 @@ export async function notifyComments({ session, send, now, printError, styles })
   const report = { mails: 0, comments: 0, failures: 0 }
   const people = [...(await pendingByPerson(session)).values()]
   if (people.length === 0) return report
-  const { members, reads, orgs } = await readFacts(session, people)
+  const { members, reads, assistantReads, orgs } = await readFacts(session, people)
   const withoutAddress = new Set()
   for (const person of people) {
     const member = members.get(`${person.orgId}:${person.userId}`)
     const org = orgs.get(person.orgId)
-    const readable = person.comments.filter((comment) => reads.has(`${comment.node_id}:${person.userId}`))
+    // Ce que son assistant a lu ne part pas ; une mention directe part toujours.
+    const told = (/** @type {any} */ comment) => assistantReads.has(`${comment.id}:${person.userId}`) && !comment.mentions.includes(person.userId)
+    const readable = person.comments.filter((comment) => reads.has(`${comment.node_id}:${person.userId}`) && !told(comment))
     if (!member?.email || !org || readable.length === 0 || !isDue(member.sent_at, now)) continue
     const origin = linkOrigin(org.hosts)
     if (origin === null) {

@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Les favoris de chacun (migration `20261229191900`), par la porte entière (`POST nodes/favorite`, puis `GET nodes/tree`) et
+// Les favoris de chacun (migration `20261229193100`), par la porte entière (`POST nodes/favorite`, puis `GET nodes/tree`) et
 // en SQL direct : une personne garde et retire un contenu qu'elle lit, le retrouve dans son arbre, dans l'ordre d'ajout ;
 // personne d'autre ne le voit, ni dans l'arbre, ni en base, ni dans le journal ; un contenu devenu illisible n'y est plus.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
@@ -20,7 +20,7 @@ vi.mock("../../packages/plateforme/server/db", async (importOriginal) => {
   return { ...original, createPlatformDb: vi.fn((session: Parameters<typeof original.createPlatformDb>[0]) => gate.db ?? original.createPlatformDb(session)) }
 })
 
-const VERSION = "20261229191900"
+const VERSION = "20261229193100"
 const pending = (await pendingMigrations()).includes(VERSION)
 const suite = !sqlConfigured ? `the favorites (${SQL_SKIP_REASON})` : pending ? `the favorites (${pendingReason([VERSION])})` : "the favorites of a person"
 

@@ -1,5 +1,5 @@
 -- Version 5.0.0 du paquet (un seul fichier de migration par version publiée, database-patterns.md § Règles) :
--- les 3 migrations ajoutées depuis la version précédente, réunies au contenu identique, dans l'ordre
+-- les 4 migrations ajoutées depuis la version précédente, réunies au contenu identique, dans l'ordre
 -- de leurs horodatages, chacune précédée d'une bannière qui nomme son fichier d'origine. Aucune ligne des parties
 -- n'est changée ; une est ajoutée ci-dessous, le plafond d'attente.
 
@@ -10,7 +10,7 @@
 SET LOCAL lock_timeout = '5s';
 
 -- ====================================================================================================
--- Partie 1 sur 3 : écrite en 20261229190000_platform_taches_sous_le_role_du_serveur.sql.
+-- Partie 1 sur 4 : écrite en 20261229190000_platform_taches_sous_le_role_du_serveur.sql.
 -- ====================================================================================================
 
 -- Les deux tâches planifiées du paquet sous le rôle du serveur (base et portabilité, § Port de base) :
@@ -311,7 +311,7 @@ GRANT EXECUTE ON FUNCTION platform.comment_digest_mark(p_org uuid, p_user uuid, 
 --   drop function platform.purge_at_term() ; drop function platform.purge_retention(integer, integer, integer).
 
 -- ====================================================================================================
--- Partie 2 sur 3 : écrite en 20261229191000_platform_favoris.sql.
+-- Partie 2 sur 4 : écrite en 20261229191000_platform_favoris.sql.
 -- ====================================================================================================
 
 -- Migration : platform_favoris
@@ -370,7 +370,7 @@ GRANT INSERT(org_id),INSERT(user_id),INSERT(node_id) ON TABLE platform.node_favo
 --   drop table platform.node_favorites.
 
 -- ====================================================================================================
--- Partie 3 sur 3 : écrite en 20261229191500_platform_commentaires_lus_par_l_assistant.sql.
+-- Partie 3 sur 4 : écrite en 20261229191500_platform_commentaires_lus_par_l_assistant.sql.
 -- ====================================================================================================
 
 -- Ce que l'assistant d'une personne a lu des commentaires (`docs/conception/commentaires.md` § Ce que l'assistant a lu).
@@ -437,3 +437,40 @@ GRANT UPDATE(last_comment_at),UPDATE(read_at) ON TABLE platform.comment_assistan
 
 -- ROLLBACK: (jamais exécuté depuis le paquet)
 --   drop table platform.comment_assistant_reads.
+
+-- ====================================================================================================
+-- Partie 4 sur 4 : écrite en 20261229193000_platform_email_sans_ce_que_l_assistant_a_lu.sql.
+-- ====================================================================================================
+
+-- L'email groupé des commentaires ne cite plus ce que l'assistant de la personne a déjà lu
+-- (`docs/conception/commentaires.md` § L'email groupé). `comment_digest_assistant_reads(commentaires)` rend, pour chaque
+-- commentaire, les personnes dont l'assistant l'a reçu tel qu'il est écrit : comparé à sa dernière écriture, comme à
+-- l'écran (`comment_assistant_reads`, `20261229191500`). La règle, une mention directe part toujours, est dans
+-- `cli/comments-notify.mjs`. Au rôle du serveur seul, en session sans personne, comme les autres `comment_digest_*`
+-- (`20261229190000`). Elle ne dit ni l'heure de la lecture ni le texte.
+--
+-- Additif : une fonction, rien d'autre. S'applique avant le code qui l'appelle ; le paquet d'avant marche avec elle, et
+-- cite encore ce que l'assistant a lu.
+CREATE FUNCTION platform.comment_digest_assistant_reads(p_comments uuid[])
+    RETURNS TABLE(comment_id uuid, user_id uuid)
+    LANGUAGE plpgsql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+#variable_conflict use_column
+begin
+  if (select auth.uid()) is not null then
+    raise exception 'server session without a person only' using errcode = '42501';
+  end if;
+  return query
+    select c.id, r.user_id
+      from platform.comments c
+      join platform.comment_assistant_reads r on r.thread_id = c.thread_id and r.last_comment_at >= greatest(c.created_at, c.edited_at)
+     where c.id = any (p_comments);
+end
+$$;
+
+REVOKE ALL ON FUNCTION platform.comment_digest_assistant_reads(p_comments uuid[]) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION platform.comment_digest_assistant_reads(p_comments uuid[]) TO platform_server;
+
+-- ROLLBACK: (jamais exécuté depuis le paquet)
+--   drop function platform.comment_digest_assistant_reads(uuid[]).
