@@ -204,9 +204,8 @@ export async function orgConnectorAccountForms(db: PlatformDb, identity: Identit
     const application = applications.get(key)
     return connectorForms(key, connector).map((form) => ({ ...form, revocable: undefined, ...(application ? { application } : {}) }))
   }
-  const due = await agreementsDue(db, identity)
-  const forms = connectorAccountForms().map((form) => (due.has(form.connector) ? { ...form, agreement: true as const } : form))
-  return [...forms, ...served.flatMap(formsOf)]
+  const due = await agreementsDue(db, identity, [...declaredConnectors(), ...served.map(({ connector }) => connector)])
+  return [...connectorAccountForms(), ...served.flatMap(formsOf)].map((form) => (due.has(form.connector) ? { ...form, agreement: true as const } : form))
 }
 
 /** Les formulaires d'un connecteur déclaré, nommé `connector` (son nom, ou la clé d'un connecteur privé), un par accès. */

@@ -505,6 +505,8 @@ export const AGREEMENT: Agreement = {
   text: { fr: "Texte. Conditions : {terms}", en: "Text. Terms: {terms}" },
   checks: [{ id: "read", label: { fr: "J'ai lu", en: "I have read" } }],
   button: { fr: "Relier", en: "Connect" },
+  textWithoutTerms: { fr: "Texte sans lien.", en: "Text without a link." },
+  checksWithoutTerms: [{ id: "right", label: { fr: "J'ai le droit", en: "I may" } }],
 }
 export const TERMS = { url: "https://crm.example.test/terms", checkedOn: "2026-12-01" } as const
 

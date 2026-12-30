@@ -9,12 +9,13 @@
 // elle enverrait, ni ce qu'elle montre.
 import { NotGenerated, toDefinition, validate, type Problem } from "@otomata_tech/connectors/custom-api"
 import { resolutionFault, type ResolutionFault } from "../connectors/address-guard"
+import { termsDomain } from "../connectors/connector-terms"
 import { declarationProblem } from "../connectors/declaration-check"
 import type { ConnectorDefinition } from "../connectors/definition"
 import { schemaCompiler } from "../host-api/document"
 import { isJsonObject } from "../json"
 import { classProblems } from "./function-classes"
-import { literalSecretPlaces, secretInPath } from "./literals"
+import { literalSecretPlaces, looksSecret, secretInPath } from "./literals"
 
 /** Un problème d'une définition : son code (`custom_api_*` du profil, `private_connector_*` d'oto), sa place, son message. */
 export type PrivateConnectorProblem = { code: string; path: string; message: string; rule?: string }
@@ -57,9 +58,10 @@ const LOGO_DOMAIN = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a
 
 /**
  * Les places contrôlées comme adresses (`addressesOf`), et `logo_domain`, jugé comme nom d'hôte (`LOGO_DOMAIN`) : aucune
- * autre valeur du connecteur n'est une adresse.
+ * autre valeur du connecteur n'est une adresse. Celle des conditions du service se juge à part (`termsProblems`) : une page
+ * qu'une personne ouvre, jamais appelée, hors de la liaison d'un secret et de la résolution.
  */
-const ADDRESS_PLACES = new Set(["connector.base_url", "connector.auth.token_url", "connector.auth.authorize_url", "connector.auth.identity.url", "connector.logo_domain"])
+const ADDRESS_PLACES = new Set(["connector.base_url", "connector.auth.token_url", "connector.auth.authorize_url", "connector.auth.identity.url", "connector.logo_domain", "connector.terms.url"])
 
 /** Une valeur en forme d'adresse à schéma et autorité (`ftp://…`, `foo://…`), que le test d'origine dit opaque. */
 const SCHEME_AUTHORITY = /^[a-z][a-z0-9+.-]*:\/\//i
@@ -133,6 +135,17 @@ function staticFault(raw: string): [string, string] | null {
 
 const LITERAL_SECRET = "a fixed value under a name or in a form that carries a secret: the definition is read by every member; declare a credential field (secret: true) or an argument instead"
 
+/** L'adresse des conditions du service, que chaque personne lit et ouvre : un domaine qui se lit tel quel, sans suivi ni secret. */
+function termsProblems(document: unknown): PrivateConnectorProblem[] {
+  const terms = isJsonObject(document) && isJsonObject(document.connector) ? document.connector.terms : undefined
+  if (!isJsonObject(terms) || typeof terms.url !== "string") return []
+  if (termsDomain(terms.url) === null) {
+    return [problem("private_connector_terms_address", "connector.terms.url", "the address of the terms must be https, on a domain in plain lowercase letters, without credentials, port, fragment or tracking parameter")]
+  }
+  const secret = secretInPath(terms.url) || [...new URL(terms.url).searchParams].some(([name, value]) => looksSecret(name, value))
+  return secret ? [problem("private_connector_literal_secret", "connector.terms.url", LITERAL_SECRET)] : []
+}
+
 /** 2. La projection de la définition, puis le contrôle de déclaration d'oto-core sur elle seule. */
 function declarationProblems(document: unknown): PrivateConnectorProblem[] {
   let definition: ConnectorDefinition
@@ -179,7 +192,7 @@ async function otoProblems(document: unknown, reserved: ReadonlySet<string>, nam
   }
   const strays = [...strayAddresses(connector, "connector"), ...functionCalls(document).flatMap(([at, call]) => strayAddresses(call, at))]
   for (const path of strays) {
-    out.push(problem("private_connector_address_not_admitted", path, "an absolute address is admitted only in base_url, auth.token_url, auth.authorize_url and auth.identity.url; a function path stays under base_url"))
+    out.push(problem("private_connector_address_not_admitted", path, "an absolute address is admitted only in base_url, auth.token_url, auth.authorize_url, auth.identity.url and terms.url; a function path stays under base_url"))
   }
   const judged: [string, string][] = []
   for (const [path, url] of addressesOf(connector)) {
@@ -209,7 +222,9 @@ export async function privateConnectorProblems(document: unknown, reserved: Read
   const profile: PrivateConnectorProblem[] = validate(document, schemaCompiler()).map(({ code, path, message, rule }: Problem) =>
     rule === undefined ? { code, path, message } : { code, path, message, rule },
   )
-  const declaration = profile.length === 0 ? declarationProblems(document) : []
+  const terms = termsProblems(document).filter(({ path }) => !profile.some((item) => item.path === path))
+  // La déclaration juge aussi cette adresse, sans dire sa place.
+  const declaration = profile.length + terms.length === 0 ? declarationProblems(document) : []
   const oto = await otoProblems(document, reserved, new Set(profile.map((item) => item.path)))
-  return [...profile, ...declaration, ...classProblems(document), ...oto]
+  return [...profile, ...terms, ...declaration, ...classProblems(document), ...oto]
 }

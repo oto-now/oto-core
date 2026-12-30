@@ -43,7 +43,7 @@ import { closedConnector } from "./adoption"
 import { mayCreateAccountFor } from "./creation-right"
 import { keepDeclaredConnector } from "./declaration"
 import { accessAsk, agreementIn, requireAgreement, spaceOf, type TermsOrigin } from "./agreement"
-import { pendingTerms } from "./agreement-pending"
+import { askedOf, pendingTerms } from "./agreement-pending"
 import { accountMode, creatableModes, isSimulatedConnector, modeLabel } from "./modes"
 import { closedToStaff, isClosedToCaller } from "./staff-closed"
 
@@ -371,7 +371,7 @@ async function visibleViews(db: PlatformDb, identity: Identity, rows: AccountRow
   const names = await ownerNames(db, identity.org.id, visible.map(({ row }) => row))
   const scope = await connectorScopeFor(db, identity, ...visible.map(({ row }) => row.connector))
   const own = visible.filter(({ row }) => row.owner_kind === "user" && row.owner_user_id === identity.user.id)
-  const pending = new Set((await pendingTerms(db, identity, own.map(({ row }) => row.connector))).map((account) => account.id))
+  const pending = new Set((await pendingTerms(db, identity, askedOf(own.map(({ row }) => scope.declared(row.connector))))).map((account) => account.id))
   const sending = new Set(
     visible.flatMap(({ row, level }) => (row.owner_kind === "user" && level >= ACCOUNT_LEVELS.sensitive && declaredConnector(row.connector)?.definition.sendLimits ? [row.id] : [])),
   )

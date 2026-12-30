@@ -19,7 +19,7 @@ import { FILE_TYPES, fileTypeOf } from "../../packages/plateforme/schemas"
 import { checkArguments } from "../../packages/plateforme/server/catalog/arguments"
 import type { FunctionContext } from "../../packages/plateforme/server/catalog/define"
 import { CatalogRegistrationError } from "../../packages/plateforme/server/catalog/erp"
-import { catalogFunctions, findFunction } from "../../packages/plateforme/server/catalog/registry"
+import { catalogFunctions, findFunction, servedName } from "../../packages/plateforme/server/catalog/registry"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorDefinition, ConnectorFunctionDefinition } from "../../packages/plateforme/server/connectors/definition"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
@@ -763,8 +763,8 @@ describe("the shared file cases", () => {
   })
 
   it("should declare the connector of the shared cases", () => {
-    expect(fileCases).toHaveLength(98)
-    expect(fileCasesConnector.functions.every((fn) => findFunction(catalogFunctions(), fn.name) !== undefined)).toBe(true)
+    expect(fileCases).toHaveLength(119)
+    expect(fileCasesConnector.functions.every((fn) => findFunction(catalogFunctions(), servedName({ name: fn.name, act: fn.act === true })) !== undefined)).toBe(true)
   })
 
   it.each(fileCases.map((one) => [one.name, one] as const))("%s", async (_name, one) => {
@@ -772,7 +772,7 @@ describe("the shared file cases", () => {
     api(caseAnswer(one.answer))
     if (one.download) download(caseAnswer(one.download))
     const credential = { fields: { api_key: "key_test" }, settings: {}, tokens: memoryTokens() }
-    const fn = findFunction(catalogFunctions(), one.function.name)
+    const fn = findFunction(catalogFunctions(), servedName({ name: one.function.name, act: one.function.act === true }))
     if (!fn) throw new Error(`${one.function.name} is not declared`)
     const checked = checkArguments(fn.schema, one.args)
     if (!checked.success) throw new Error("invalid case arguments")
@@ -819,7 +819,7 @@ describe("the shared file cases", () => {
 
 describe("the shared refused file outputs (registerConnectors)", () => {
   it("should name the twelve coded refusals of rule 17, each with a refused function", () => {
-    expect(fileDeclarationRefusals).toHaveLength(12)
+    expect(fileDeclarationRefusals).toHaveLength(15)
     expect(new Set(fileRefusedFunctions.map((one) => one.refusal))).toEqual(new Set(fileDeclarationRefusals))
   })
 

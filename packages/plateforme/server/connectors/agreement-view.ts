@@ -56,7 +56,7 @@ export async function termsToAccept(db: PlatformDb, identity: Identity, access: 
   if (!ask) return {}
   // Un compte à reconnecter chez le tiers (`error`) passe par le départ, qui prend l'accord avec lui.
   const elsewhere = access.auth.kind === "user_consent" || access.definition.accountIdentity !== undefined
-  const connected = (await pendingTerms(db, identity, [ask.name])).some((account) => !elsewhere || account.status === "active")
+  const connected = (await pendingTerms(db, identity, [{ ask, hosted: access.definition.accountIdentity !== undefined }])).some((account) => !elsewhere || account.status === "active")
   if (!connected && (await kept(db, identity, ask))) return {}
   const shares = connected && access.definition.accountIdentity ? await sharesOf(db, identity, ask.name) : []
   return { terms: agreementView(identity, ask), ...(connected ? { connected: true as const } : {}), ...(shares.length > 0 ? { shares } : {}) }

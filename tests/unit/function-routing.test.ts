@@ -46,8 +46,10 @@ function accepted(definitions: readonly ConnectorDefinition[]): ConnectorDefinit
  * trouvés ; depuis connectors v1.271.0, le brouillon Gmail et le lead lemlist aussi (leurs formules recalées). Le
  * commentaire d'une page du paquet (`comment.add`), que les commentaires de Pastel, Allo et Attio devançaient depuis, l'est
  * de nouveau : une demande qui nomme un objet natif met les fonctions du paquet en tête (`NATIVE_OBJECTS`, issue #358).
+ * Depuis la bibliothèque d'après la v1.285.0, tous connecteurs actifs, `member.list` passe après les membres d'Onoff, de
+ * Qonto et de Linear : « membres » n'est pas un objet natif.
  */
-const MISSED_DIRECT: string[] = []
+const MISSED_DIRECT: string[] = ["liste les membres de l'organisation"]
 
 /**
  * Les négatives qui reçoivent une proposition aujourd'hui, au seuil de 0,40 : le compte rendu, par `granola.list_notes`

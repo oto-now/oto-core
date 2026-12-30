@@ -242,6 +242,24 @@ le texte relu reste, l'appel et les arguments viennent du document. Une fonction
 d'administration (outil `private_connector_screen`), la définition réduite à son empreinte ; le journal de la porte ne garde
 ni l'adresse du document ni son texte. Le retrait ne se fait pas à l'écran : il reste à `admin_connector`.
 
+### Texte à accepter
+
+Quand l'hôte déclare un `agreement` ([connecteurs et comptes](connecteurs-et-comptes.md) § Texte à accepter), il vaut pour un
+connecteur privé comme pour un autre : la personne l'accepte avant une clé ou un consentement, depuis sa session web.
+
+- **Composition** : à la déclaration de la version servie (`withPrivateAgreement`), avec le libellé et les conditions de la
+  définition. L'accord et sa preuve se rangent sous la clé interne, jamais sous l'espace, que deux organisations peuvent porter.
+  Un texte que l'hôte change fait refaire les versions gardées en mémoire.
+- **Conditions du service** : `connector.terms`, `{ url, checked_on }` ou `{ none: "open_data" | "no_terms" | "not_found" }`,
+  la forme des connecteurs partagés. L'adresse n'est jamais appelée : elle se juge à part (`termsProblems`), hors de la résolution
+  et de la liaison d'un secret.
+- **À l'enregistrement** (écran et `private_api.save`), sous un `agreement` : `terms` exigé
+  (`private_connector_terms_missing`), et un libellé sans accolade. Rien pour un outil ouvert, où rien ne se branche. À l'écran,
+  l'adresse que donne le document (`info.termsOfService`) est proposée, et le serveur pose le jour de la saisie.
+- **Déjà enregistrés sans conditions** : ils restent servis, et aucun compte n'est coupé. Leurs conditions sont dites
+  introuvables (`not_found`) : le texte se montre sans lien, et l'écran le rappelle aux personnes déjà branchées. La version
+  suivante les demande ; un retour à une version passée, non.
+
 ### Consentement d'une personne
 
 Un connecteur privé `oauth2_user` court sur le compte de chaque personne, connecté par le parcours commun ([connecteurs et
@@ -444,6 +462,9 @@ OAuth s'enregistre de nouveau. La définition servie est contrôlée à l'import
 
 ## Historique
 
+- 2026-12-30 : l'accord au texte de l'hôte vaut aussi pour un connecteur privé, qui porte les conditions de son service ; ceux
+  déjà enregistrés continuent, sous le texte sans lien — décidé par Alexis (source : sa décision du 29/12/2026, un même texte
+  pour chaque connecteur).
 - 2026-12-30 : la classe d'une fonction suit sa méthode à l'écriture d'une version ; celles déjà enregistrées restent servies.
 - 2026-12-30 : création, nouvelle version et retour à une version à l'écran Connecteurs, par l'équipe plateforme, depuis un
   document OpenAPI ; remplace la définition en seule lecture à l'écran — décidé par Alexis (source : sa décision du

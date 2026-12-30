@@ -8,7 +8,8 @@ import type { Dispatch } from "react"
 import type { PrivateConnectorDraft } from "../../../../schemas"
 import { Field, Input } from "../../../ds/react/forms"
 import { Select } from "../../../ds/react/select"
-import type { Brouillon, GesteDuBrouillon } from "./brouillon"
+import { demandeLesConditions, type Brouillon, type GesteDuBrouillon } from "./brouillon"
+import { ConditionsDuService } from "./conditions-du-service"
 import { erreurDe } from "./problemes"
 
 type Auth = PrivateConnectorDraft["auth"]
@@ -127,6 +128,7 @@ export function ConnexionProposee({ brouillon, agir }: ConnexionProposeeProps) {
         <Select options={FACONS.map((facon) => ({ value: facon.auth.kind, label: facon.label }))} value={texte(auth.kind)} onChange={(evenement) => changer(FACONS.find((facon) => facon.auth.kind === evenement.target.value)?.auth ?? auth)} />
       </Field>
       <ChampsDeLaFacon auth={auth} changer={changer} erreur={erreur} />
+      {demandeLesConditions(brouillon) && <ConditionsDuService conditions={brouillon.conditions} changer={(conditions) => agir({ geste: "conditions", conditions })} erreur={erreur(/^connector\.terms/)} />}
     </section>
   )
 }

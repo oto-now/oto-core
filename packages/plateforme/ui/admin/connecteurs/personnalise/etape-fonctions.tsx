@@ -10,7 +10,7 @@ import { Icon } from "../../../ds/react/icon"
 import { InputAffix } from "../../../ds/react/input-affix"
 import { Alert, Button } from "../../../ds/react/primitives"
 import { PiedDeLaFiche } from "../pied-de-la-fiche"
-import { nombreDeProblemes, type Brouillon, type FonctionDuBrouillon, type GesteDuBrouillon } from "./brouillon"
+import { demandeLesConditions, nombreDeProblemes, type Brouillon, type FonctionDuBrouillon, type GesteDuBrouillon } from "./brouillon"
 import { CarteDeFonction } from "./carte-de-fonction"
 import { ConnexionProposee } from "./connexion-proposee"
 import { compte, raisonDeLEcart } from "./phrases"
@@ -82,12 +82,14 @@ function Ecartees({ ecartees, enTout }: { ecartees: Brouillon["ecartees"]; enTou
 }
 
 /** Les problèmes qu'aucun champ de la connexion ne montre déjà. */
-const SOUS_UN_CHAMP = /^connector\.(?:label|name|namespace|base_url|auth(?:$|\.(?:kind|name|token_url|authorize_url|identity)))/
+const SOUS_UN_CHAMP = /^connector\.(?:label|name|namespace|base_url|terms|auth(?:$|\.(?:kind|name|token_url|authorize_url|identity)))/
 
 /** Un même problème sous un champ d'une façon de se connecter qui ne l'affiche pas resterait muet : il se dit alors ici. */
-function problemesSansChamp({ problemes, auth }: Brouillon) {
+function problemesSansChamp(brouillon: Brouillon) {
+  const { problemes, auth } = brouillon
+  const sansConditions = !demandeLesConditions(brouillon)
   const caches = auth.kind === "api_key" ? /^connector\.auth\.(?:token_url|authorize_url|identity)/ : auth.kind === "oauth2_user" ? /^connector\.auth\.name/ : auth.kind === "oauth2_client_credentials" ? /^connector\.auth\.(?:name|authorize_url|identity)/ : /^connector\.auth\../
-  return problemes.filter(({ path }) => !SOUS_UN_CHAMP.test(path) || caches.test(path))
+  return problemes.filter(({ path }) => !SOUS_UN_CHAMP.test(path) || caches.test(path) || (sansConditions && path.startsWith("connector.terms")))
 }
 
 type EtapeFonctionsProps = {

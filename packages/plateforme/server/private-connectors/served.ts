@@ -6,9 +6,11 @@
 // module, une définition enregistrée ne serait ni trouvée ni appelée.
 import { PREFIX, toDefinition } from "@otomata_tech/connectors/custom-api"
 import { argumentsCompiler } from "../catalog/arguments"
-import { declaredConnector, type ConnectorScope, type DeclaredConnector } from "../catalog/connector-source"
+import { declaredConnector, hostAgreement, type ConnectorScope, type DeclaredConnector } from "../catalog/connector-source"
 import type { CatalogFunction } from "../catalog/define"
 import { catalogFunctions, instanceScope } from "../catalog/registry"
+import type { Agreement } from "../connectors/agreement-declaration"
+import { withPrivateAgreement } from "../connectors/agreement-text"
 import { declared } from "../connectors/declaration"
 import type { ConnectorDefinition } from "../connectors/definition"
 import { isKeylessConnector } from "../connectors/keyless"
@@ -25,8 +27,8 @@ import { addressesOf } from "./validation"
  */
 export type ServedPrivateConnector = { key: string; namespace: string; version: number; origin: string; connector: DeclaredConnector }
 
-/** Une version gardée : son connecteur servi, ou `null` pour une version qui ne se déclare plus (écartée, dite une fois). */
-type Kept = { version: number; served: ServedPrivateConnector | null }
+/** Une version gardée, sous le texte à accepter que l'hôte déclarait alors : son connecteur servi, ou `null` pour une version qui ne se déclare plus (écartée, dite une fois). */
+type Kept = { version: number; agreement: Agreement | null; served: ServedPrivateConnector | null }
 
 /**
  * Les versions déclarées, par organisation puis par identifiant de connecteur privé. La liste d'une organisation est
@@ -84,7 +86,7 @@ export function declaredVersion(row: ServedRow, document: unknown): ServedPrivat
     // La forme de la lib et `ConnectorDefinition` sont la même structure, sans lien de types entre les deux paquets.
     // Ses refus nomment la clé, comme le refus d'un appel et le lien de connexion (`key`) ; ses schémas se compilent sur
     // un Ajv neuf, qui part avec la version servie (`argumentsCompiler`).
-    connector = declared(toDefinition(document) as unknown as ConnectorDefinition, new Set(), new Set(), { ...GUARDED, key: row.name, compile: argumentsCompiler() })
+    connector = withPrivateAgreement(declared(toDefinition(document) as unknown as ConnectorDefinition, new Set(), new Set(), { ...GUARDED, key: row.name, compile: argumentsCompiler() }), row.name)
   } catch (error) {
     console.error(`[platform] private connector ${row.name} v${row.version} no longer declares, not served (${error instanceof Error ? error.message : String(error)})`)
     return null
@@ -102,7 +104,9 @@ export function declaredVersion(row: ServedRow, document: unknown): ServedPrivat
  */
 export async function servedPrivateConnectors(db: PlatformDb, identity: Identity): Promise<ServedPrivateConnector[]> {
   const orgId = identity.org.id
-  const known = kept.get(orgId) ?? new Map<string, Kept>()
+  const agreement = hostAgreement()
+  // Un hôte qui change son texte déclare à nouveau ses connecteurs : ce qui était composé avec l'ancien se refait.
+  const known = new Map([...(kept.get(orgId) ?? [])].filter(([, entry]) => entry.agreement === agreement))
   const { rows, documents } = await inTransaction(db, "servedPrivateConnectors", async (sql) => {
     const rows = await sql<ServedRow[]>`
       select id, name, namespace, version from platform.private_connectors where org_id = ${orgId} and removed_at is null order by namespace`
@@ -120,7 +124,7 @@ export async function servedPrivateConnectors(db: PlatformDb, identity: Identity
   const next = new Map<string, Kept>()
   for (const row of rows) {
     const document = fresh.get(row.id)
-    const entry = document ? { version: document.version, served: declaredVersion(document, document.document) } : known.get(row.id)
+    const entry = document ? { version: document.version, agreement, served: declaredVersion(document, document.document) } : known.get(row.id)
     if (entry) next.set(row.id, entry)
   }
   if (next.size > 0) kept.set(orgId, next)

@@ -855,7 +855,7 @@ registerConnectors(definitions, {
     text: { fr: "… Conditions du service : {terms}", en: "… Service terms: {terms}" },
     checks: [{ id: "read", label: { fr: "…", en: "…" } }],
     button: { fr: "Relier", en: "Connect" },
-    // Ensemble, dès qu'un connecteur branché déclare `terms: { none: … }`.
+    // Pour un service sans conditions connues ; toujours exigés, un connecteur privé pouvant être dans ce cas.
     textWithoutTerms: { fr: "…", en: "…" },
     checksWithoutTerms: [{ id: "read", label: { fr: "…", en: "…" } }],
   },
@@ -867,6 +867,8 @@ registerConnectors(definitions, {
 - **Conditions du service** : chaque connecteur ainsi branché porte `terms: { url, checkedOn }`, ou `terms: { none: "open_data" }`,
   `{ none: "no_terms" }` ou `{ none: "not_found" }` (page introuvable : le texte se montre sans lien). Les connecteurs partagés les reçoivent de leur bibliothèque ; ajoutez-les aux vôtres
   (`{ ...definition, terms }`). Sans elles, **l'application ne démarre pas**, et l'erreur nomme le connecteur.
+- **Connecteurs privés** : le même texte. L'équipe plateforme donne les conditions du service quand elle enregistre la définition
+  (`connector.terms: { url, checked_on }`, ou `{ none }`) ; ceux enregistrés sans elles restent servis, sous le texte sans lien.
 - **Session web** : seule la personne accepte. Les routes qui branchent refusent le jeton d'un assistant (`web_session_required`).
   Avec `PLATFORM_OIDC_ISSUER`, posez `PLATFORM_OIDC_CLIENT_ID`, le client de votre connexion web : sans lui, ou si vos jetons ne
   portent ni `client_id` ni `azp`, **ces routes refusent tout le monde** dès qu'un texte est déclaré, et le log le dit. Il en va de même

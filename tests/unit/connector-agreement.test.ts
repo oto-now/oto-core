@@ -2,6 +2,7 @@
 // Le texte à accepter avant tout branchement (`agreement`, `connecteurs-et-comptes.md` § Texte à accepter), à la
 // déclaration, sans base : le texte de l'hôte et ses repères, les conditions du service, ce que l'hôte ajoute par
 // connecteur ; à qui il se demande ; sa version, qui suit tout ce qui s'affiche. Au premier refus, rien n'est déclaré.
+import { termsCases } from "@otomata_tech/connectors/terms-cases"
 import { afterEach, describe, expect, it } from "vitest"
 import type { AgreementDetails } from "../../packages/plateforme/schemas"
 import { declaredConnector } from "../../packages/plateforme/server/catalog/connector-source"
@@ -12,7 +13,7 @@ import { registerConnectors, type ConnectorOptions } from "../../packages/platef
 import type { ConnectorDefinition } from "../../packages/plateforme/server/connectors/definition"
 import { agreementOf, AGREEMENT, consentConnector, describedConnector, fakeHostedLinks, hostedConnector, keyOrSignInConnector, TERMS, TEST_APPLICATION, twoAccessConnector } from "../factories/described-connector"
 
-const WITHOUT: Partial<Agreement> = { textWithoutTerms: { fr: "Texte sans lien.", en: "Text without a link." }, checksWithoutTerms: [{ id: "right", label: { fr: "J'ai le droit", en: "I may" } }] }
+const WITHOUT = { textWithoutTerms: AGREEMENT.textWithoutTerms, checksWithoutTerms: AGREEMENT.checksWithoutTerms }
 const crm = (terms?: unknown): ConnectorDefinition => ({ ...describedConnector(), terms: terms as ConnectorTerms })
 const declare = (agreement: unknown, definitions: ConnectorDefinition[] = [crm(TERMS)], more: ConnectorOptions = {}) => registerConnectors(definitions, { agreement: agreement as Agreement, ...more })
 const both = (fr: string, en = fr) => ({ fr, en })
@@ -37,20 +38,20 @@ describe("the agreement of the host, at the declaration", () => {
     ["the link twice", { ...AGREEMENT, text: both("{terms} {terms}") }, "exactly once in text (fr)."],
     ["the link in a box", { ...AGREEMENT, checks: [{ id: "read", label: both("{terms}") }] }, "agreement has {terms} outside text (fr)."],
     ["the service named nowhere", { ...AGREEMENT, title: both("Relier") }, "agreement needs {service}, the name of the connector, in title or text (fr)."],
-    ["a text without terms alone", { ...AGREEMENT, textWithoutTerms: WITHOUT.textWithoutTerms }, "agreement needs textWithoutTerms and checksWithoutTerms together, or neither."],
-    ["a text without terms that cites them", { ...AGREEMENT, ...WITHOUT, textWithoutTerms: both("{terms}") }, "agreement has {terms} outside text (fr)."],
+    ["no text for a service without terms", { ...AGREEMENT, textWithoutTerms: undefined }, "agreement needs textWithoutTerms, for a service without terms, in fr and en"],
+    ["no box for a service without terms", { ...AGREEMENT, checksWithoutTerms: undefined }, "agreement needs 1 to 10 checksWithoutTerms."],
+    ["a text without terms that cites them", { ...AGREEMENT, textWithoutTerms: both("{terms}") }, "agreement has {terms} outside text (fr)."],
   ])("should refuse %s, and declare nothing", (_, agreement, message) => {
     expect(() => declare(agreement)).toThrow(message)
     expect(declaredConnector("crm")).toBeNull()
   })
 
   it("should compose one text for each connector: its name, the address of its terms, and the words of a service without terms", () => {
-    declare({ ...AGREEMENT, ...WITHOUT }, [crm(TERMS), { ...describedConnector("open"), label: "Open $& Data", terms: { none: "open_data" } }])
+    declare(AGREEMENT, [crm(TERMS), { ...describedConnector("open"), label: "Open $& Data", terms: { none: "open_data" } }])
     expect(agreementOf("crm").content).toEqual({ title: both("Relier Crm", "Connect Crm"), text: both(`Texte. Conditions : ${TERMS.url}`, `Text. Terms: ${TERMS.url}`), checks: AGREEMENT.checks, button: AGREEMENT.button, service: "Crm", terms: TERMS.url, details: null })
     expect(agreementOf("open").content).toMatchObject({ title: { fr: "Relier Open $& Data" }, text: WITHOUT.textWithoutTerms, checks: WITHOUT.checksWithoutTerms, terms: null })
-    declare({ ...AGREEMENT, ...WITHOUT }, [crm({ none: "not_found" })])
+    declare(AGREEMENT, [crm({ none: "not_found" })])
     expect(agreementOf("crm").content).toMatchObject({ text: WITHOUT.textWithoutTerms, checks: WITHOUT.checksWithoutTerms, terms: null })
-    expect(() => declare(AGREEMENT, [crm({ none: "no_terms" })])).toThrow("agreement needs textWithoutTerms and checksWithoutTerms: crm has no address of terms to link to.")
   })
 
   it("should compose a whole text of a host, its sentence on the terms and its box shorter for a service without any", () => {
@@ -128,44 +129,12 @@ describe("who is asked", () => {
   })
 })
 
-// Les cas communs de la bibliothèque des connecteurs partagés, recopiés : `termsCases`, qu'elle exporte, les remplacera quand
-// la version épinglée le portera.
+// Les cas communs de la bibliothèque des connecteurs partagés, puis ceux du paquet.
 const PAGE = "https://www.example.com/terms"
 const on = (url: unknown, checkedOn: unknown = "2026-12-29") => ({ url, checkedOn })
-const TERMS_ACCEPTED: [string, unknown][] = [
-  ["page", on("https://www.example.com/legal/terms")],
-  ["root of a domain", on("https://terms.example.com")],
-  ["query that names the page", on("https://example.com/legal?doc=msa")],
-  ["encoded character", on("https://example.com/conditions-g%C3%A9n%C3%A9rales.pdf")],
-  ["three hundred characters", on(`https://www.example.com/${"a".repeat(276)}`)],
-  ["open data", { none: "open_data" }],
-  ["no terms", { none: "no_terms" }],
-  ["terms not found", { none: "not_found" }],
-]
+const TERMS_ACCEPTED = termsCases.accepted.map(({ name, terms }): [string, unknown] => [name, terms])
 const TERMS_REFUSED: [string, unknown][] = [
-  ["empty", {}],
-  ["without the day", { url: PAGE }],
-  ["without the address", { checkedOn: "2026-12-29" }],
-  ["address and none", { ...on(PAGE), none: "no_terms" }],
-  ["unknown key", { ...on(PAGE), title: "Terms" }],
-  ["address not a text", on(3)],
-  ["none unknown", { none: "to_be_read" }],
-  ["too long", on(`https://www.example.com/${"a".repeat(277)}`)],
-  ["space", on("https://www.example.com/our terms")],
-  ["accent", on("https://www.example.com/conditions-générales")],
-  ["cyrillic domain", on("https://www.ex\u0430mple.com/terms")],
-  ["http", on("http://www.example.com/terms")],
-  ["credentials", on("https://www.example.com@terms.example.net/")],
-  ["port", on("https://www.example.com:8443/terms")],
-  ["ip address", on("https://192.0.2.1/terms")],
-  ["encoded domain", on("https://xn--exmple-cua.com/terms")],
-  ["capitals in the domain", on("https://www.Example.com/terms")],
-  ["single label", on("https://localhost/terms")],
-  ["fragment", on("https://www.example.com/terms#section-2")],
-  ["tracking", on(`${PAGE}?utm_source=footer`)],
-  ["day in another order", on(PAGE, "29/12/2026")],
-  ["day that does not exist", on(PAGE, "2026-02-30")],
-  // Hors des cas communs.
+  ...termsCases.refused.map(({ name, terms }): [string, unknown] => [name, terms]),
   ["null", null],
   ["the key of the description file", { url: PAGE, checked_on: "2026-12-29" }],
   ["script", on("javascript:alert(1)")],
@@ -175,7 +144,7 @@ const TERMS_REFUSED: [string, unknown][] = [
 
 describe("the terms of a service, in the definition", () => {
   it.each(TERMS_ACCEPTED)("should admit: %s", (_, terms) => {
-    declare({ ...AGREEMENT, ...WITHOUT }, [crm(terms)])
+    declare(AGREEMENT, [crm(terms)])
     expect(agreementOf("crm").content.terms).toBe((terms as { url?: string }).url ?? null)
   })
 
