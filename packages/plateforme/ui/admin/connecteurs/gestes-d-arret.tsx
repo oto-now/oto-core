@@ -2,7 +2,7 @@
 // supprimer, retirer tous les accès donnés chez le tiers, pour qui le gère ; bloquer ou débloquer son outil, pour un
 // administrateur. Module à part : le détail dépassait sa taille.
 import type { ReactNode } from "react"
-import type { AccountView, ConnectorAccountForm, DeactivationImpact } from "../../../schemas"
+import type { AccountView, ConnectorAccountForm, DeactivationImpact, ShownProvider } from "../../../schemas"
 import { ActionPlateforme } from "../../components/action-plateforme"
 import { pasUneInterdiction, questionDeDesactivationDuCompte } from "../textes"
 import { BlocageDeLOutil, DeblocageDeLOutil } from "./blocage-de-l-outil"
@@ -26,9 +26,9 @@ function Ligne({ titre, texte, children }: { titre: string; texte: string; child
 /** Ce qu'un administrateur lit et fait de l'outil d'un connecteur : son blocage pour toute l'organisation. */
 export type GouvernanceDeLOutil = { impact: DeactivationImpact | undefined; actif: boolean }
 
-type GestesDArretProps = { compte: AccountView; formulaire: ConnectorAccountForm | undefined; outil: string; moi: string; partages: PartagesDuCompte | undefined; fermer: string; bloquePar: Blocage; gouvernance: GouvernanceDeLOutil | undefined }
+type GestesDArretProps = { compte: AccountView; formulaire: ConnectorAccountForm | undefined; outil: string; moi: string; partages: PartagesDuCompte | undefined; fermer: string; bloquePar: Blocage; gouvernance: GouvernanceDeLOutil | undefined; prestataire: ShownProvider | undefined }
 
-export function GestesDArret({ compte, formulaire, outil, moi, partages, fermer, bloquePar, gouvernance }: GestesDArretProps) {
+export function GestesDArret({ compte, formulaire, outil, moi, partages, fermer, bloquePar, gouvernance, prestataire }: GestesDArretProps) {
   const gere = compte.viewerLevel === "manage"
   // Un compte connecté par consentement : une clé, elle, se retire chez le tiers qui l'a émise.
   const deconnectable = gere && compte.mode === "reel" && connexionDe(formulaire) === "consentement"
@@ -68,7 +68,7 @@ export function GestesDArret({ compte, formulaire, outil, moi, partages, fermer,
       )}
       {gouvernance && bloquePar !== null && (
         <Ligne titre={`Débloquer ${outil} pour l'organisation`} texte="Ses connecteurs repartent tels quels.">
-          <DeblocageDeLOutil connecteur={compte.connector} outil={outil} ancre={ANCRE_DE_L_ETAT} />
+          <DeblocageDeLOutil connecteur={compte.connector} outil={outil} prestataire={prestataire} ancre={ANCRE_DE_L_ETAT} />
         </Ligne>
       )}
     </>

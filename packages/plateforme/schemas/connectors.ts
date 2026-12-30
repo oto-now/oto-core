@@ -6,6 +6,7 @@
 import * as z from "zod/v4"
 import { agreementAcceptanceSchema, type ConnectionTerms } from "./agreement"
 import { PLATFORM_API_PREFIX } from "./api"
+import type { ShownProvider } from "./connector-provider"
 import type { AccountLevelName } from "./rules"
 
 /** La contrainte de `connector_activations.connector` (E01-S06) ; aussi les clés de `host_seats_max` (`limits.ts`). */
@@ -42,6 +43,9 @@ export type AccountMode = z.infer<typeof accountModeSchema>
 
 /** Le connecteur visé : l'activer, le désactiver, lister ses comptes utilisables. */
 export const connectorRefSchema = z.object({ connector: connectorNameSchema })
+
+/** Adopter ou débloquer un connecteur ; `providerDigest` : l'empreinte du texte que la personne a lu sur son prestataire (`providers` de l'hôte). */
+export const activateConnectorSchema = connectorRefSchema.extend({ providerDigest: z.string().max(64).optional() })
 
 /** Le siège d'une personne sur un connecteur à clé de l'hôte : la désigner, retirer sa désignation. */
 export const connectorSeatSchema = z.object({ connector: connectorNameSchema, userId: z.uuid() })
@@ -342,6 +346,8 @@ export type OrgConnector = {
   accountModes: AccountMode[]
   /** `true` : ses comptes sont personnels et ne se partagent jamais ; l'écran ne propose aucun partage. Absent sinon. */
   accountsNeverShared?: true
+  /** Le prestataire par qui passe le connecteur, déclaré par l'hôte (`providers`) : l'ouvrir demande l'empreinte de ce texte. Absent sinon. */
+  provider?: ShownProvider
 }
 
 /**
@@ -670,7 +676,8 @@ export type ConnectionStepView =
       others?: ConnectAccessChoice[]
     } & ConnectionTerms)
   | ({ kind: "account_key"; connector: string; label: string; space: string; account: AccountView; form: ConnectorAccountForm } & ConnectionTerms)
-  | { kind: "activate"; connector: string; label: string; space: string }
+  /** `provider` : le prestataire par qui passe le connecteur (`OrgConnector.provider`), que la page montre au-dessus de son bouton. */
+  | { kind: "activate"; connector: string; label: string; space: string; provider?: ShownProvider }
   | { kind: "ask_admin"; connector: string; label: string; space: string; url: string; administrators: { name: string }[]; others?: ConnectAccessChoice[] }
   | { kind: "choose_access"; connector: string; label: string; accesses: ConnectAccessChoice[] }
 

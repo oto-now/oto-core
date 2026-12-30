@@ -22,7 +22,7 @@ import { Radio, RadioGroup } from "../../ds/react/radio"
 import type { SujetsDeRegle } from "../../equipes/types"
 import { useHote } from "../../hote/navigation"
 import { LogoDOrganisation } from "../../marque/logo-d-organisation"
-import { DeblocageDeLOutil } from "./blocage-de-l-outil"
+import { DeblocageDeLOutil, PrestataireDeLOutil } from "./blocage-de-l-outil"
 import { ANCRE_DU_CATALOGUE, CatalogueDeLAjout, type GouvernanceDesOutils } from "./catalogue-de-l-ajout"
 import type { CompteExistant, FaconDeLOutil, Nommage, OutilAAjouter } from "./catalogue-des-connecteurs"
 import { ConnexionChezLeTiers } from "./connexion-chez-le-tiers"
@@ -103,7 +103,7 @@ function AAdopter({ outil, gouvernance }: { outil: OutilAAjouter; gouvernance: G
     <Alert
       tone="review"
       title={`${outil.libelle} est payé par la clé de l'application : un administrateur l'adopte avant tout ajout.`}
-      actions={gouvernance ? <DeblocageDeLOutil connecteur={outil.connecteur} outil={outil.libelle} adopter ancre={ANCRE_DU_CATALOGUE} /> : undefined}
+      actions={gouvernance ? <DeblocageDeLOutil connecteur={outil.connecteur} outil={outil.libelle} adopter prestataire={outil.prestataire} ancre={ANCRE_DU_CATALOGUE} /> : undefined}
     >
       {gouvernance ? undefined : "Demandez à un administrateur de l'adopter."}
     </Alert>
@@ -176,6 +176,7 @@ function OutilChoisi({ outil: lOutil, equipes, nommage, ici, gouvernance, sujets
           </span>
         </div>
       </div>
+      {outil.prestataire && <PrestataireDeLOutil prestataire={outil.prestataire} />}
       <AAdopter outil={outil} gouvernance={gouvernance} />
       {!bloque && attente && <ApplicationAttendue outil={outil.libelle} etat={attente} administre={gouvernance !== undefined} />}
       {!bloque && retenue && lOutil.facons && lOutil.facons.length > 1 && <ChoixDeLaFacon facons={lOutil.facons} choisie={retenue.acces.nom} choisir={setChoisie} enEnvoi={enEnvoi} />}

@@ -378,7 +378,7 @@ export type ConnectorOptions = HostOptions & {
  * connecteur `oauth2_user` ; `options.consentReturnOrigin` : l'origine de retour commune des consentements ;
  * `options.privateOauthApplications` : l'application OAuth de connecteurs privés, par clé interne ;
  * `options.hostCredentials` : le lecteur des champs `holder: host` ; `options.hostedLinks` :
- * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.agreement`, `options.agreementDetails` et `options.sharesKeep` : le texte à accepter avant tout branchement (`agreement-text.ts`) ; `options.sharingNotices` : le rappel à confirmer avant de partager un compte ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
+ * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.agreement`, `options.agreementDetails` et `options.sharesKeep` : le texte à accepter avant tout branchement (`agreement-text.ts`) ; `options.sharingNotices` : le rappel à confirmer avant de partager un compte ; `options.providers` : le prestataire montré avant d'ouvrir un connecteur payé par l'hôte ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
  * serveur de l'hôte (`server-only.ts`) ; `options.filePickers` : le sélecteur de fichiers d'un connecteur (`file-picker.ts`) ; `options.backgroundRunner` : le déclencheur des travaux en tâche de fond ; tous
  * fournis par l'hôte. Au premier refus, `CatalogRegistrationError` et rien n'est déclaré ;
  * sinon la liste remplace toute la déclaration précédente (un rechargement à chaud ne double rien).
@@ -393,10 +393,10 @@ export function registerConnectors(definitions: readonly ConnectorDefinition[], 
   const privateApplications = checkedPrivateApplications(options.privateOauthApplications)
   const optionProblem = backgroundRunnerProblem(options.backgroundRunner) ?? consentReturnOriginProblem(options.consentReturnOrigin)
   if (optionProblem) throw new CatalogRegistrationError(optionProblem)
-  const { readers, ports, asked } = checkedHostGifts(definitions, options)
+  const { readers, ports, providers, asked } = checkedHostGifts(definitions, options)
   const [reminders, translations] = [checkedSharingNotices(definitions, options.sharingNotices), checkedTranslatedDescriptions(definitions, options.translatedDescriptions)]
   const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null })
-  const connectors = withAgreements(withHostSendLimits(definitions, options.sendLimits).map((definition) => ({ ...declared(definition, reserved, seen, gift(definition.name)), sharingNotice: reminders.get(definition.name) ?? null, translatedDescription: translations.get(definition.name) ?? null })), asked, ports.keys())
+  const connectors = withAgreements(withHostSendLimits(definitions, options.sendLimits).map((definition) => ({ ...declared(definition, reserved, seen, gift(definition.name)), sharingNotice: reminders.get(definition.name) ?? null, provider: providers.get(definition.name) ?? null, translatedDescription: translations.get(definition.name) ?? null })), asked, ports.keys())
   declareBackgroundRunner(options.backgroundRunner)
   replaceDeclaredConnectors(withFilePickers(withServerOnly(connectors, options.serverOnly), options.filePickers), options.consentReturnOrigin ?? null, privateApplications, asked.agreement)
 }

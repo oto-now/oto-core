@@ -102,7 +102,7 @@ function Bloque({ outil, moi, gouvernance }: BloqueProps) {
           <span className="oto-caption">{`Bloqué par ${qui}.${gouvernance ? "" : " Demandez à un administrateur si vous en avez besoin."}`}</span>
         </span>
       </span>
-      {gouvernance && <DeblocageDeLOutil connecteur={outil.connecteur} outil={outil.libelle} ancre={ANCRE_DU_CATALOGUE} />}
+      {gouvernance && <DeblocageDeLOutil connecteur={outil.connecteur} outil={outil.libelle} prestataire={outil.prestataire} ancre={ANCRE_DU_CATALOGUE} />}
     </li>
   )
 }

@@ -3,7 +3,7 @@
 // et autant de façons de s'y connecter), avec la façon de s'y connecter et les propriétaires qu'elle peut choisir.
 // Module sans « use client » : l'écran, rendu par le serveur, le calcule et ne passe à la fenêtre que des données. Sans
 // lui, la fenêtre proposerait un ajout que le service refuse (un propriétaire non admis, un outil sans port chez le tiers).
-import { connectorLogoAddress, normalizeTitle, type AccountMode, type AccountOwnerChoices, type ConnectorAccountForm, type OrgConnector } from "../../../schemas"
+import { connectorLogoAddress, normalizeTitle, type AccountMode, type AccountOwnerChoices, type ConnectorAccountForm, type OrgConnector, type ShownProvider } from "../../../schemas"
 import { connexionDe, faconDeLAcces, type BloqueurDeLOutil, type Connexion } from "./etat-du-compte"
 
 type Proprietaire = ConnectorAccountForm["ownerKinds"][number]
@@ -51,6 +51,8 @@ export type OutilAAjouter = {
   connectes: number
   /** Ses comptes sont personnels et ne se partagent jamais (`OrgConnector.accountsNeverShared`) : la fiche ne propose aucun partage. */
   jamaisPartage?: true
+  /** Le prestataire par qui l'outil passe (`OrgConnector.provider`) : dit dans la fiche, et avant de l'adopter ou de le débloquer. */
+  prestataire?: ShownProvider
   formulaire: ConnectorAccountForm | null
 }
 
@@ -125,6 +127,7 @@ export function outilsAAjouter(connecteurs: readonly OrgConnector[], formulaires
           mesComptes: miens.map((un) => un.id),
           connectes: miens.filter((un) => un.fonctionne).length,
           ...(connecteur.accountsNeverShared ? { jamaisPartage: true as const } : {}),
+          ...(connecteur.provider ? { prestataire: connecteur.provider } : {}),
         },
       ]
     })

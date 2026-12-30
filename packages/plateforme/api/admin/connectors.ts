@@ -28,12 +28,14 @@ function connectorOrNull({ params }: { params: string[] }): string | null {
   return parsed.success ? parsed.data.connector : null
 }
 
+/** `{ providerDigest? }` : l'empreinte du texte montré, exigée pour un connecteur dont l'hôte nomme le prestataire (`409 needs_confirmation`, raison `provider_notice`, le texte et son empreinte). */
 export const activationRoute: Route = {
   params: 3,
   fixed: ACTIVATION,
   target: connectorOrNull,
-  async handle({ db, identity, params }) {
-    const { connector, gesture } = await activateConnectorGesture(db, identity, { connector: params[1] })
+  async handle({ db, identity, params, body }) {
+    const providerDigest = isJsonObject(body) ? body.providerDigest : undefined
+    const { connector, gesture } = await activateConnectorGesture(db, identity, { connector: params[1], providerDigest })
     // Le journal distingue l'adoption d'un connecteur jamais touché du déblocage d'un connecteur bloqué.
     return { status: 200, data: { connector, gesture }, journal: { target: connector.connector, args: { gesture } } }
   },

@@ -5,14 +5,15 @@
 // « Bloquer… » dans la zone « Arrêter » du détail d'un connecteur. Les deux ouvrent la même confirmation, qui liste les
 // effets lus dans `DeactivationImpact` (les connecteurs que l'administrateur voit, les procédures publiées qui appellent
 // l'outil), puis ferment l'outil (`DELETE admin/connectors/<nom>/activation`, la fermeture du moteur, inchangée).
-// « Débloquer » le rouvre (`POST …/activation`), grisé au plafond d'outils de l'offre. Sans ce module, la carte et le
+// « Débloquer » le rouvre (`POST …/activation`), « Adopter » l'ouvre ; tous deux montrent d'abord le prestataire que l'hôte
+// déclare pour l'outil. Sans ce module, la carte et le
 // détail écriraient chacun leur confirmation, et le même blocage se dirait de deux façons.
 import { useRef, useState, type ReactNode } from "react"
 import { Info } from "@phosphor-icons/react/dist/csr/Info"
 import { Lock } from "@phosphor-icons/react/dist/csr/Lock"
 import { Prohibit } from "@phosphor-icons/react/dist/csr/Prohibit"
 import { TreeStructure } from "@phosphor-icons/react/dist/csr/TreeStructure"
-import type { DeactivationImpact } from "../../../schemas"
+import type { DeactivationImpact, ShownProvider } from "../../../schemas"
 import { appelerPlateforme } from "../../api/client"
 import { messageDErreur } from "../../api/messages"
 import { ActionPlateforme } from "../../components/action-plateforme"
@@ -164,15 +165,96 @@ type DeblocageProps = {
   outil: string
   /** Un outil payé par la clé de l'application, jamais adopté : « Adopter » au lieu de « Débloquer », le même geste. */
   adopter?: boolean
+  /** Le prestataire que l'hôte déclare (`OrgConnector.provider`) : montré avant le geste ; absent, le geste part au clic. */
+  prestataire?: ShownProvider
   ancre: string
 }
 
+/** Le prestataire par qui l'outil passe, dans les mots de l'hôte : sur la fiche de l'outil et le détail d'un connecteur, pour qui les ouvre. */
+export function PrestataireDeLOutil({ prestataire: { title, description } }: { prestataire: ShownProvider }) {
+  return (
+    <p className="oto-caption">
+      {title.fr}
+      <br />
+      {description.fr}
+    </p>
+  )
+}
+
 /**
- * « Débloquer » : l'outil rouvert pour l'organisation, sans question (réversible), sans plafond : le nombre d'outils
- * n'est plus limité. « Adopter » pour un outil payé par la clé de l'application, qu'aucun administrateur n'a adopté.
+ * Adopter ou débloquer un outil qui passe par un prestataire : le texte de l'hôte se lit avant l'envoi, la phrase
+ * d'autorisation juste au-dessus du bouton. L'envoi porte l'empreinte de ce texte (`providerDigest`), que le service exige.
  */
-export function DeblocageDeLOutil({ connecteur, outil, adopter = false, ancre }: DeblocageProps) {
+function OuvertureParUnPrestataire({ connecteur, outil, adopter, prestataire, ancre }: Required<DeblocageProps>) {
+  const rafraichir = useRafraichir()
+  const [ouvert, setOuvert] = useState(false)
+  const [envoi, setEnvoi] = useState(false)
+  const [erreur, setErreur] = useState("")
+  const racine = useRef<HTMLSpanElement>(null)
+  const geste = `${adopter ? "Adopter" : "Débloquer"} ${outil}`
+  const idDuTexte = `prestataire-de-${connecteur}`
+
+  async function ouvrir() {
+    setEnvoi(true)
+    setErreur("")
+    const reponse = await appelerPlateforme({ methode: "POST", ressource: `admin/connectors/${encodeURIComponent(connecteur)}/activation`, corps: { providerDigest: prestataire.digest } })
+    setEnvoi(false)
+    if (reponse.erreur) return setErreur(messageDErreur(reponse.erreur))
+    setOuvert(false)
+    rafraichir()
+    // La relecture emporte le bouton : le focus attend au titre.
+    queueMicrotask(() => replierLeFocusSur(ancre, racine.current))
+  }
+
+  function demander() {
+    setErreur("")
+    setOuvert(true)
+  }
+
+  return (
+    <span ref={racine} className="contents">
+      <Button variant="secondary" aria-label={geste} onClick={demander}>
+        {adopter ? "Adopter" : "Débloquer"}
+      </Button>
+      {ouvert && (
+        <ConfirmDialog
+          open
+          role="alertdialog"
+          aria-describedby={idDuTexte}
+          title={prestataire.title.fr}
+          size="md"
+          onCancel={() => setOuvert(false)}
+          footer={
+            <>
+              <Button variant="secondary" onClick={() => setOuvert(false)}>
+                Annuler
+              </Button>
+              <Button variant="primary" onClick={() => void ouvrir()} disabled={envoi} aria-busy={envoi}>
+                {geste}
+              </Button>
+            </>
+          }
+        >
+          <div className="flex flex-col gap-3">
+            <div id={idDuTexte} className="flex flex-col gap-3">
+              <p>{prestataire.description.fr}</p>
+              <p>{prestataire.authorization.fr}</p>
+            </div>
+            {erreur && <Alert tone="fail" title={erreur} />}
+          </div>
+        </ConfirmDialog>
+      )}
+    </span>
+  )
+}
+
+/**
+ * « Débloquer » : l'outil rouvert pour l'organisation, sans question (réversible) sauf un prestataire à montrer
+ * (`OuvertureParUnPrestataire`), sans plafond : le nombre d'outils n'est plus limité. « Adopter » pour un outil payé par la clé de l'application, qu'aucun administrateur n'a adopté.
+ */
+export function DeblocageDeLOutil({ connecteur, outil, adopter = false, prestataire, ancre }: DeblocageProps) {
   const libelle = adopter ? "Adopter" : "Débloquer"
+  if (prestataire) return <OuvertureParUnPrestataire connecteur={connecteur} outil={outil} adopter={adopter} prestataire={prestataire} ancre={ancre} />
   return (
     <ActionPlateforme
       libelle={libelle}

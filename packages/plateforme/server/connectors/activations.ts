@@ -9,9 +9,10 @@
 // Repris d'Oto : rien. Retiré : l'activation « prochaine session », les kits (architecture § 10) et le plafond
 // `connectors_max` (connecteurs ouverts par défaut).
 import { connectorRefSchema, type DeactivationImpact, type OrgConnector } from "../../schemas"
+import { activateConnectorSchema } from "../../schemas/connectors"
 import { ACCESS_LEVELS, accountLevels, administratorNames, isOrgAdmin, nodeLevels, type AccessLevel, type AccountLevel } from "../access"
 import type { CatalogFunction } from "../catalog/define"
-import { accountsNeverShared, declaredConnector, type ConnectorScope } from "../catalog/connector-source"
+import { accountsNeverShared, declaredConnector, providerOf, type ConnectorScope } from "../catalog/connector-source"
 import { ACT_SUFFIX, catalogFunctions, instanceScope, NATIVE_CONNECTOR } from "../catalog/registry"
 import type { PlatformDb } from "../db"
 import { memberDirectory, type DirectoryEntry } from "../directory"
@@ -23,6 +24,7 @@ import type { Tx } from "../sql"
 import { barrierIn, lockActivation, paidByHostKey, type ConnectorBarrier } from "./adoption"
 import { keepDeclaredConnector } from "./declaration"
 import { creatableModes } from "./modes"
+import { keepProviderAuthorization, providerRefusal } from "./provider-notice"
 
 /** Une ligne d'activation ; `updated_at` lu par `to_json`, en texte ISO comme PostgREST le rendait (AC-x2). */
 type ActivationRow = { connector: string; state: string; activated_by: string | null; closed_by: string | null; updated_at: string }
@@ -126,6 +128,7 @@ function connectorView(
   // Le logo d'un connecteur privé n'est pas lu : seul celui d'un connecteur de l'instance a son domaine.
   const instance = declaredConnector(connector)?.definition
   const logoDomain = instance?.logoDomain
+  const provider = providerOf(connector)
   return {
     connector,
     label: definition?.label ?? connector,
@@ -141,6 +144,7 @@ function connectorView(
     closedBy: closed && row !== null ? closer(row.closed_by) : null,
     accountModes: creatableModes(connector),
     ...(accountsNeverShared(connector) ? { accountsNeverShared: true as const } : {}),
+    ...(provider ? { provider } : {}),
   }
 }
 
@@ -189,7 +193,9 @@ async function checkedConnector(db: PlatformDb, identity: Identity, input: unkno
 /**
  * Débloque ou adopte un connecteur (administrateur). Déjà actif : rien n'est écrit, la date d'activation reste ;
  * sinon la ligne est créée ou repassée à `active`, au nom de l'appelant (AC1). Aucun plafond : le nombre de connecteurs
- * d'une organisation n'est plus limité.
+ * d'une organisation n'est plus limité. Un connecteur dont l'hôte nomme le prestataire (`providers`) ne s'ouvre qu'avec
+ * l'empreinte du texte en vigueur (`providerDigest`) : absente ou autre, `needs_confirmation` (raison `provider_notice`), le
+ * texte à montrer, et rien n'est écrit ; ouvert, la trace s'écrit avec la ligne. Déjà actif, rien n'est demandé ni gardé.
  */
 export async function activateConnector(db: PlatformDb, identity: Identity, input: unknown): Promise<OrgConnector> {
   return (await activateConnectorGesture(db, identity, input)).connector
@@ -203,20 +209,26 @@ export type ActivationGesture = "adopted" | "unblocked" | "unchanged"
 
 /** `activateConnector`, avec ce qu'il a fait (`ActivationGesture`), décidé sur la ligne lue sous le verrou exclusif. */
 export async function activateConnectorGesture(db: PlatformDb, identity: Identity, input: unknown): Promise<{ connector: OrgConnector; gesture: ActivationGesture }> {
-  const { connector, functions, scope } = await checkedConnector(db, identity, input)
+  const parsed = activateConnectorSchema.safeParse(input)
+  if (!parsed.success) throw invalidInput(parsed.error)
+  const { connector, functions, scope } = await checkedConnector(db, identity, parsed.data)
   const orgId = identity.org.id
+  const provider = providerOf(connector)
   // La ligne lue, puis écrite si elle n'est pas active, dans la même transaction, sous le verrou de l'activation.
   const { row, gesture } = await inTransaction(db, "activateConnector: connector_activations", async (sql) => {
     await lockActivation(sql, orgId, connector, "exclusive")
     const current = await activationRow(sql, orgId, connector)
     if (current?.state === "active") return { row: current, gesture: "unchanged" as const }
+    if (provider && parsed.data.providerDigest !== provider.digest) throw providerRefusal(provider)
     await keepDeclaredConnector(sql, connector, scope)
     const [written] = await sql<ActivationRow[]>`
       insert into platform.connector_activations (org_id, connector, state, activated_by)
       values (${orgId}, ${connector}, 'active', ${identity.user.id})
       on conflict (org_id, connector) do update set state = excluded.state, activated_by = excluded.activated_by, closed_by = null
       returning connector, state, activated_by, closed_by, to_json(updated_at) as updated_at`
-    return { row: written, gesture: current ? ("unblocked" as const) : ("adopted" as const) }
+    const gesture = current ? ("unblocked" as const) : ("adopted" as const)
+    if (provider) await keepProviderAuthorization(sql, identity, { connector, gesture }, provider)
+    return { row: written, gesture }
   }, "server")
   return { connector: connectorView(connector, functions, row, { directory: await memberDirectory(db, orgId), scope }), gesture }
 }

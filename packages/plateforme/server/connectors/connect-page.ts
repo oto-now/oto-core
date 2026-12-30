@@ -14,7 +14,7 @@ import { ownerNames } from "../directory"
 import { invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { connectorScopeFor } from "../private-connectors/served"
-import type { ConnectorScope } from "../catalog/connector-source"
+import { providerOf, type ConnectorScope } from "../catalog/connector-source"
 import { accountAccess, openAccesses } from "./accesses"
 import { connectorForms } from "./account-secret"
 import { accountOwner } from "./account-rows"
@@ -58,7 +58,10 @@ export async function connectionStep(db: PlatformDb, identity: Identity, input: 
     return { kind: "authorize", gesture: "oauth", ...base, application: { state, url, administrators: plan.application.administrators } }
   }
   if (!plan.byCaller) return { kind: "ask_admin", ...base, url: plan.url, administrators: plan.administrators, ...offered }
-  if (plan.gesture === "admin_activation") return { kind: "activate", ...base }
+  if (plan.gesture === "admin_activation") {
+    const provider = providerOf(plan.connector)
+    return { kind: "activate", ...base, ...(provider ? { provider } : {}) }
+  }
   // Le texte de l'hôte à accepter avant ce geste, clé, consentement ou branchement ; rien quand la personne l'a déjà fait.
   const asked = plan.access ? await termsToAccept(db, identity, plan.access) : {}
   if (plan.gesture === "oauth" || plan.gesture === "hosted_link") {

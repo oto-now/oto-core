@@ -20,6 +20,8 @@ const PAR_RAISON = new Map<string, string>([
   ["forbidden/never_shared", "Ce connecteur est personnel : il ne se partage pas. Chacun connecte son propre compte."],
   // Un compte à effacer dont l'autorisation chez le tiers ne peut pas être retirée d'ici : tout est resté en place.
   ["not_enabled/revocation_unavailable", "Ce compte ne peut pas être déconnecté d'ici pour le moment. Rien n'a été supprimé ; vous pouvez le désactiver."],
+  // La page date d'un texte absent ou changé depuis : relue, elle montre celui en vigueur avant le geste.
+  ["needs_confirmation/provider_notice", "Le texte sur le prestataire de cet outil a changé. Rechargez la page pour le lire avant d'ouvrir l'outil."],
   ["invalid_arguments/reserved_slug", "Ce nom est réservé : choisissez-en un autre."],
 ])
 

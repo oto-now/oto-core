@@ -59,6 +59,7 @@ export {
   disableAccountSchema,
 } from "./connectors"
 export type { AccountChange, AccountDisconnection, AuthorizationWithdrawal, AccountMode, AccountSecretInput, ConnectAccessChoice, ConnectionStepView, ConnectorApplicationInput, ConnectorConnectArgs, ConnectorProbeInput } from "./connectors"
+export type { ConnectorProvider, ShownProvider } from "./connector-provider"
 export type { AgreementAcceptance, AgreementDetails, AgreementShare, AgreementView, ConnectionTerms } from "./agreement"
 // L'écran « Connecteur personnalisé » de l'équipe plateforme : ses envois et ce que ses portes rendent.
 export { OPENAPI_DOCUMENT_BYTES_MAX, privateConnectorRestoreSchema, privateConnectorSourceSchema, privateConnectorWriteSchema } from "./private-connectors"
@@ -223,8 +224,7 @@ export type { Language } from "./brand"
 // MCP admin (E08-S06) : propriétaires et sujets en références plates (N1) ; règles d'un compte.
 export { accountOwnerRefSchema, accountSubjectRefSchema, ownerRefSchema, subjectRefSchema } from "./admin"
 export type { OwnerRef } from "./admin"
-export { ACCOUNT_LEVEL_NAMES, setAccountRuleSchema } from "./rules"
-export type { AccountLevelName, AccountRuleSubject, AccountShareEventView } from "./rules"
+export { ACCOUNT_LEVEL_NAMES, setAccountRuleSchema, type AccountLevelName, type AccountRuleSubject, type AccountShareEventView } from "./rules"
 // La supervision de la plateforme (N9) : la liste des organisations que l'équipe plateforme lit sans accès daté.
 export { SUPERVISION_DAYS } from "./supervision"
 export type { SupervisedAccounts, SupervisedDetails, SupervisedMember, SupervisedOrg, WithheldOrg } from "./supervision"
