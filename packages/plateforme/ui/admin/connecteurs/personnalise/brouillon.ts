@@ -24,6 +24,10 @@ export type Brouillon = {
   adresse: string
   api: string
   auth: Auth
+  /** Les conditions du service ; absentes : rien n'est encore dit. */
+  conditions: PrivateConnectorDraft["terms"]
+  /** L'application demande un accord avant de brancher un compte. */
+  conditionsDemandees: boolean
   base: number | null
   fonctions: FonctionDuBrouillon[]
   /** Les problèmes du connecteur, hors de ses fonctions. */
@@ -43,6 +47,7 @@ export type GesteDuBrouillon =
   | { geste: "proposer"; proposition: PrivateConnectorProposal }
   | { geste: "connecteur"; champ: ChampDuConnecteur; valeur: string }
   | { geste: "auth"; auth: Auth }
+  | { geste: "conditions"; conditions: PrivateConnectorDraft["terms"] }
   | { geste: "cocher"; rangs: readonly number[]; cochee: boolean }
   | { geste: "fonction"; rang: number; champ: ChampDeLaFonction; valeur: string }
   | { geste: "problemes"; problemes: readonly ConnectorProblem[] }
@@ -54,13 +59,15 @@ function exempleDe(definition: Record<string, unknown>): string {
   return typeof exemple === "object" && exemple !== null && "input" in exemple ? JSON.stringify(exemple.input, null, 2) : ""
 }
 
-function depuisLaProposition({ draft, base, problems, functions, skipped, skippedTotal }: PrivateConnectorProposal): Brouillon {
+function depuisLaProposition({ draft, termsAsked, base, problems, functions, skipped, skippedTotal }: PrivateConnectorProposal): Brouillon {
   return {
     espace: draft.namespace,
     libelle: draft.label,
     adresse: draft.base_url,
     api: draft.api_version,
     auth: draft.auth,
+    conditions: draft.terms,
+    conditionsDemandees: termsAsked,
     base,
     fonctions: functions.map((proposee, rang) => ({
       rang,
@@ -113,6 +120,8 @@ export function brouillonSuivant(precedent: Brouillon | null, geste: GesteDuBrou
       return { ...brouillon, [geste.champ]: geste.valeur, problemes: sansLaPlace(brouillon.problemes, PLACES[geste.champ]) }
     case "auth":
       return { ...brouillon, auth: geste.auth, problemes: sansLaPlace(brouillon.problemes, /^connector\.auth/) }
+    case "conditions":
+      return { ...brouillon, conditions: geste.conditions, problemes: sansLaPlace(brouillon.problemes, /^connector\.terms/) }
     case "cocher":
       return { ...brouillon, problemes: sansLaPlace(brouillon.problemes, /^functions$/), fonctions: brouillon.fonctions.map((fonction) => (geste.rangs.includes(fonction.rang) ? { ...fonction, cochee: geste.cochee } : fonction)) }
     case "fonction":
@@ -121,6 +130,9 @@ export function brouillonSuivant(precedent: Brouillon | null, geste: GesteDuBrou
       return avecLesProblemes(brouillon, geste.problemes)
   }
 }
+
+/** Les conditions du service ne se demandent que si un compte s'y branche, sous un accord de l'application. */
+export const demandeLesConditions = ({ conditionsDemandees, auth }: Pick<Brouillon, "conditionsDemandees" | "auth">): boolean => conditionsDemandees && auth.kind !== "none"
 
 /** Une fonction telle qu'elle part ; son exemple d'origine tant que la personne n'y a pas touché, `null` s'il est illisible. */
 function definitionDe({ proposee, nom, description, classe, exemple }: FonctionDuBrouillon): Record<string, unknown> | null {
@@ -144,7 +156,7 @@ export function envoiDuBrouillon(brouillon: Brouillon): { envoi: { draft: Privat
   if (illisibles.length > 0) return { problemes: illisibles }
   return {
     envoi: {
-      draft: { namespace: brouillon.espace.trim(), label: brouillon.libelle, base_url: brouillon.adresse, api_version: brouillon.api, auth: brouillon.auth, query_arrays: brouillon.listes, functions: definitions.filter((definition) => definition !== null) },
+      draft: { namespace: brouillon.espace.trim(), label: brouillon.libelle, base_url: brouillon.adresse, api_version: brouillon.api, auth: brouillon.auth, terms: demandeLesConditions(brouillon) ? brouillon.conditions : undefined, query_arrays: brouillon.listes, functions: definitions.filter((definition) => definition !== null) },
       base: brouillon.base,
     },
   }

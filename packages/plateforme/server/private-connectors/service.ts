@@ -16,6 +16,7 @@ import { connectorApplicationStates, type ApplicationState } from "./application
 import { isConsentBinding } from "./binding"
 import { PRIVATE_CONNECTOR_FORBIDDEN } from "./forbidden"
 import { secretOrigin } from "./served"
+import { agreementProblems } from "./terms"
 import { privateConnectorProblems, type PrivateConnectorProblem } from "./validation"
 
 /**
@@ -210,11 +211,13 @@ async function applicationFor(db: PlatformDb, identity: Identity, current: Priva
 
 /**
  * Le contrôle à blanc d'une définition, réservé à l'équipe plateforme : tous ses problèmes, et le connecteur servi
- * aujourd'hui sous son espace ; rien n'est écrit.
+ * aujourd'hui sous son espace ; rien n'est écrit. `restoring` : une version passée qu'on reprendrait, à qui l'accord de
+ * l'hôte ne demande rien de plus (`agreementProblems`).
  */
-export async function checkPrivateConnector(db: PlatformDb, identity: Identity, document: unknown): Promise<PrivateConnectorCheck> {
+export async function checkPrivateConnector(db: PlatformDb, identity: Identity, document: unknown, { restoring = false }: { restoring?: boolean } = {}): Promise<PrivateConnectorCheck> {
   requirePlatformTeam(identity)
-  return judged(db, identity, document)
+  const checked = await judged(db, identity, document)
+  return restoring ? checked : { ...checked, problems: [...checked.problems, ...agreementProblems(document)] }
 }
 
 /** Le refus de servir à nouveau une version purgée. */

@@ -104,8 +104,8 @@ async function draftedDefinition(db: PlatformDb, identity: Identity, { draft, ba
 }
 
 /** Le contrôle à blanc d'une définition, dit comme l'écran le montre. */
-async function verdictOf(db: PlatformDb, identity: Identity, document: Json, base: number | null): Promise<PrivateConnectorVerdict> {
-  const { namespace, problems, current, origin, application, tokenAddress } = await checkPrivateConnector(db, identity, document)
+async function verdictOf(db: PlatformDb, identity: Identity, { document, base, restoring }: { document: Json; base: number | null; restoring: boolean }): Promise<PrivateConnectorVerdict> {
+  const { namespace, problems, current, origin, application, tokenAddress } = await checkPrivateConnector(db, identity, document, { restoring })
   if (namespace !== null) requireBase(namespace, current?.version ?? null, base)
   if (problems.length > 0) return { problems, changes: null }
   const functions = functionsOf(document)
@@ -127,7 +127,7 @@ async function verdictOf(db: PlatformDb, identity: Identity, document: Json, bas
 export async function checkDraft(db: PlatformDb, identity: Identity, input: unknown): Promise<PrivateConnectorVerdict> {
   requirePlatformTeam(identity)
   const write = parsed(privateConnectorWriteSchema, input)
-  return verdictOf(db, identity, await draftedDefinition(db, identity, write), write.base)
+  return verdictOf(db, identity, { document: await draftedDefinition(db, identity, write), base: write.base, restoring: false })
 }
 
 /** Contrôle le retour à une version passée : ce qu'il changerait ; rien n'est écrit. */
@@ -136,7 +136,7 @@ export async function checkRestoration(db: PlatformDb, identity: Identity, names
   const { version, base } = parsed(privateConnectorRestoreSchema, input)
   const detail = await readPrivateConnector(db, identity, namespace, version)
   requireNotPurged(detail, version)
-  return verdictOf(db, identity, detail.document, base)
+  return verdictOf(db, identity, { document: detail.document, base, restoring: true })
 }
 
 type Written = { op: "save" | "restore"; outcome: PrivateConnectorOutcome; origin: string }

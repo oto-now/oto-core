@@ -6,6 +6,7 @@ import { createServer, type RequestListener, type Server } from "node:http"
 import type { AddressInfo } from "node:net"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import type { PrivateConnectorDraft, PrivateConnectorProposal } from "@otomata_tech/oto_platform/schemas"
+import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { definitionOf } from "../../packages/plateforme/server/private-connectors/draft"
 import { plainSchema } from "../../packages/plateforme/server/private-connectors/openapi-bounds"
@@ -13,6 +14,7 @@ import { openApiDocument } from "../../packages/plateforme/server/private-connec
 import { proposalOf } from "../../packages/plateforme/server/private-connectors/proposal"
 import { privateConnectorProblems } from "../../packages/plateforme/server/private-connectors/validation"
 import { workBudget } from "../../packages/plateforme/server/private-connectors/work-budget"
+import { AGREEMENT } from "../factories/described-connector"
 import { ordersDocument } from "../helpers/openapi-document"
 
 const LOCAL = "https://document.exemple.test"
@@ -81,6 +83,27 @@ describe("proposalOf", () => {
     })
     expect(proposal.skipped).toEqual([{ path: "/files", method: "POST", code: "openapi_body_not_json" }])
     expect(proposal.skippedTotal).toBe(1)
+  })
+
+  it("should offer the terms the document names, keep the day they were read while their address stays, and say when they are asked", async () => {
+    const page = "https://orders.exemple.test/terms"
+    const documentWith = (termsOfService: unknown) => ({ ...ordersDocument(), info: { ...(ordersDocument().info as object), termsOfService } })
+    const offered = await proposalOf(documentWith(page), null)
+    expect([offered.draft.terms, offered.termsAsked]).toEqual([{ url: page }, false])
+    for (const refused of ["http://orders.exemple.test/terms", `${page}?utm_source=x`, 3]) expect((await proposalOf(documentWith(refused), null)).draft.terms).toBeUndefined()
+    registerConnectors([], { agreement: AGREEMENT })
+    expect((await proposalOf(ordersDocument(), null)).termsAsked).toBe(true)
+    registerConnectors([])
+
+    const draft = draftOf(offered, ["list_orders"])
+    const definition = definitionOf(draft, null)
+    expect(definition.connector).toMatchObject({ terms: { url: page, checked_on: new Date().toISOString().slice(0, 10) } })
+    expect(await privateConnectorProblems(definition, new Set())).toEqual([])
+    const read = { url: page, checked_on: "2026-01-02" }
+    const document = { ...definition, connector: { ...(definition.connector as object), terms: read } }
+    const termsAfter = (terms: PrivateConnectorDraft["terms"]) => (definitionOf({ ...draft, terms }, document).connector as { terms?: unknown }).terms
+    expect([termsAfter({ url: page }), termsAfter(undefined), termsAfter({ none: "no_terms" }), termsAfter({ url: "" })]).toEqual([read, read, { none: "no_terms" }, undefined])
+    expect((await proposalOf(ordersDocument(), { version: 1, document } as never)).draft.terms).toEqual({ url: page })
   })
 
   it("should give a draft the service accepts once completed, a deletion always confirmed, whatever class the person chose", async () => {

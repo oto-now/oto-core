@@ -5,7 +5,7 @@
 import { disableAccountSchema, type AccountView } from "../../schemas"
 import { updateAccountSchema } from "../../schemas/connectors"
 import { ACCOUNT_LEVELS } from "../access"
-import { declaredConnector } from "../catalog/connector-source"
+import type { DeclaredConnector } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
 import type { Identity } from "../identity"
@@ -219,8 +219,7 @@ export async function capacityGuard(sql: Tx, capacity: PersonalCapacity): Promis
  * Le texte que demande l'accès d'un compte, et si sa page prend une clé ; un accès que la déclaration ne porte plus demande
  * celui de son connecteur ; `null` : aucun.
  */
-function askOfAccount(row: Pick<AccountRow, "connector" | "access">) {
-  const declared = declaredConnector(row.connector)
+function askOfAccount(row: Pick<AccountRow, "connector" | "access">, declared: DeclaredConnector | null) {
   const access = declared?.accesses.find((candidate) => candidate.name === row.access)
   const terms = access ? accessAsk(access) : askOf(declared)
   return terms && { terms, keyed: access !== undefined && access.auth.kind !== "user_consent" && accountFieldNames(access.definition).length > 0 }
@@ -251,7 +250,7 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
   const owner = accountOwner(row)
   const scope: LimitScope = { db, identity, limits: await orgLimits(identity.org) }
   const connectors = await connectorScopeFor(db, identity, row.connector)
-  const ask = accountMode(row.mode) === "simule" ? null : askOfAccount(row)
+  const ask = accountMode(row.mode) === "simule" ? null : askOfAccount(row, connectors.declared(row.connector))
   const acceptance = ask && (await requireAccountAgreement({ db, identity, origin: options.origin }, ask.terms, { ...row, owner, keyed: ask.keyed }, undefined))
   const enabled = await inTransaction(
     db,

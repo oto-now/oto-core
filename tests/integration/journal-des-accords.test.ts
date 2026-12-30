@@ -12,7 +12,7 @@ import { disableAccount, enableAccount } from "../../packages/plateforme/server/
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { Agreement } from "../../packages/plateforme/server/connectors/agreement-declaration"
 import { removeMember } from "../../packages/plateforme/server/members"
-import { asNeverShared, fakeHostedLinks, hostedConnector, TERMS, versionFor } from "../factories/described-connector"
+import { AGREEMENT, asNeverShared, fakeHostedLinks, hostedConnector, TERMS, versionFor } from "../factories/described-connector"
 import { forgetAgreements } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -31,6 +31,8 @@ const terms = (version: string, text = "Texte\n\nsur deux « lignes »"): Agreem
     { id: "read", label: { fr: "J'ai lu", en: "I have read" } },
   ],
   button: { fr: "Relier mon compte", en: "Connect my account" },
+  textWithoutTerms: AGREEMENT.textWithoutTerms,
+  checksWithoutTerms: AGREEMENT.checksWithoutTerms,
 })
 /** La version composée, telle que l'écran la montre. */
 const composed = (version: string, text?: string) => versionFor(terms(version, text), hostedConnector(CONNECTOR))

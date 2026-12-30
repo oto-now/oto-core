@@ -4,7 +4,7 @@
 // garde sont le même objet. Sans l'empreinte, un texte changé sans nouvelle version passerait pour celui qui a été accepté.
 import { createHash } from "node:crypto"
 import type { AgreementDetails } from "../../schemas/agreement"
-import type { DeclaredConnector } from "../catalog/connector-source"
+import { hostAgreement, type DeclaredConnector } from "../catalog/connector-source"
 import { CatalogRegistrationError } from "../catalog/registration-error"
 import type { Agreement, AgreementCheck, AgreementWords } from "./agreement-declaration"
 import type { ConnectorAccessFields, ConnectorDefinition } from "./definition"
@@ -16,12 +16,14 @@ type AgreementBody = { title: AgreementWords; text: AgreementWords; checks: Agre
 export type AgreementContent = AgreementBody & { service: string; terms: string | null; details: AgreementDetails | null }
 
 /**
- * Le texte d'un connecteur. `version` : celle que l'accord cite, `<version de l'hôte>+<empreinte du contenu>` ; `hostVersion`
+ * Le texte d'un connecteur. `connector` : le nom sous lequel ses accords et ses comptes se rangent (la clé d'un connecteur
+ * privé, jamais son espace, que deux organisations peuvent porter). `version` : celle que l'accord cite, `<version de l'hôte>+<empreinte du contenu>` ; `hostVersion`
  * et `wording` (l'empreinte du même contenu, l'adresse des conditions remplacée par son repère) décident de redemander : une
  * adresse corrigée ne redemande rien. `template` : le texte dans la forme d'avant l'empreinte, l'adresse à son repère, auquel
  * un accord d'alors se compare ; `null` quand des précisions s'y ajoutent, qu'aucun texte d'alors ne portait.
  */
 export type ConnectorAgreement = {
+  connector: string
   version: string
   hostVersion: string
   wording: string
@@ -58,14 +60,11 @@ export function composedAgreement(agreement: Agreement, definition: ConnectorDef
   }
   if (/[{}]/.test(service)) throw new CatalogRegistrationError(`Connector ${name}: its label must not contain { or }, which mark what the agreement replaces.`)
   const url = terms.url ?? null
-  if (url === null && !(agreement.textWithoutTerms && agreement.checksWithoutTerms)) {
-    throw new CatalogRegistrationError(`agreement needs textWithoutTerms and checksWithoutTerms: ${name} has no address of terms to link to.`)
-  }
   const words = ({ fr, en }: AgreementWords): AgreementWords => ({ fr: fr.replaceAll("{service}", () => service), en: en.replaceAll("{service}", () => service) })
-  const checks = (url === null ? agreement.checksWithoutTerms : agreement.checks) ?? agreement.checks
+  const checks = url === null ? agreement.checksWithoutTerms : agreement.checks
   const body: AgreementBody = {
     title: words(agreement.title),
-    text: words((url === null ? agreement.textWithoutTerms : agreement.text) ?? agreement.text),
+    text: words(url === null ? agreement.textWithoutTerms : agreement.text),
     checks: checks.map(({ id, label }) => ({ id, label: words(label) })),
     button: words(agreement.button),
   }
@@ -73,6 +72,7 @@ export function composedAgreement(agreement: Agreement, definition: ConnectorDef
   const { details, sharesKeep } = given
   const content: AgreementContent = { ...body, text: { fr: linked(body.text.fr), en: linked(body.text.en) }, service, terms: url, details }
   return {
+    connector: name,
     version: `${agreement.version}+${fingerprint(content)}`,
     hostVersion: agreement.version,
     wording: fingerprint({ ...content, text: body.text, terms: url === null ? null : TERMS }),
@@ -80,6 +80,27 @@ export function composedAgreement(agreement: Agreement, definition: ConnectorDef
     template: details === null ? body : null,
     sharesKeep,
   }
+}
+
+/** Le connecteur, son texte posé sur chaque accès qui demande une clé, un consentement ou un compte à la personne ; tel quel si aucun. */
+function withText(connector: DeclaredConnector, composed: () => ConnectorAgreement): DeclaredConnector {
+  const { definition } = connector
+  if (!accessesOf(definition).some((access) => asksAgreement(definition, access))) return connector
+  const agreement = composed()
+  return { ...connector, accesses: connector.accesses.map((access) => (asksAgreement(definition, access.definition) ? { ...access, agreement } : access)) }
+}
+
+/**
+ * Un connecteur privé, le texte de l'hôte posé comme sur ceux de l'instance, sous sa clé (`connecteurs-prives.md` § Texte à
+ * accepter) ; sans texte déclaré, tel quel. Une version enregistrée avant que ses conditions soient demandées reste servie :
+ * sans elles, elles sont dites introuvables, et les accolades de son libellé ne se lisent pas. Le refuser couperait ses comptes.
+ */
+export function withPrivateAgreement(connector: DeclaredConnector, key: string): DeclaredConnector {
+  const agreement = hostAgreement()
+  if (agreement === null) return connector
+  const { label, terms = { none: "not_found" } } = connector.definition
+  const named = { ...connector.definition, name: key, label: label.replace(/[{}]/g, "").trim() || key, terms }
+  return withText(connector, () => composedAgreement(agreement, named, { details: null, sharesKeep: null }))
 }
 
 /** Ce que l'hôte donne pour le texte à accepter, contrôlé (`GivenAgreement`). */
@@ -105,9 +126,6 @@ export function withAgreements(connectors: readonly DeclaredConnector[], given: 
   }
   return connectors.map((connector) => {
     const { definition } = connector
-    const asks = (access: Partial<ConnectorAccessFields>) => asksAgreement(definition, access)
-    if (!accessesOf(definition).some(asks)) return connector
-    const composed = composedAgreement(agreement, definition, { details: given.details.get(definition.name) ?? null, sharesKeep: given.sharesKeep.get(definition.name) ?? null })
-    return { ...connector, accesses: connector.accesses.map((access) => (asks(access.definition) ? { ...access, agreement: composed } : access)) }
+    return withText(connector, () => composedAgreement(agreement, definition, { details: given.details.get(definition.name) ?? null, sharesKeep: given.sharesKeep.get(definition.name) ?? null }))
   })
 }

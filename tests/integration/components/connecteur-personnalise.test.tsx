@@ -1,7 +1,7 @@
 import type { AnchorHTMLAttributes } from "react"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import type { ConnectorAccountForm, OrgConnector, PrivateConnectorChanges, PrivateConnectorDraft, PrivateConnectorSheet, PrivateConnectorSummary, PrivateConnectorWritten } from "@otomata_tech/oto_platform/schemas"
+import type { ConnectorAccountForm, OrgConnector, PrivateConnectorChanges, PrivateConnectorDraft, PrivateConnectorProposal, PrivateConnectorSheet, PrivateConnectorSummary, PrivateConnectorWritten } from "@otomata_tech/oto_platform/schemas"
 import { ContexteDeLHote, ContexteDeRafraichissement, EcranConnecteurs, type DonneesDesConnecteurs } from "@otomata_tech/oto_platform/ui"
 import { proposalOf } from "../../../packages/plateforme/server/private-connectors/proposal"
 import { simulerLesDialogues } from "../../helpers/dialogue"
@@ -87,9 +87,9 @@ function ouvrirLaCreation(donnees: Partial<DonneesDesConnecteurs> = {}) {
 }
 
 /** Jusqu'au choix des fonctions, par l'adresse du document. */
-async function lireLeDocument(donnees?: Partial<DonneesDesConnecteurs>) {
+async function lireLeDocument(donnees?: Partial<DonneesDesConnecteurs>, change: Partial<PrivateConnectorProposal> = {}) {
   const rendu = ouvrirLaCreation(donnees)
-  repondre({ proposal: await proposalOf(ordersDocument(), null) })
+  repondre({ proposal: { ...(await proposalOf(ordersDocument(), null)), ...change } })
   saisir(/Adresse de la description/, ADRESSE)
   await presser("Lire la description")
   await screen.findByRole("heading", { name: "Orders : choisir les fonctions" })
@@ -114,6 +114,33 @@ describe("The custom connector, created on the screen", () => {
     cliquer("Ajouter un connecteur")
     expect(within(screen.getByRole("dialog")).getByRole("button", { name: /^Orders/ })).toBeInTheDocument()
     expect(screen.queryByRole("button", { name: /Connecteur personnalisé/ })).toBeNull()
+  })
+
+  it("should ask for the terms of the service only when an agreement is asked before connecting, and say what is missing under the field", async () => {
+    const { unmount } = await lireLeDocument()
+    expect(screen.queryByLabelText(/^Adresse des conditions/)).toBeNull()
+    unmount()
+
+    await lireLeDocument(undefined, { termsAsked: true })
+    repondre({ verdict: { problems: [{ code: "private_connector_terms_missing", path: "connector.terms", message: "terms" }], changes: null } })
+    await presser("Contrôler")
+    await waitFor(() => expect(screen.getByLabelText(/^Adresse des conditions/)).toHaveAccessibleDescription(/Donnez l'adresse des conditions d'utilisation/))
+    saisir(/^Adresse des conditions/, " https://orders.exemple.test/terms ")
+    repondre({ verdict: { problems: [], changes: CHANGES } })
+    await presser("Contrôler")
+    await waitFor(() => expect(brouillonEnvoye().terms).toEqual({ url: "https://orders.exemple.test/terms" }))
+    await presser("Retour")
+
+    choisirDansLaListe(await screen.findByRole("combobox", { name: /Conditions d'utilisation/ }), "L'outil n'en publie pas")
+    expect(screen.queryByLabelText(/^Adresse des conditions/)).toBeNull()
+    repondre({ verdict: { problems: [], changes: CHANGES } })
+    await presser("Contrôler")
+    await waitFor(() => expect(brouillonEnvoye().terms).toEqual({ none: "no_terms" }))
+    await presser("Retour")
+
+    // Un outil ouvert : rien ne s'y branche, rien n'est demandé.
+    choisirDansLaListe(await screen.findByRole("combobox", { name: /Façon de se connecter/ }), "Aucune : l'outil est ouvert")
+    expect(screen.queryByRole("combobox", { name: /Conditions d'utilisation/ })).toBeNull()
   })
 
   it("should check the reads and leave the writes unchecked, say what is left out and why, then send only what is checked, as edited", async () => {

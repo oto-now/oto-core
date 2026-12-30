@@ -3,10 +3,10 @@
 // l'accord ne pourrait se donner qu'en ressaisissant une clé ou en repassant chez le tiers.
 import type { AgreementAcceptance } from "../../schemas/agreement"
 import { acceptAgreementSchema } from "../../schemas/connectors"
-import { declaredConnector } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
+import { connectorScopeFor } from "../private-connectors/served"
 import { accountOwner } from "./account-rows"
 import { managedAccount } from "./accounts"
 import { agreementIn, askOf, attachAgreement, keptAgreement, lapsedIn, requireAccountAgreement, requireAgreement, type AgreementAsk, type TermsAcceptance } from "./agreement"
@@ -35,7 +35,7 @@ export async function acceptAgreement(db: PlatformDb, identity: Identity, input:
   const parsed = acceptAgreementSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const { connector: name, terms: given, account_id: named, confirm_shares: sharesConfirmed = false } = parsed.data
-  const ask = askOf(declaredConnector(name))
+  const ask = askOf((await connectorScopeFor(db, identity, name)).declared(name))
   if (!ask) throw new PlatformError("invalid_arguments", `Connector ${name} has no text to accept.`)
   const acceptance = named
     ? await namedAcceptance({ db, identity, origin: options.origin }, ask, named, given)

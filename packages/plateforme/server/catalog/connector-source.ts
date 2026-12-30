@@ -3,6 +3,7 @@
 // l'origine de retour commune de leurs consentements, lue par le consentement (`connectors/consent.ts`). Module à
 // part, sans import à l'exécution, comme `erp-source.ts` : logée dans `declaration.ts`, qui lit le registre pour
 // valider, elle ferait s'importer registre et déclaration.
+import type { Agreement } from "../connectors/agreement-declaration"
 import type { PreparedAuth } from "../connectors/auth"
 import type { ConnectorDefinition, ConnectorView, HostCredentialReader, OAuthApplication } from "../connectors/definition"
 import type { HostedLinkProvider } from "../connectors/hosted-link-provider"
@@ -67,6 +68,7 @@ export type ConnectorScope = {
 let declared: readonly DeclaredConnector[] = []
 let returnOrigin: string | null = null
 let privateApplications: ReadonlyMap<string, PrivateApplication> = new Map()
+let agreement: Agreement | null = null
 
 /**
  * L'application OAuth que l'hôte fournit à un connecteur privé (`privateOauthApplications`) : le client, le secret, et la
@@ -105,12 +107,18 @@ export function declaredAccess(connector: DeclaredConnector, access: string | nu
 
 /**
  * Remplace toute la source ; seul appelant : `registerConnectors`, la liste entière et l'origine de retour commune
- * (`null` : aucune) et les applications des connecteurs privés, par clé, validées.
+ * (`null` : aucune), les applications des connecteurs privés, par clé, et le texte à accepter, validés.
  */
-export function replaceDeclaredConnectors(connectors: readonly DeclaredConnector[], consentReturn: string | null, applications: ReadonlyMap<string, PrivateApplication>): void {
+export function replaceDeclaredConnectors(connectors: readonly DeclaredConnector[], consentReturn: string | null, applications: ReadonlyMap<string, PrivateApplication>, asked: Agreement | null): void {
   declared = [...connectors]
   returnOrigin = consentReturn
   privateApplications = applications
+  agreement = asked
+}
+
+/** Le texte de l'hôte à accepter avant tout branchement, avant d'être composé pour un connecteur ; `null` : il n'en déclare pas. */
+export function hostAgreement(): Agreement | null {
+  return agreement
 }
 
 /**

@@ -64,8 +64,8 @@ ni pour qui a quitté l'équipe. Un accès sans place ne met personne dans cette
 ### Les connecteurs fermés
 
 - `staff_closed_connectors` liste les connecteurs dont un membre de l'équipe plateforme n'emploie, ne voit ni ne gère aucun
-  compte chez un client, sauf le sien : `gmail`, `google_calendar`, `google_docs`, `google_drive`, `google_search_console`,
-  `google_sheets`, `google_slides`. Un essai les compare à la bibliothèque : un connecteur Google de plus le fait échouer.
+  compte chez un client, sauf le sien : `gemini`, `gmail`, `google_calendar`, `google_docs`, `google_drive`, `google_drive_files`,
+  `google_search_console`, `google_sheets`, `google_slides`. Un essai les compare à la bibliothèque : un connecteur Google de plus le fait échouer.
 - Un connecteur privé du client qui vise Google est fermé de même, sans y être inscrit : `closed_connectors_for` lit les
   adresses de toutes ses versions et l'origine gardée avec le secret de ses comptes. Les autres connecteurs privés restent
   ouverts à l'équipe plateforme, qui les installe et les dépanne.
@@ -121,3 +121,4 @@ Aucun.
   client pour l'équipe plateforme de son propre chef, aucun compte Google sans exception, seul le premier administrateur
   nommé par elle — décidé par Alexis.
 - 2026-12-29 : la fermeture vaut pour le compte personnel d'un membre parti (migration `20261229170900`).
+- 2026-12-30 : `gemini` et `google_drive_files`, arrivés avec la bibliothèque (migration `20261230220000`).

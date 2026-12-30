@@ -9,6 +9,7 @@ const CHAMPS: Readonly<Record<string, string>> = {
   label: "le nom affiché",
   base_url: "l'adresse de l'outil",
   auth: "la façon de se connecter",
+  terms: "les conditions d'utilisation",
   api_version: "la version de l'API",
 }
 

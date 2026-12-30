@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261230200500_platform_accord_avant_tout_branchement",
+  "derniere_migration": "20261230220000_platform_google_ferme_a_l_equipe",
   "roles": [
     "PUBLIC",
     "anon",

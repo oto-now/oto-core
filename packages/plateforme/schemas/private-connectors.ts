@@ -24,6 +24,8 @@ export const privateConnectorDraftSchema = z.strictObject({
   label: z.string().max(500),
   base_url: z.string().trim().max(2000),
   api_version: z.string().max(500),
+  /** Les conditions du service : leur adresse, ou pourquoi il n'y en a pas ; absentes : celles de la version servie, s'il y en a. */
+  terms: z.union([z.strictObject({ url: z.string().trim().max(2000) }), z.strictObject({ none: z.enum(["open_data", "no_terms", "not_found"]) })]).optional(),
   auth: z.record(z.string(), z.unknown()),
   /** Comment une liste s'écrit dans l'adresse d'un appel ; absent : aucune fonction n'en envoie. */
   query_arrays: z.enum(["repeat", "brackets", "comma"]).optional(),
@@ -64,6 +66,8 @@ export type SkippedOperation = { path: string; method: string; code: string }
 /** Ce que l'écran propose d'après un document ; `base` : la version servie dont part une nouvelle version. */
 export type PrivateConnectorProposal = {
   draft: Omit<PrivateConnectorDraft, "functions">
+  /** L'application demande un accord avant de brancher un compte : les conditions du service sont à dire. */
+  termsAsked: boolean
   base: number | null
   problems: ConnectorProblem[]
   functions: ProposedFunction[]

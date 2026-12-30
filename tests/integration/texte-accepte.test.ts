@@ -10,7 +10,7 @@ import { connectionStep } from "../../packages/plateforme/server/connectors/conn
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { Agreement } from "../../packages/plateforme/server/connectors/agreement-declaration"
 import { callFunction } from "../../packages/plateforme/server/function-call"
-import { fakeHostedLinks, hostedConnector, TERMS, versionFor } from "../factories/described-connector"
+import { AGREEMENT, fakeHostedLinks, hostedConnector, TERMS, versionFor } from "../factories/described-connector"
 import { forgetAgreements } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -25,6 +25,8 @@ const terms = (version: string): Agreement => ({
   title: { fr: "Relier {service}", en: "Connect {service}" },
   text: { fr: `Texte ${version} {terms}`, en: `Text ${version} {terms}` },
   button: { fr: "Relier", en: "Connect" },
+  textWithoutTerms: AGREEMENT.textWithoutTerms,
+  checksWithoutTerms: AGREEMENT.checksWithoutTerms,
   checks: [
     { id: "own_account", label: { fr: "C'est mon compte", en: "This is my account" } },
     { id: "read", label: { fr: "J'ai lu", en: "I have read" } },

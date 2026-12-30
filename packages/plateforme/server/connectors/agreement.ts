@@ -21,18 +21,18 @@ export type KeptAgreement = { id: string; version: string; acceptedAt: string }
 /** Ce sous quoi un branchement part : un accord déjà gardé, ou les cases que la personne vient de cocher et la langue du texte affiché. */
 export type TermsAcceptance = { kept: KeptAgreement } | { kept?: undefined; checks: string[]; locale: AgreementLocale }
 
-/** Un connecteur et le texte qu'il demande d'accepter. */
+/** Un connecteur, sous le nom où ses accords se rangent (`ConnectorAgreement.connector`), et le texte qu'il demande d'accepter. */
 export type AgreementAsk = { name: string; label: string; agreement: ConnectorAgreement }
 
 /** Le texte que demande un connecteur, par n'importe lequel de ses accès ; `null` : aucun. */
 export function askOf(connector: Pick<DeclaredConnector, "definition" | "accesses"> | null | undefined): AgreementAsk | null {
   const agreement = connector?.accesses.find((access) => access.agreement !== null)?.agreement
-  return connector && agreement ? { name: connector.definition.name, label: connector.definition.label, agreement } : null
+  return connector && agreement ? { name: agreement.connector, label: connector.definition.label, agreement } : null
 }
 
 /** Le texte que demande un accès ; `null` : aucun. */
 export const accessAsk = ({ definition, agreement }: Pick<DeclaredAccess, "definition" | "agreement">): AgreementAsk | null =>
-  agreement && { name: definition.name, label: definition.label, agreement }
+  agreement && { name: agreement.connector, label: definition.label, agreement }
 
 /** L'adresse publique de l'organisation, d'où se bâtit celle de la page du texte ; une fonction n'est appelée que si un refus la cite. */
 export type TermsOrigin = string | (() => Promise<string>)

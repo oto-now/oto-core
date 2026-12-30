@@ -6,7 +6,9 @@
 // rejuge tout.
 import { isDeepStrictEqual } from "node:util"
 import { fromOpenApi, OpenAPIRefused, validate, type SchemaCompiler } from "@otomata_tech/connectors/custom-api"
-import { privateConnectorDraftSchema, type ConnectorProblem, type PrivateConnectorProposal, type ProposedFunction, type SkippedOperation } from "../../schemas/private-connectors"
+import { privateConnectorDraftSchema, type ConnectorProblem, type PrivateConnectorDraft, type PrivateConnectorProposal, type ProposedFunction, type SkippedOperation } from "../../schemas/private-connectors"
+import { hostAgreement } from "../catalog/connector-source"
+import { termsDomain } from "../connectors/connector-terms"
 import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
 import { classed } from "./draft"
@@ -216,6 +218,14 @@ function expanded(document: Json) {
   }
 }
 
+/** Les conditions du service : celles de la version servie, sinon l'adresse que donne le document, si elle est admise. */
+function termsOf(document: Json, served: ServedDefinition | null): PrivateConnectorDraft["terms"] {
+  const kept = served ? asObject(asObject(served.document.connector).terms) : {}
+  const address = served ? kept.url : asObject(document.info).termsOfService
+  const { data } = privateConnectorDraftSchema.shape.terms.safeParse("none" in kept ? { none: kept.none } : { url: address })
+  return data && "url" in data && termsDomain(data.url) === null ? undefined : data
+}
+
 /** Le nom, l'adresse et l'authentification proposés ; ceux du connecteur servi pour une nouvelle version. */
 function draftOf(connector: Json, served: ServedDefinition | null): PrivateConnectorProposal["draft"] {
   const from = served ? asObject(served.document.connector) : connector
@@ -239,10 +249,12 @@ export async function proposalOf(raw: Json, served: ServedDefinition | null, add
   const servedArrays = served ? privateConnectorDraftSchema.shape.query_arrays.safeParse(asObject(served.document.connector).query_arrays).data : undefined
   const arrays = servedArrays ?? queryArraysOf(parameters, "swagger" in document)
   const draft = draftOf(connector, served)
+  const terms = termsOf(document, served)
   const proposed = await proposedFunctions(plain, { served: servedFunctions, namespace: draft.namespace }, { compile: importCompiler(), budget })
   const left: SkippedOperation[] = [...heavy, ...skipped.map(({ path, method, code }) => ({ path, method, code })), ...proposed.skipped]
   return {
-    draft: { ...draft, ...(arrays === undefined ? {} : { query_arrays: arrays }) },
+    draft: { ...draft, ...(terms === undefined ? {} : { terms }), ...(arrays === undefined ? {} : { query_arrays: arrays }) },
+    termsAsked: hostAgreement() !== null,
     base: served?.version ?? null,
     problems: served ? [] : problems.map(({ code, path, message }) => ({ code, path, message })),
     functions: proposed.functions,

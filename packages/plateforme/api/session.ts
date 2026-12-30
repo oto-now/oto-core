@@ -5,7 +5,7 @@
 // mutation et la réponse d'erreur en JSON. Sans lui, les portes recopieraient la séquence, la phrase du refus, le
 // contrôle d'origine et la forme de l'erreur (`coding-standards.md § DRY`).
 import { makeVerifyToken, tokenHolder, verifiedCaller, type TokenHolder, type VerifyToken } from "../mcp/auth"
-import { declaredConnectors } from "../server/catalog/connector-source"
+import { hostAgreement } from "../server/catalog/connector-source"
 import { createPlatformDb, type PlatformDb } from "../server/db"
 import type { Caller } from "../server/sql"
 import { HTTP_STATUS, isPlatformError, PlatformError } from "../server/errors"
@@ -35,7 +35,7 @@ export type VerifiedSession = { db: PlatformDb; email: string; caller: Caller; h
 export function requireWebSession(holder: TokenHolder): void {
   if (holder === "web") return
   if (holder === "unknown") {
-    if (!declaredConnectors().some(({ accesses }) => accesses.some((access) => access.agreement !== null))) return
+    if (hostAgreement() === null) return
     console.error("[platform] api: a declared agreement needs to know the web session: set PLATFORM_OIDC_CLIENT_ID to the client of the web sign-in, and have the issuer name the client in its tokens (client_id or azp)")
   }
   throw new PlatformError("forbidden", "Only the person does this, from their own web session. Nothing was saved. Give them the address of the page.", { reason: "web_session_required" })

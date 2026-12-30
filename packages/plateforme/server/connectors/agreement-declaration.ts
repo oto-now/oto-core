@@ -20,8 +20,8 @@ export type AgreementCheck = { id: string; label: AgreementWords }
  * texte simple, ses retours à la ligne gardés. `checks` : une case au moins, toutes exigées. Deux repères : `{service}`, le
  * nom du connecteur, exigé dans le titre ou le texte, admis partout ; `{terms}`, l'adresse des conditions du service (`terms`
  * de la définition), exigé une fois dans le texte de chaque langue, nulle part ailleurs. `textWithoutTerms` et
- * `checksWithoutTerms` : ceux d'un connecteur dont le service n'a pas de conditions (`terms: { none }`), exigés dès qu'un
- * connecteur déclaré est dans ce cas.
+ * `checksWithoutTerms` : ceux d'un connecteur dont le service n'a pas de conditions (`terms: { none }`), toujours exigés : une
+ * organisation peut servir un connecteur privé dans ce cas.
  */
 export type Agreement = {
   version: string
@@ -29,8 +29,8 @@ export type Agreement = {
   text: AgreementWords
   checks: readonly AgreementCheck[]
   button: AgreementWords
-  textWithoutTerms?: AgreementWords
-  checksWithoutTerms?: readonly AgreementCheck[]
+  textWithoutTerms: AgreementWords
+  checksWithoutTerms: readonly AgreementCheck[]
 }
 
 const LOCALES = ["fr", "en"] as const
@@ -60,13 +60,13 @@ function checksProblem(name: string, checks: unknown): string | null {
 /** Les repères mal placés d'un texte dont les champs sont déjà contrôlés. */
 function marksProblem(agreement: Agreement): string | null {
   const { title, text, checks, button, textWithoutTerms, checksWithoutTerms } = agreement
-  const every = [title, text, button, ...(textWithoutTerms ? [textWithoutTerms] : []), ...[...checks, ...(checksWithoutTerms ?? [])].map(({ label }) => label)]
+  const every = [title, text, button, textWithoutTerms, ...[...checks, ...checksWithoutTerms].map(({ label }) => label)]
   for (const locale of LOCALES) {
     const unknown = every.flatMap((words) => marksOf(words[locale])).find((mark) => mark !== "{service}" && mark !== "{terms}")
     if (unknown) return `has an unknown mark ${unknown} (${locale}): only {service} and {terms} are replaced.`
     if (timesTerms(text[locale]) !== 1) return `needs {terms}, the address of the service's terms, exactly once in text (${locale}).`
     if (every.some((words) => words !== text && timesTerms(words[locale]) > 0)) return `has {terms} outside text (${locale}).`
-    for (const body of [text, ...(textWithoutTerms ? [textWithoutTerms] : [])]) {
+    for (const body of [text, textWithoutTerms]) {
       if (![title[locale], body[locale]].some((words) => marksOf(words).includes("{service}"))) return `needs {service}, the name of the connector, in title or ${body === text ? "text" : "textWithoutTerms"} (${locale}).`
     }
   }
@@ -81,11 +81,10 @@ function agreementProblem(agreement: unknown): string | null {
   if (!isWords(agreement.title, TITLE_MAX)) return `needs a title in fr and en, 1 to ${TITLE_MAX} characters each.`
   if (!isWords(agreement.text, TEXT_MAX)) return `needs a text in fr and en, 1 to ${TEXT_MAX} characters each.`
   if (!isWords(agreement.button, BUTTON_MAX)) return `needs a button in fr and en, 1 to ${BUTTON_MAX} characters each.`
-  if ((agreement.textWithoutTerms === undefined) !== (agreement.checksWithoutTerms === undefined)) return "needs textWithoutTerms and checksWithoutTerms together, or neither."
-  if (agreement.textWithoutTerms !== undefined && !isWords(agreement.textWithoutTerms, TEXT_MAX)) return `has textWithoutTerms: it needs fr and en, 1 to ${TEXT_MAX} characters each.`
+  if (!isWords(agreement.textWithoutTerms, TEXT_MAX)) return `needs textWithoutTerms, for a service without terms, in fr and en, 1 to ${TEXT_MAX} characters each.`
   return (
     checksProblem("checks", agreement.checks) ??
-    (agreement.checksWithoutTerms === undefined ? null : checksProblem("checksWithoutTerms", agreement.checksWithoutTerms)) ??
+    checksProblem("checksWithoutTerms", agreement.checksWithoutTerms) ??
     marksProblem(agreement as unknown as Agreement)
   )
 }

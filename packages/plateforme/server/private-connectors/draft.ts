@@ -60,6 +60,17 @@ function sendsList(fn: Json): boolean {
   })
 }
 
+/**
+ * Les conditions du service telles que la définition les porte : le jour de la saisie posé ici, celui de la version servie
+ * gardé tant que l'adresse ne change pas ; une adresse vide n'en est pas une.
+ */
+function termsOf(terms: NonNullable<PrivateConnectorDraft["terms"]>, served: Json | null): Json | undefined {
+  if ("none" in terms) return terms
+  if (terms.url === "") return undefined
+  const before = served && isJsonObject(served.terms) ? served.terms : {}
+  return before.url === terms.url ? before : { url: terms.url, checked_on: new Date().toISOString().slice(0, 10) }
+}
+
 /** La définition entière que le service contrôle puis enregistre ; `served` : celle dont part une nouvelle version. */
 export function definitionOf(draft: PrivateConnectorDraft, served: Json | null): Json {
   const base = served && isJsonObject(served.connector) ? served.connector : null
@@ -73,6 +84,7 @@ export function definitionOf(draft: PrivateConnectorDraft, served: Json | null):
     namespace: draft.namespace,
     api_version: draft.api_version,
     base_url: draft.base_url,
+    ...(draft.terms ? { terms: termsOf(draft.terms, base) } : {}),
     auth: draft.auth,
     ...connectionOf(draft.auth, label, base),
     query_arrays: draft.query_arrays ?? base?.query_arrays ?? (draft.functions.some(sendsList) ? "repeat" : undefined),
