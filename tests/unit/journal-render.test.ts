@@ -100,6 +100,12 @@ describe("read journal: conversations of a period (AC9)", () => {
     expect([served.nextActions, served.target, served.teamId]).toEqual([["acme_read"], "journal", null])
   })
 
+  it("should say of a procedure whether it was routed or read directly, without a visible context call too", () => {
+    const served = list(page([{ ...SERVIE, procedureOrigin: "routed" }, { ...SERVIE, context: false, procedureOrigin: "read" }]))
+    expect(served.text.split("\n").slice(3, 5).map((text) => text.split(" · ")[5])).toEqual(["procedure ventes/qualifier_prospects", "procedure ventes/qualifier_prospects (read directly)"])
+    expect(served.data).toMatchObject({ conversations: [{ procedure_origin: "routed" }, { procedure_origin: "read" }] })
+  })
+
   it("should say the scope of each caller, and serve an empty week", () => {
     const scope = (person: "lea" | "claire") =>
       renderJournalForModel(identityOf(person), { kind: "list", section: "today", list: { page: page([]), rank: 0, cursorAt: String } }).text.split("\n")[1]

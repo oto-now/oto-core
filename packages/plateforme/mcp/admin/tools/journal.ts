@@ -39,9 +39,9 @@ const filtersText = (parts: (string | null)[]) => parts.filter((part) => part !=
 const daysOf = (value: unknown, fallback: number) => journalPeriodSchema.safeParse(value).data ?? fallback
 const textOf = (value: unknown) => (typeof value === "string" ? value : undefined)
 
-/** « <date heure> · <code> · <personne> · <host> · served <chemin> · <n> calls, <n> errors » (AC14). */
+/** « <date heure> · <code> · <personne> · <host> · served <chemin> (ou read <chemin>) · <n> calls, <n> errors » (AC14). */
 function conversationText(summary: ConversationSummary): string {
-  const served = summary.procedurePath ? `served ${summary.procedurePath}` : "no procedure served"
+  const served = summary.procedurePath ? `${summary.procedureOrigin === "read" ? "read" : "served"} ${summary.procedurePath}` : "no procedure served"
   const who = summary.userName ?? "removed person"
   const counts = [`${plural(summary.calls, "call", "calls")}, ${plural(summary.errors, "error", "errors")}`, ...unfinishedText(summary)].join(", ")
   return `${when(summary.lastAt)} · ${summary.ctx} · ${who} · ${summary.host ?? "unknown host"} · ${served} · ${counts}`

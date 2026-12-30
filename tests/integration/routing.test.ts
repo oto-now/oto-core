@@ -115,6 +115,13 @@ describe.skipIf(!sqlConfigured)(
       return outcomes
     }
 
+    // Le prompt MCP d'une procédure envoie exactement son titre (P37). Un titre d'un seul mot n'est pas couvert : sa part
+    // lexicale est atténuée (`SHORT_QUERY_LEXEMES`), et il reste sous le seuil si le résumé ne reprend pas le mot.
+    it("should route a request equal to the title, of several words, of a published procedure to that procedure", async () => {
+      const outcomes = await route(ACME_PROCEDURES.map(({ path, title }) => ({ kind: "formulation", phrase: title, expect: path })))
+      expect(outcomes.map(({ phrase, served }) => [phrase, served])).toEqual(ACME_PROCEDURES.map(({ path, title }) => [title, path]))
+    })
+
     it("should serve ≥ 95 % of the formulations, no negative on the procedure it forbids, no step outside the procedures", async () => {
       // Préconditions : chaque formulation est dans le résumé de sa procédure ; chaque bloc semé passe le schéma.
       for (const formulation of ACME_FORMULATIONS) {

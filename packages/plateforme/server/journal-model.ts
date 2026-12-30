@@ -57,9 +57,8 @@ function scopeLine(identity: Identity): string {
 const utc = (iso: string) => new Date(iso).toISOString()
 
 function routing(summary: ConversationSummary): string[] {
-  if (!summary.context) return []
-  if (summary.procedurePath) return [`procedure ${summary.procedurePath}`]
-  return ["no procedure"]
+  if (summary.procedurePath) return [`procedure ${summary.procedurePath}${summary.procedureOrigin === "read" ? " (read directly)" : ""}`]
+  return summary.context ? ["no procedure"] : []
 }
 
 /** « Claire Morel · claude-ai@0.1.0 · started 2026-09-23 14:02 UTC · last 14:09 UTC · … · 9 calls · 1 error » */
@@ -87,8 +86,8 @@ export const unfinishedText = (summary: ConversationSummary): string[] => (summa
 
 /** Les champs d'une conversation servis au modèle, par `read journal` et par `admin_journal`. */
 export function summaryData(summary: ConversationSummary): Record<string, unknown> {
-  const { ctx, userName, host, startedAt, lastAt, procedurePath, request, calls, errors, unfinished } = summary
-  return { ctx, person: userName, host, started_at: startedAt, last_at: lastAt, procedure: procedurePath, request, calls, errors, ...(unfinished ? { unfinished } : {}) }
+  const { ctx, userName, host, startedAt, lastAt, procedurePath, procedureOrigin, request, calls, errors, unfinished } = summary
+  return { ctx, person: userName, host, started_at: startedAt, last_at: lastAt, procedure: procedurePath, ...(procedureOrigin ? { procedure_origin: procedureOrigin } : {}), request, calls, errors, ...(unfinished ? { unfinished } : {}) }
 }
 
 const duration = (ms: number) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`)

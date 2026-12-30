@@ -245,6 +245,19 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
       }
     })
 
+    it("should say « read » of a procedure read directly, not routed", async () => {
+      const read = journalRow(8, { user_id: PERSONS.claire.id, ctx: "JJJJ-0009", ts: AT.read, tool: `${admin.orgs.acme.prefix}_read`, target: "ventes/relance" })
+      await admin.write({ journal: [read] })
+      try {
+        const { call } = await session()
+        const served = await call("admin_journal", { op: "conversation", org: admin.orgs.acme.slug, code: admin.id("JJJJ-0009") })
+        expect(served.text.split("\n")[0]).toContain(" · read ventes/relance · 1 call, 0 errors")
+        expect(served.structured?.conversation).toMatchObject({ procedure: "ventes/relance", procedure_origin: "read" })
+      } finally {
+        await dropConversation("JJJJ-0009")
+      }
+    })
+
     it("should say when the period holds more than 2,000 calls, and serve the rest of a long list by cursor", async () => {
       const mine = await ownSeed()
       const acme = mine.admin.orgs.acme
@@ -301,7 +314,7 @@ describe.skipIf(!sqlConfigured)(portable("admin observation on a real database")
     it("should serve the conversation and each of its calls in fields, a call without the rank that read journal gives it (AC22)", async () => {
       const { call } = await session()
       const read = await call("admin_journal", { op: "conversation", org: admin.orgs.acme.slug, code: admin.id("AAAA-0001") })
-      const fields = { person: "Claire Morel", host: "claude-ai@0.1.0", procedure: "ventes/relance", request: null }
+      const fields = { person: "Claire Morel", host: "claude-ai@0.1.0", procedure: "ventes/relance", procedure_origin: "routed", request: null }
       // Le code relu en simulé (`readable`), les instants à la graphie de `toISOString` (`isoInstants`).
       expect(isoInstants(admin.readable(read.structured?.conversation))).toEqual({ ctx: "AAAA-0001", started_at: AT.context, last_at: AT.call, ...fields, calls: 2, errors: 1 })
       const ventes = { team: "Ventes", account: null }

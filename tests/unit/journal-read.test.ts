@@ -88,7 +88,22 @@ const shown = (page: Awaited<ReturnType<typeof listConversations>>) => ref.reada
 describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E01-S10 t1)"), { timeout: NETWORK_TIMEOUT }, () => {
   beforeAll(async () => {
     seed = seedWithAdmin()
-    ref = await seedReferenceOrg(seed, { nodes: [{ path: "ventes/qualifier_prospects", kind: "procedure", title: "Qualifier les prospects" }] })
+    ref = await seedReferenceOrg(seed, {
+      nodes: [
+        { path: "ventes/qualifier_prospects", kind: "procedure", title: "Qualifier les prospects" },
+        { path: "support/repondre_ticket", kind: "procedure", title: "Répondre à un ticket" },
+        { path: "support/faq", kind: "page", title: "FAQ" },
+        { path: "accueil_client", kind: "procedure", title: "Accueillir un client" },
+        { path: "private/lea/relances_perso", kind: "procedure", title: "Mes relances" },
+        { path: "private/lea/partagee", kind: "procedure", title: "Partagée avec Ada" },
+        { path: "private/lea/brouillon", kind: "page", title: "Brouillon" },
+        { path: "ventes/neuve", kind: "procedure", title: "Neuve" },
+        { path: "ventes/retiree", kind: "procedure", title: "Retirée" },
+      ],
+    })
+    // Une page arrivée à son chemin après les lignes du journal, une autre partie à la corbeille.
+    await seed.admin`update platform.nodes set created_at = now() where org_id = ${ref.org.id} and path = 'ventes/neuve'`
+    await seed.admin`update platform.nodes set deleted_at = now() where org_id = ${ref.org.id} and path = 'ventes/retiree'`
   }, SETUP_TIMEOUT)
 
   afterAll(async () => {
@@ -138,6 +153,96 @@ describe.skipIf(!sqlConfigured)(portable("journal reading on a real database (E0
       expect(older?.calls.map(({ tool, target }) => [tool, target])).toEqual([["context", null]])
       // Paul ne lit pas la procédure de Ventes : ni lien ni chemin.
       expect(routing((await list("paul")).conversations)[2]).toEqual(["PAU2-0001", "Paul Girard", true, null])
+    })
+
+    /** Une conversation de `person`, une ligne par minute ; et ce que la liste nomme à un lecteur, par code. */
+    const talk = (ctx: string, person: Person, calls: [tool: string, target?: string, error?: boolean][]) =>
+      calls.map(([tool, target, error], index) => line({ ctx, person, tool, at: minutesAgo(50 - index), target, error }))
+    const named = async (person: Person, filters: Partial<ConversationFilters> = {}) =>
+      Object.fromEntries(ref.readable((await list(person, filters)).conversations.map(({ ctx, procedurePath, procedureOrigin }) => [ctx, [procedurePath, procedureOrigin]])))
+    const [ventes, support, none] = ["ventes/qualifier_prospects", "support/repondre_ticket", [null, null]]
+
+    it("should name the first procedure routed by any context call, else the first one read, among those the caller reads, and say which", async () => {
+      await write([
+        // Le premier `context`, sans phrase, ne route rien : la procédure vient des suivants, la première routée l'emporte.
+        ...talk("ROU1-0001", "paul", [["context"], ["context", support], ["context", ventes]]),
+        // Une procédure routée l'emporte sur une procédure lue avant elle.
+        ...talk("ROU2-0001", "paul", [["context"], ["read", ventes], ["context", support]]),
+        // Lue directement : ni une page, ni une lecture refusée, ni l'écriture d'une procédure ne comptent.
+        ...talk("LUE1-0001", "paul", [["context"], ["read", "support/faq"], ["read", ventes, true], ["write", ventes], ["read", support], ["read", ventes]]),
+        ...talk("LUE2-0001", "paul", [["read", support]]),
+        // Paul ne lit pas la procédure de Ventes : elle compte pour lui comme absente.
+        ...talk("VEN1-0001", "paul", [["context"], ["context", ventes], ["context", support]]),
+        ...talk("VEN2-0001", "paul", [["context"], ["read", ventes], ["read", support]]),
+        ...talk("VEN3-0001", "paul", [["context", ventes]]),
+        ...talk("RIEN-0001", "paul", [["context"], ["read", "support/faq"]]),
+      ])
+      const same = { "ROU1-0001": [support, "routed"], "ROU2-0001": [support, "routed"], "LUE1-0001": [support, "read"], "LUE2-0001": [support, "read"], "RIEN-0001": none }
+      expect(await named("ada")).toEqual({ ...same, "VEN1-0001": [ventes, "routed"], "VEN2-0001": [ventes, "read"], "VEN3-0001": [ventes, "routed"] })
+      expect(await named("paul")).toEqual({ ...same, "VEN1-0001": [support, "routed"], "VEN2-0001": [support, "read"], "VEN3-0001": none })
+      // Le détail d'une conversation dit la même chose que la liste.
+      const detail = await getConversation(await ref.db("paul"), ref.identityOf("paul"), ref.id("VEN2-0001"))
+      expect(detail?.summary).toMatchObject({ procedurePath: support, procedureOrigin: "read" })
+    })
+
+    it("should name to another reader only a procedure whose target the calls show", async () => {
+      const [mine, shared, page] = ["private/lea/relances_perso", "private/lea/partagee", "private/lea/brouillon"]
+      const open = "accueil_client"
+      await write([
+        ...talk("PRV1-0001", "lea", [["read", mine], ["read", open]]),
+        ...talk("PRV2-0001", "lea", [["context", mine], ["context", open]]),
+        ...talk("PRV3-0001", "lea", [["read", page], ["read", open]]),
+        ...talk("PRV4-0001", "lea", [["context", shared], ["read", open]]),
+        // Des pages d'aujourd'hui : l'une n'est arrivée à son chemin qu'après l'appel, l'autre est à la corbeille.
+        ...talk("NEU1-0001", "lea", [["read", "ventes/neuve"], ["read", open]]),
+        ...talk("COR1-0001", "lea", [["read", "ventes/retiree"], ["read", open]]),
+        // Une personne partie : ses lignes n'ont plus d'auteur.
+        ...talk("PAR2-0001", "lea", [["read", mine], ["read", open]]).map((row) => ({ ...row, user_id: null })),
+        // Le même code dans l'autre organisation de Léa ne compte pas ici.
+        ...talk("ORG1-0001", "lea", [["read", "ventes/plan"], ["read", open]]),
+        line({ ctx: "ORG1-0001", person: "lea", tool: "context", at: minutesAgo(55), target: ventes, org: OTHER_ORG.id }),
+      ])
+      await seed.admin`
+        insert into platform.access_rules (org_id, node_id, subject_user_id, level)
+        select org_id, id, ${ref.people.ada.id}, 'read' from platform.nodes where org_id = ${ref.org.id} and path = ${shared}`
+      const read = [open, "read"]
+      expect(await named("lea")).toEqual({ "PRV1-0001": [mine, "read"], "PRV2-0001": [mine, "routed"], "PRV3-0001": read, "PRV4-0001": [shared, "routed"], "NEU1-0001": ["ventes/neuve", "read"], "COR1-0001": read, "ORG1-0001": read })
+      // Une page et une procédure de l'espace personnel d'autrui se lisent pareil : rien ne dit laquelle c'était.
+      expect(await named("ada")).toEqual({ "PRV1-0001": read, "PRV2-0001": [open, "routed"], "PRV3-0001": read, "PRV4-0001": read, "NEU1-0001": read, "COR1-0001": read, "PAR2-0001": read, "ORG1-0001": read })
+    })
+
+    it("should name the same procedure whatever the team filter and the period leave out, and none to a lead in a member's conversation", async () => {
+      const routed = (ctx: string, minutes: number, target: string) => line({ ctx, person: "lea", tool: "context", at: minutesAgo(minutes), target })
+      const read = (ctx: string, minutes: number) => line({ ctx, person: "lea", tool: "read", at: minutesAgo(minutes), target: ventes, team: "ventes" })
+      await write([
+        // Une ligne `context` ne porte jamais d'équipe, une lecture porte celle de sa page.
+        routed("TEA1-0001", 50, support),
+        read("TEA1-0001", 49),
+        read("TEA3-0001", 30),
+        // Commencée avant la période d'un jour, qui ne garde que la lecture.
+        routed("TEA4-0001", 2 * 24 * 60, support),
+        read("TEA4-0001", 20),
+        ...talk("CLA2-0001", "claire", [["read", ventes]]),
+      ])
+      const whole = { "TEA1-0001": [support, "routed"], "TEA3-0001": [ventes, "read"], "TEA4-0001": [support, "routed"] }
+      expect(await named("ada")).toMatchObject(whole)
+      expect(await named("ada", { teamId: ref.id(TEAMS.ventes.id) })).toEqual(whole)
+      expect(await named("ada", { periodDays: 1 })).toMatchObject(whole)
+      // Claire mène Ventes : elle voit les lectures de Léa, pas ses appels `context` (H74).
+      expect(await named("claire")).toEqual({ "TEA1-0001": none, "TEA3-0001": none, "TEA4-0001": none, "CLA2-0001": [ventes, "read"] })
+    })
+
+    it("should not take the one-word request of an older line for a procedure, and pass over a path that leads nowhere today", async () => {
+      await write([
+        ...talk("MOT1-0001", "paul", [["context", "relance"], ["context", support]]),
+        // Une procédure à la racine a aussi la forme d'un mot : l'arbre la reconnaît.
+        ...talk("RAC1-0001", "paul", [["context", "accueil_client"], ["context", support]]),
+        ...talk("PAR1-0001", "paul", [["context", "support/ancienne"], ["read", support]]),
+        // Au-delà des 1 000 premières lignes, la procédure ne se cherche plus.
+        ...Array.from({ length: 1000 }, () => line({ ctx: "LON1-0001", person: "paul", tool: "call", at: minutesAgo(45), target: "table.rows" })),
+        line({ ctx: "LON1-0001", person: "paul", tool: "read", at: minutesAgo(44), target: support }),
+      ])
+      expect(await named("ada")).toEqual({ "MOT1-0001": [support, "routed"], "RAC1-0001": ["accueil_client", "routed"], "PAR1-0001": [support, "read"], "LON1-0001": none })
     })
   })
 
