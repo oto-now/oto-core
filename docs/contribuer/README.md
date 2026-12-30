@@ -25,7 +25,8 @@ d'un agent (échelle d'un changement, conventions routées, revue, gate de commi
   `git commit` ou `git push` direct (`CLAUDE.md § Vérifier, commiter, pousser`).
 - Message : un préfixe (`feat:`, `fix:`, `perf:`, `docs:`…), la phrase de ce qui change pour le
   lecteur, puis les trailers.
-- La CI (`.github/workflows/ci.yml`) construit, contrôle les migrations, joue la suite portable sur
+- La CI (`.github/workflows/ci.yml`) contrôle la méthode, les types et le style (job
+  `style-et-types`), construit, contrôle les migrations, joue la suite portable sur
   un Postgres nu et construit un hôte depuis le paquet empaqueté ; une version se publie à la
   fusion de sa pull request de version, approuvée par JB ou Alexis, qui pose son tag
   (`.github/workflows/publish.yml`, `README.md § Publier une version`).
