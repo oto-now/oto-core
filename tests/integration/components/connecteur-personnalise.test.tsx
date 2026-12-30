@@ -89,7 +89,7 @@ function ouvrirLaCreation(donnees: Partial<DonneesDesConnecteurs> = {}) {
 /** Jusqu'au choix des fonctions, par l'adresse du document. */
 async function lireLeDocument(donnees?: Partial<DonneesDesConnecteurs>) {
   const rendu = ouvrirLaCreation(donnees)
-  repondre({ proposal: proposalOf(ordersDocument(), null) })
+  repondre({ proposal: await proposalOf(ordersDocument(), null) })
   saisir(/Adresse de la description/, ADRESSE)
   await presser("Lire la description")
   await screen.findByRole("heading", { name: "Orders : choisir les fonctions" })
@@ -219,13 +219,13 @@ describe("The custom connector, created on the screen", () => {
   })
 
   it("should say which parameters a new document adds, removes or rewrites", async () => {
-    const servi = proposalOf(ordersDocument(), null)
+    const servi = await proposalOf(ordersDocument(), null)
     const functions = servi.functions.map(({ definition }) => definition)
     const document = ordersDocument()
     document.paths["/orders"].get.parameters = [{ name: "limit", in: "query", schema: { type: "integer" } }]
     document.paths["/orders/{id}"].get.parameters[0].schema.type = "integer"
     ouvrirLaCreation()
-    repondre({ proposal: proposalOf(document, { document: { connector: { ...servi.draft, name: "custom_orders" }, functions }, version: 2 }) })
+    repondre({ proposal: await proposalOf(document, { document: { connector: { ...servi.draft, name: "custom_orders" }, functions }, version: 2 }) })
     saisir(/Adresse de la description/, ADRESSE)
     await presser("Lire la description")
     await screen.findByRole("heading", { name: "Orders : choisir les fonctions" })
@@ -258,7 +258,7 @@ describe("The custom connector, created on the screen", () => {
     expect(await screen.findByLabelText("Nom affiché")).toHaveValue("Commandes")
     await presser("Retour")
     await presser("Lire la description")
-    repondre({ proposal: proposalOf(ordersDocument(), null) })
+    repondre({ proposal: await proposalOf(ordersDocument(), null) })
     cliquer("Relire et remplacer")
     expect(await screen.findByLabelText("Nom affiché")).toHaveValue("Orders")
   })
@@ -360,7 +360,7 @@ describe("The custom connector, created on the screen", () => {
     const fichier = Object.assign(new File([texte], "orders.json", { type: "application/json" }), { text: async () => texte })
     fireEvent.change(screen.getByLabelText(/Choisir le fichier/), { target: { files: [fichier] } })
     await screen.findByText("Document retenu : orders.json")
-    repondre({ proposal: proposalOf(ordersDocument(), null) })
+    repondre({ proposal: await proposalOf(ordersDocument(), null) })
     await presser("Lire la description")
     await screen.findByRole("heading", { name: "Orders : choisir les fonctions" })
     expect(envois()[1].corps).toEqual({ text: texte })
@@ -370,7 +370,7 @@ describe("The custom connector, created on the screen", () => {
     const document = ordersDocument()
     document.paths["/orders"].get.summary = "<img src=x> [Lists](https://autre.exemple.test) the orders."
     ouvrirLaCreation()
-    repondre({ proposal: proposalOf(document, null) })
+    repondre({ proposal: await proposalOf(document, null) })
     saisir(/Adresse de la description/, ADRESSE)
     await presser("Lire la description")
     await screen.findByRole("heading", { name: "Orders : choisir les fonctions" })
@@ -380,7 +380,7 @@ describe("The custom connector, created on the screen", () => {
     expect(within(fenetre).queryByRole("link")).toBeNull()
   })
 
-  it("should point to the assistant when there is no document", () => {
+  it("should point to the assistant when there is no document", async () => {
     ouvrirLaCreation()
     expect(screen.getByText(/Demandez à votre assistant de créer le connecteur/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Copier la demande à votre assistant" })).toBeInTheDocument()
@@ -425,7 +425,7 @@ describe("An existing custom connector", () => {
   it("should import a new version for the same connector: its namespace is sent and cannot be changed", async () => {
     await ouvrirLaFiche()
     await presser("Importer une nouvelle version")
-    const proposition = proposalOf(ordersDocument(), null)
+    const proposition = await proposalOf(ordersDocument(), null)
     repondre({ proposal: { ...proposition, base: 2, draft: { ...proposition.draft, namespace: "custom_orders" } } })
     saisir(/Adresse de la description/, ADRESSE)
     await presser("Lire la description")

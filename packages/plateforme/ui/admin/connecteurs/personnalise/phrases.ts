@@ -68,7 +68,7 @@ const ECARTEES: Readonly<Record<string, string>> = {
   openapi_ref_too_deep: "Sa description se renvoie à elle-même, ou trop loin.",
   openapi_ref_missing: "Sa description renvoie à une partie absente du document.",
   openapi_operation_too_large: "Sa description est trop longue.",
-  openapi_too_many_operations: "Le document en compte trop : 300 sont proposées au plus.",
+  openapi_too_many_operations: "Le document en compte trop, ou de trop complexes, pour les proposer toutes.",
   openapi_cookie_parameter: "Elle demande un cookie.",
   custom_api_argument_name_collision: "Deux de ses paramètres porteraient le même nom.",
 }

@@ -290,11 +290,16 @@ export function plainSchema(schema: unknown): unknown {
 /** Le validateur d'un import : un schéma qui ne se compile pas est une erreur de la fonction qui le porte, jamais un échec de tout le document. */
 export function importCompiler(): SchemaCompiler {
   const compile = schemaCompiler()
+  // `schemaCompiler` garde ce qui se compile ; un échec se garde ici, pour ne pas être recommencé.
+  const failed = new WeakSet<object>()
+  const unreadable = () => [{ instancePath: "", keyword: "schema", message: "the input is not a valid JSON Schema" }]
   return (schema) => {
+    if (isJsonObject(schema) && failed.has(schema)) return unreadable
     try {
       return compile(schema)
     } catch {
-      return () => [{ instancePath: "", keyword: "schema", message: "the input is not a valid JSON Schema" }]
+      if (isJsonObject(schema)) failed.add(schema)
+      return unreadable
     }
   }
 }

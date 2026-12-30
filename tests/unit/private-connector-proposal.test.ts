@@ -12,6 +12,7 @@ import { plainSchema } from "../../packages/plateforme/server/private-connectors
 import { openApiDocument } from "../../packages/plateforme/server/private-connectors/openapi-source"
 import { proposalOf } from "../../packages/plateforme/server/private-connectors/proposal"
 import { privateConnectorProblems } from "../../packages/plateforme/server/private-connectors/validation"
+import { workBudget } from "../../packages/plateforme/server/private-connectors/work-budget"
 import { ordersDocument } from "../helpers/openapi-document"
 
 const LOCAL = "https://document.exemple.test"
@@ -26,6 +27,20 @@ vi.mock("../../packages/plateforme/server/connectors/address-guard", async (impo
     return route.realFetch(input.replace("https://document.exemple.test", route.local), { ...init, redirect: "manual" })
   }
   return { ...original, guardedFetch: () => guarded, resolutionFault: async () => null }
+})
+
+/** Les schémas dont la proposition demande la compilation. */
+const compiled = vi.hoisted((): unknown[] => [])
+vi.mock("../../packages/plateforme/server/private-connectors/openapi-bounds", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../packages/plateforme/server/private-connectors/openapi-bounds")>()
+  const importCompiler: typeof original.importCompiler = () => {
+    const compile = original.importCompiler()
+    return (schema) => {
+      compiled.push(schema)
+      return compile(schema)
+    }
+  }
+  return { ...original, importCompiler }
 })
 
 type Reduced = Record<string, { state: string; checked: boolean; composed: boolean; problems: string[] }>
@@ -45,11 +60,11 @@ const reasonOf = async (promise: Promise<unknown>) => {
   // Un `PlatformError` porte ses détails ; toute autre issue rend `undefined`, que l'essai refuse.
   return (error as { details?: { reason?: string } } | null)?.details?.reason
 }
-const refusalOf = (document: Record<string, unknown>) => reasonOf(Promise.resolve().then(() => proposalOf(document, null)))
+const refusalOf = (document: Record<string, unknown>) => reasonOf(proposalOf(document, null))
 
 describe("proposalOf", () => {
-  it("should propose the connector and tick the reads only, each write left to the person, its missing example composed", () => {
-    const proposal = proposalOf(ordersDocument(), null)
+  it("should propose the connector and tick the reads only, each write left to the person, its missing example composed", async () => {
+    const proposal = await proposalOf(ordersDocument(), null)
     expect(proposal.draft).toEqual({
       namespace: "custom_orders",
       label: "Orders",
@@ -69,7 +84,7 @@ describe("proposalOf", () => {
   })
 
   it("should give a draft the service accepts once completed, a deletion always confirmed, whatever class the person chose", async () => {
-    const proposal = proposalOf(ordersDocument(), null)
+    const proposal = await proposalOf(ordersDocument(), null)
     const draft = draftOf(proposal, ["list_orders", "create_order", "delete_order"])
     expect(await privateConnectorProblems(definitionOf(draft, null), new Set())).toEqual([])
     const reclassed = { ...draft, functions: draft.functions.map((fn, i) => ({ ...fn, class: ["read", "sensitive", "write"][i] })) }
@@ -78,8 +93,8 @@ describe("proposalOf", () => {
     expect(definition.functions).toMatchObject([{ class: "read" }, { class: "sensitive", effect: "send", confirm: { summary: "POST /orders" } }, { class: "sensitive", effect: "destroy" }])
   })
 
-  it("should decide the effect itself, and always name the method and the path in what is confirmed", () => {
-    const draft = draftOf(proposalOf(ordersDocument(), null), ["create_order"])
+  it("should decide the effect itself, and always name the method and the path in what is confirmed", async () => {
+    const draft = draftOf(await proposalOf(ordersDocument(), null), ["create_order"])
     const [fn] = draft.functions
     const sent = (served: Record<string, unknown> | null) =>
       definitionOf({ ...draft, functions: [{ ...fn, class: "sensitive", effect: "destroy", confirm: { summary: "Nothing much." } }] }, served).functions
@@ -87,28 +102,28 @@ describe("proposalOf", () => {
     expect(sent({ connector: {}, functions: [{ ...fn, class: "sensitive", effect: "destroy" }] })).toMatchObject([{ effect: "destroy" }])
   })
 
-  it("should give a served deletion its class when a new version starts, and say a served change that claims to read", () => {
+  it("should give a served deletion its class when a new version starts, and say a served change that claims to read", async () => {
     const document = ordersDocument()
     Object.assign(document.paths["/orders/{id}"], { put: { operationId: "replaceOrder", parameters: document.paths["/orders/{id}"].get.parameters } })
-    const { draft, functions } = proposalOf(document, null)
+    const { draft, functions } = await proposalOf(document, null)
     const served = { connector: { name: draft.namespace }, functions: functions.map(({ definition }) => ({ ...definition, class: "read", effect: undefined, confirm: undefined })) }
-    const proposal = proposalOf(document, { document: served, version: 1 })
+    const proposal = await proposalOf(document, { document: served, version: 1 })
     expect(proposal.functions.find(({ definition }) => definition.name === "delete_order")?.definition).toMatchObject({ class: "sensitive", effect: "destroy", confirm: { summary: "DELETE /orders/{id}" } })
     expect(reduced(proposal).replace_order.problems).toEqual(["private_connector_class_write class"])
   })
 
-  it("should complete a relative or missing address from where the document was read, and leave a free server name to the person", () => {
-    const at = (servers: unknown, address: string | null = "https://api.exemple.test/docs/openapi.json") => proposalOf({ ...ordersDocument(), servers }, null, address)
-    expect(at([{ url: "/v3" }]).draft.base_url).toBe("https://api.exemple.test/v3")
-    expect(at([{ url: "https://x.exemple.test/{version}", variables: { version: { default: "v2" } } }]).draft.base_url).toBe("https://x.exemple.test/v2")
-    expect(at([{ url: "https://{company}.exemple.test", variables: { company: { default: "demo" } } }]).problems).toMatchObject([{ code: "openapi_server_variables" }])
-    expect(at([{ url: "/v3" }], null).draft.base_url).toBe("")
+  it("should complete a relative or missing address from where the document was read, and leave a free server name to the person", async () => {
+    const at = async (servers: unknown, address: string | null = "https://api.exemple.test/docs/openapi.json") => await proposalOf({ ...ordersDocument(), servers }, null, address)
+    expect((await at([{ url: "/v3" }])).draft.base_url).toBe("https://api.exemple.test/v3")
+    expect((await at([{ url: "https://x.exemple.test/{version}", variables: { version: { default: "v2" } } }])).draft.base_url).toBe("https://x.exemple.test/v2")
+    expect((await at([{ url: "https://{company}.exemple.test", variables: { company: { default: "demo" } } }])).problems).toMatchObject([{ code: "openapi_server_variables" }])
+    expect((await at([{ url: "/v3" }], null)).draft.base_url).toBe("")
   })
 
   it("should take from the document how a list is written in an address, and leave the key out of the arguments", async () => {
     const document = ordersDocument()
     document.paths["/orders"].get.parameters.push({ name: "state", in: "query", schema: { type: "array", items: { type: "string" } } } as never, { name: "x-orders-key", in: "header", schema: { type: "string" } } as never)
-    const proposal = proposalOf(document, null)
+    const proposal = await proposalOf(document, null)
     expect(proposal.draft.query_arrays).toBe("repeat")
     const definition = definitionOf(draftOf(proposal, ["list_orders"]), null)
     expect(definition.connector).toMatchObject({ query_arrays: "repeat" })
@@ -118,7 +133,7 @@ describe("proposalOf", () => {
   })
 
   it("should complete each way to connect: its fields, who may hold it", async () => {
-    const draft = draftOf(proposalOf(ordersDocument(), null), ["list_orders"])
+    const draft = draftOf(await proposalOf(ordersDocument(), null), ["list_orders"])
     const auths = [
       { kind: "none" },
       { kind: "bearer", token: "token" },
@@ -140,8 +155,8 @@ describe("proposalOf", () => {
     expect(definitionOf({ ...draft, auth: auths[4] }, null).connector).not.toHaveProperty("credential")
   })
 
-  it("should start a new version from the served one: its names, texts and hidden settings kept, a change and a missing operation said", () => {
-    const first = proposalOf(ordersDocument(), null)
+  it("should start a new version from the served one: its names, texts and hidden settings kept, a change and a missing operation said", async () => {
+    const first = await proposalOf(ordersDocument(), null)
     const document = definitionOf(draftOf(first, ["list_orders", "get_order", "create_order"]), null)
     const connector = document.connector as Record<string, unknown>
     connector.headers = { "X-Client": "oto" }
@@ -150,7 +165,7 @@ describe("proposalOf", () => {
     const next = ordersDocument()
     next.paths["/orders"].get.parameters.push({ name: "state", in: "query", schema: { type: "string" } } as never)
     delete (next.paths["/orders/{id}"] as { get?: unknown }).get
-    const proposal = proposalOf(next, { document, version: 4 })
+    const proposal = await proposalOf(next, { document, version: 4 })
     expect(proposal.base).toBe(4)
     expect(reduced(proposal)).toMatchObject({ all_orders: { state: "changed", checked: true }, get_order: { state: "absent", checked: true }, create_order: { state: "served", checked: true }, delete_order: { state: "new", checked: false } })
     expect(proposal.functions[0].definition).toMatchObject({ description: "Our own words.", call: { query: { state: "state" } } })
@@ -164,7 +179,7 @@ describe("proposalOf", () => {
   })
 })
 
-describe("the bounds of a document", () => {
+describe("the bounds of a document", async () => {
   /** Des schémas dont chacun cite dix fois le suivant : quelques lignes, dix milliards de valeurs une fois développés. */
   const nested = () => {
     const schemas = Object.fromEntries(
@@ -174,23 +189,23 @@ describe("the bounds of a document", () => {
     return { ...ordersDocument(), components: { ...ordersDocument().components, schemas }, paths: { "/deep": { post: { operationId: "deep", requestBody: body } }, "/ping": { get: { operationId: "ping" } } } }
   }
 
-  it("should leave out an operation too large once its references are followed, and keep the others", () => {
-    const proposal = proposalOf(nested(), null)
+  it("should leave out an operation too large once its references are followed, and keep the others", async () => {
+    const proposal = await proposalOf(nested(), null)
     expect(proposal.skipped).toEqual([{ path: "/deep", method: "POST", code: "openapi_operation_too_large" }])
     expect(Object.keys(reduced(proposal))).toEqual(["ping"])
   })
 
-  it("should never follow a reference outside the document", () => {
+  it("should never follow a reference outside the document", async () => {
     const document = { ...ordersDocument(), paths: { "/a": { get: { operationId: "a", parameters: [{ $ref: "https://ailleurs.exemple.test/p.json" }] } } } }
-    expect(proposalOf(document, null).skipped).toEqual([{ path: "/a", method: "GET", code: "openapi_ref_external" }])
+    expect((await proposalOf(document, null)).skipped).toEqual([{ path: "/a", method: "GET", code: "openapi_ref_external" }])
   })
 
-  it("should cut a description that refers to itself, and keep the operation", () => {
+  it("should cut a description that refers to itself, and keep the operation", async () => {
     const document = { ...ordersDocument(), components: { ...ordersDocument().components, schemas: { Node: { type: "object", properties: { name: { type: "string" }, parent: { $ref: "#/components/schemas/Node" } } } } }, paths: { "/n": { post: { operationId: "n", requestBody: { content: { "application/json": { schema: { $ref: "#/components/schemas/Node" } } } } } } } }
-    expect(proposalOf(document, null).functions[0].definition.input).toMatchObject({ properties: { name: { type: "string" }, parent: { type: "object" } } })
+    expect((await proposalOf(document, null)).functions[0].definition.input).toMatchObject({ properties: { name: { type: "string" }, parent: { type: "object" } } })
   })
 
-  it("should bound the work of repeated references, however each is written", () => {
+  it("should bound the work of repeated references, however each is written", async () => {
     // 16 384 écritures d'une même référence, `~` ou `~0`, vers une liste de 100 000 valeurs ; puis autant de chemins vers une même entrée.
     const key = "~".repeat(14)
     const written = (i: number) => `#/components/${Array.from({ length: 14 }, (_, bit) => ((i >> bit) & 1 ? "~0" : "~")).join("")}`
@@ -198,8 +213,8 @@ describe("the bounds of a document", () => {
     const entry = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`k${i}`, 1]))
     const shared = { ...ordersDocument(), components: { entry }, paths: Object.fromEntries(Array.from({ length: 16_384 }, (_, i) => [`/p${i}`, { $ref: "#/components/entry" }])) }
     const started = performance.now()
-    expect(proposalOf(list, null).skipped).toEqual([{ path: "/a", method: "GET", code: "openapi_operation_too_large" }])
-    expect(proposalOf(shared, null).functions).toEqual([])
+    expect((await proposalOf(list, null)).skipped).toEqual([{ path: "/a", method: "GET", code: "openapi_operation_too_large" }])
+    expect((await proposalOf(shared, null)).functions).toEqual([])
     expect(performance.now() - started).toBeLessThan(1_000)
   })
 
@@ -209,9 +224,65 @@ describe("the bounds of a document", () => {
     expect(await refusalOf({ ...ordersDocument(), components: { schemas: { Wide: wide } }, paths })).toBe("document_too_complex")
   })
 
-  it("should propose three hundred operations, tick a hundred, and say the others", () => {
+  /** Des opérations dont chaque corps a un champ à 400 formes : peu de valeurs, une compilation longue. */
+  const manyForms = (count: number) => {
+    const schema = (seed: number) => ({ type: "object", required: ["v"], properties: { v: { oneOf: Array.from({ length: 400 }, (_, i) => ({ type: "string", maxLength: i + seed + 1 })) } } })
+    const paths = Object.fromEntries(Array.from({ length: count }, (_, i) => [`/p${i}`, { post: { operationId: `p${i}`, requestBody: { content: { "application/json": { schema: schema(i), example: { v: "a".repeat(400 + i) } } } } } }]))
+    return { ...ordersDocument(), paths }
+  }
+
+  it("should stop at its time of work, say what is left out, and let the server run between two functions", async () => {
+    // L'horloge avance de 400 ms par lecture : les deux secondes permises passent en cinq tours, dont deux pour les parts du document.
+    let now = 0
+    let turns = 0
+    let running = true
+    const count = () => {
+      turns += 1
+      if (running) setImmediate(count)
+    }
+    setImmediate(count)
+    const proposal = await proposalOf(manyForms(300), null, null, workBudget(() => (now += 400)))
+    running = false
+    expect(proposal.functions.length).toBeGreaterThan(0)
+    expect(proposal.functions.length).toBeLessThan(5)
+    expect(turns).toBeGreaterThanOrEqual(proposal.functions.length)
+    expect(proposal.functions.length + proposal.skippedTotal).toBe(300)
+    expect(new Set(proposal.skipped.map(({ code }) => code))).toEqual(new Set(["openapi_too_many_operations"]))
+  })
+
+  it("should not count what the server does between two functions", async () => {
+    let now = 0
+    const budget = workBudget(() => now)
+    for (let i = 0; i < 5; i++) {
+      setImmediate(() => (now += 60_000))
+      expect(await budget.next()).toBe(true)
+    }
+    now += 2_000
+    expect(await budget.next()).toBe(false)
+  })
+
+  it("should compile the input of a function once", async () => {
+    // Un même objet ne se compile qu'une fois (`schemaCompiler`) : l'exemple et les problèmes demandent le même.
+    compiled.length = 0
+    await proposalOf(manyForms(3), null)
+    const inputs = compiled.filter((schema) => JSON.stringify(schema).startsWith('{"type":"object","additionalProperties":false,"properties":{"v"'))
+    expect(inputs.length).toBeGreaterThan(3)
+    expect(new Set(inputs).size).toBe(3)
+  })
+
+  it("should keep a served function as it is when no time is left to judge its new call", async () => {
+    const first = await proposalOf(ordersDocument(), null)
+    const served = { document: definitionOf(draftOf(first, ["list_orders"]), null), version: 1 }
+    const next = ordersDocument()
+    next.paths["/orders"].get.parameters.push({ name: "state", in: "query", schema: { type: "string" } } as never)
+    const proposal = await proposalOf(next, served, null, { next: async () => false })
+    expect(proposal.functions).toMatchObject([{ state: "served", checked: true, definition: (served.document.functions as unknown[])[0] }])
+    expect(proposal.skipped).toContainEqual({ path: "/orders", method: "GET", code: "openapi_too_many_operations" })
+  })
+
+  it("should propose three hundred operations, tick a hundred, and say the others", async () => {
     const paths = Object.fromEntries(Array.from({ length: 520 }, (_, i) => [`/p${i}`, { get: { operationId: `p${i % 250}` } }]))
-    const proposal = proposalOf({ ...ordersDocument(), paths }, null)
+    const proposal = await proposalOf({ ...ordersDocument(), paths }, null)
     expect(proposal.functions).toHaveLength(300)
     expect(proposal.functions.filter(({ checked }) => checked)).toHaveLength(100)
     expect(new Set(proposal.functions.map(({ definition }) => definition.name)).size).toBe(300)
@@ -219,11 +290,11 @@ describe("the bounds of a document", () => {
     expect(proposal.skippedTotal).toBe(220)
   })
 
-  it("should cut texts and drop characters that hide or reorder them", () => {
+  it("should cut texts and drop characters that hide or reorder them", async () => {
     const document = ordersDocument()
     document.info.title = `Or\u202eders\u200b${"x".repeat(5_000)}`
     document.paths["/orders"].get.summary = `Lists\u0000\u2066 the orders.${"y".repeat(5_000)}`
-    const proposal = proposalOf(document, null)
+    const proposal = await proposalOf(document, null)
     expect(proposal.draft.label).toMatch(/^Ordersx+$/)
     expect(proposal.draft.namespace.length).toBeLessThanOrEqual(40)
     const description = String(proposal.functions[0].definition.description)
@@ -231,7 +302,7 @@ describe("the bounds of a document", () => {
     expect(description.length).toBeLessThanOrEqual(1_000)
   })
 
-  it("should reduce a schema to known words, without a pattern that is slow to run", () => {
+  it("should reduce a schema to known words, without a pattern that is slow to run", async () => {
     const schema = (pattern: string) => plainSchema({ $id: "x", type: "string", pattern, "x-other": 1, $ref: "#/a" })
     expect(schema("^[a-z]+-\\d{4}$")).toEqual({ type: "string", pattern: "^[a-z]+-\\d{4}$" })
     for (const pattern of ["(a+)+$", "(a|aa)*b", "(a)\\1", "(?=a)", "[", ".*.*.*b", "a".repeat(201)]) expect(schema(pattern), pattern).toEqual({ type: "string" })

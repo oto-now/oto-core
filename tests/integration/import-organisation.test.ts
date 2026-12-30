@@ -337,6 +337,24 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     expect(await refusal(missing)).toBe("private_connectors : la version servie d’un connecteur manque au dossier")
   })
 
+  it("should bring removed, with its reason, a private connector saved before the rule on classes, and everything else with it", async () => {
+    const inner = forged((rows) =>
+      rows("private_connector_versions", (row) => {
+        const document = row.document as ReturnType<typeof erpDefinition>
+        const { name, description, input, examples, call } = document.functions[1]
+        return { ...row, document: { ...document, functions: [document.functions[0], { name, description, input, examples, class: "write", call: { ...call, method: "DELETE" } }] } }
+      }),
+    )
+    const { report } = await bring(inner)
+    const line = importLines(report).find((said) => said.includes("connecteur privé"))
+    expect(line).toContain("définition refusée, il arrive retiré : private_connector_class_destroy (functions.1.class)")
+    const [connector] = await fx.admin<{ removed: boolean }[]>`select removed_at is not null as removed from platform.private_connectors where org_id = ${report.org.id}`
+    expect(connector).toEqual({ removed: true })
+    const pages = async (id: string) => (await fx.admin<{ n: number }[]>`select count(*)::int as n from platform.nodes where org_id = ${id}`)[0].n
+    expect(await pages(report.org.id)).toBeGreaterThan(0)
+    expect(await pages(report.org.id)).toBe(await pages((await bring(source)).report.org.id))
+  })
+
   it("should refuse sizes out of bounds before it reads anything", async () => {
     const sized = (seals: (files: Record<string, { sha256: string; octets: unknown }>) => void, grow?: [string, number]) =>
       forged((_rows, dir) => {

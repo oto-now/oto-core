@@ -220,7 +220,7 @@ Le parcours, chaque temps par sa porte sous `admin/private-connectors` :
    posé par le serveur, et l'accord demandé nomme toujours la méthode et le chemin (`draft.ts`). 300 fonctions sont proposées au
    plus, 100 cochées d'office au plus : ce que porte un connecteur. Une `$ref` externe n'est jamais suivie, une description
    qui se renvoie à elle-même est coupée. Chaque opération est développée dans une borne de valeurs, tout le document dans
-   une autre, références répétées comprises (`openapi-bounds.ts`), et les motifs de texte coûteux sont retirés des schémas.
+   une autre, références répétées comprises (`openapi-bounds.ts`), et le travail est borné en temps (`work-budget.ts`) : au-delà, ce qui reste est écarté, et les motifs de texte coûteux sont retirés des schémas.
 3. **Vérifier** (`POST …/check`) : le contrôle à blanc du service. Tous les problèmes reviennent à leur place, en français ;
    sans problème, le récapitulatif dit les fonctions ajoutées, changées et retirées, où partira la clé, et les comptes qu'un
    changement d'origine met de côté. « Enregistrer » (`POST …/save`) renvoie le brouillon entier, que le service rejuge : rien

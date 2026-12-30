@@ -13,6 +13,7 @@ import { classed } from "./draft"
 import { callKey, callOf, classProblem } from "./function-classes"
 import { boundedDocument, expandedOperations, importCompiler, plainSchema, TooMuchWork } from "./openapi-bounds"
 import { queryArraysOf, withServerAddress } from "./openapi-reading"
+import { workBudget, type WorkBudget } from "./work-budget"
 
 type Json = Record<string, unknown>
 
@@ -26,6 +27,8 @@ const SERVED_NAME_MAX = 64
 /** Au plus, les fonctions proposées, et celles que porte un connecteur : au-delà, une lecture n'est plus cochée d'office. */
 const PROPOSED_MAX = 300
 const CONNECTOR_FUNCTIONS_MAX = 100
+/** Le code d'une opération au-delà de ce qui se propose, celui de la lib. */
+const TOO_MANY = "openapi_too_many_operations"
 /** Un connecteur sans rien à juger, au nom le plus court : une fonction se juge seule, le connecteur au contrôle à blanc. */
 const WITNESS = {
   name: "custom_w", label: "Witness", namespace: "custom_w", version: "1.0.0", api_version: "1", base_url: "https://example.com",
@@ -100,37 +103,63 @@ function freeName(name: string, taken: ReadonlySet<string>, max: number): string
 /** Le problème de classe d'une fonction servie : le reste de sa définition a déjà été accepté. */
 const servedProblems = (fn: Json): ConnectorProblem[] => [classProblem(fn)].filter((found) => found !== null)
 
+/** Ce que la proposition emploie d'une fonction à l'autre. */
+type Work = { compile: SchemaCompiler; budget: WorkBudget }
+
+/** Une fonction complétée de son exemple, et jugée ; son entrée n'est compilée qu'une fois, gardée par `compile`. */
+function judged(fn: Json, compile: SchemaCompiler) {
+  const { fn: exemplified, composed } = withExample(fn, compile)
+  const definition = compact(exemplified)
+  return { definition, exampleComposed: composed, problems: problemsOf(definition, compile) }
+}
+
+/** Une fonction du document que le temps ne laisse pas juger. */
+function leftOut(fn: Json): SkippedOperation {
+  return { path: textOf(asObject(fn.call).path), method: callOf(fn).method, code: TOO_MANY }
+}
+
+/** Une fonction servie, son appel repris de `found` quand le document décrit encore la même opération. */
+async function servedFunction(stored: Json, found: Json | undefined, { compile, budget }: Work): Promise<{ proposed: ProposedFunction; skipped: SkippedOperation[] }> {
+  // Une version enregistrée avant la règle des classes : une suppression prend ici la sienne, comme à l'enregistrement.
+  const fn = callOf(stored).method === "DELETE" ? classed(stored) : stored
+  const asServed = { definition: fn, checked: true, exampleComposed: false, problems: servedProblems(fn) }
+  if (!found) return { proposed: { ...asServed, state: "absent" }, skipped: [] }
+  const next = { ...fn, input: found.input, call: { ...asObject(fn.call), ...asObject(found.call) } }
+  if (isDeepStrictEqual(next, fn)) return { proposed: { ...asServed, state: "served" }, skipped: [] }
+  // Sans temps pour la juger, elle reste telle qu'elle est servie : l'écarter la retirerait du connecteur.
+  if (!(await budget.next())) return { proposed: { ...asServed, state: "served" }, skipped: [leftOut(found)] }
+  return { proposed: { ...judged(next, compile), servedInput: asObject(fn.input), state: "changed", checked: true }, skipped: [] }
+}
+
 /**
  * Les fonctions proposées : celles du connecteur servi d'abord, à leur nom, leur texte et leur classe, leur appel repris du
- * document quand il décrit encore la même opération ; puis celles que le document ajoute.
+ * document quand il décrit encore la même opération ; puis celles que le document ajoute, tant qu'il reste du temps.
  */
-function proposedFunctions(candidates: Json[], { served, namespace }: { served: Json[]; namespace: string }, compile: SchemaCompiler): ProposedFunction[] {
+async function proposedFunctions(candidates: Json[], { served, namespace }: { served: Json[]; namespace: string }, work: Work): Promise<{ functions: ProposedFunction[]; skipped: SkippedOperation[] }> {
   const left = new Map(candidates.map((fn) => [callKey(fn), fn]))
-  const kept = served.map((stored): ProposedFunction => {
-    // Une version enregistrée avant la règle des classes : une suppression prend ici la sienne, comme à l'enregistrement.
-    const fn = callOf(stored).method === "DELETE" ? classed(stored) : stored
-    const found = left.get(callKey(fn))
-    if (!found) return { definition: fn, state: "absent", checked: true, exampleComposed: false, problems: servedProblems(fn) }
-    left.delete(callKey(fn))
-    const next = { ...fn, input: found.input, call: { ...asObject(fn.call), ...asObject(found.call) } }
-    if (isDeepStrictEqual(next, fn)) return { definition: fn, state: "served", checked: true, exampleComposed: false, problems: servedProblems(fn) }
-    const { fn: exemplified, composed } = withExample(next, compile)
-    const definition = compact(exemplified)
-    return { definition, servedInput: asObject(fn.input), state: "changed", checked: true, exampleComposed: composed, problems: problemsOf(definition, compile) }
-  })
+  const functions: ProposedFunction[] = []
+  const skipped: SkippedOperation[] = []
+  for (const stored of served) {
+    const found = await servedFunction(stored, left.get(callKey(stored)), work)
+    left.delete(callKey(stored))
+    functions.push(found.proposed)
+    skipped.push(...found.skipped)
+  }
   const names = new Set(served.map((fn) => textOf(fn.name)))
-  let checked = kept.length
-  const added = [...left.values()].map((fn): ProposedFunction => {
+  let checked = functions.length
+  for (const fn of left.values()) {
+    if (!(await work.budget.next())) {
+      skipped.push(leftOut(fn))
+      continue
+    }
     const name = freeName(textOf(fn.name), names, SERVED_NAME_MAX - namespace.length - 1)
     names.add(name)
-    const { fn: exemplified, composed } = withExample({ ...fn, name }, compile)
-    const definition = compact(exemplified)
-    const problems = problemsOf(definition, compile)
-    const offered = fn.class === "read" && problems.length === 0 && checked < CONNECTOR_FUNCTIONS_MAX
+    const found = judged({ ...fn, name }, work.compile)
+    const offered = fn.class === "read" && found.problems.length === 0 && checked < CONNECTOR_FUNCTIONS_MAX
     if (offered) checked += 1
-    return { definition, state: "new", checked: offered, exampleComposed: composed, problems }
-  })
-  return [...kept, ...added]
+    functions.push({ ...found, state: "new", checked: offered })
+  }
+  return { functions, skipped }
 }
 
 /** Le document par parts de 100 opérations, ce que la lib convertit en une fois ; au moins une part. */
@@ -156,17 +185,17 @@ type Converted = { connector: Json; problems: ConnectorProblem[]; candidates: { 
 
 /** Les opérations d'une part qui n'est plus convertie. */
 const beyond = (part: Json): SkippedOperation[] =>
-  Object.entries(asObject(part.paths)).flatMap(([path, item]) => Object.keys(asObject(item)).map((method) => ({ path, method: method.toUpperCase(), code: "openapi_too_many_operations" })))
+  Object.entries(asObject(part.paths)).flatMap(([path, item]) => Object.keys(asObject(item)).map((method) => ({ path, method: method.toUpperCase(), code: TOO_MANY })))
 
 /** La conversion de la lib sur un document borné ; tout échec est un refus qui n'en dit pas le contenu. */
-function converted(document: Json, compile: SchemaCompiler): Converted {
+async function converted(document: Json, budget: WorkBudget): Promise<Converted> {
   try {
     const [first, ...others] = partsOf(document)
-    // Un schéma n'est compilé que réduit à ses mots connus.
-    const convert = (part: Json): Converted => fromOpenApi(part, { compile: (schema) => compile(plainSchema(schema) as Json) })
+    // Rien ne se compile ici : l'exemple du document est gardé tel quel, puis jugé avec sa fonction (`withExample`).
+    const convert = (part: Json): Converted => fromOpenApi(part, { compile: () => () => [] })
     const out = convert(first)
     for (const part of others) {
-      const found = out.candidates.length < PROPOSED_MAX ? convert(part) : { candidates: [], skipped: beyond(part) }
+      const found = out.candidates.length < PROPOSED_MAX && (await budget.next()) ? convert(part) : { candidates: [], skipped: beyond(part) }
       out.candidates.push(...found.candidates)
       out.skipped.push(...found.skipped)
     }
@@ -199,24 +228,24 @@ function draftOf(connector: Json, served: ServedDefinition | null): PrivateConne
   }
 }
 
-/** Ce que l'écran propose de `raw`, un document de profondeur bornée ; `served` : le connecteur dont c'est une nouvelle version ; `address` : où il a été lu. */
-export function proposalOf(raw: Json, served: ServedDefinition | null, address: string | null = null): PrivateConnectorProposal {
+/** Ce que l'écran propose de `raw`, un document de profondeur bornée ; `served` : le connecteur dont c'est une nouvelle version ; `address` : où il a été lu ; `budget` : le temps de travail permis. */
+export async function proposalOf(raw: Json, served: ServedDefinition | null, address: string | null = null, budget: WorkBudget = workBudget()): Promise<PrivateConnectorProposal> {
   const bounded = boundedDocument(raw)
   if (!bounded) throw refusal("document_too_complex", "The document has too many values.")
   const { document, heavy, parameters } = expanded(withServerAddress(bounded, address))
-  const compile = importCompiler()
-  const { connector, problems, candidates, skipped } = converted(document, compile)
+  const { connector, problems, candidates, skipped } = await converted(document, budget)
   const plain = candidates.map(({ function: fn }) => ({ ...fn, input: plainSchema(fn.input) }))
   const servedFunctions = served && Array.isArray(served.document.functions) ? served.document.functions.filter(isJsonObject) : []
   const servedArrays = served ? privateConnectorDraftSchema.shape.query_arrays.safeParse(asObject(served.document.connector).query_arrays).data : undefined
   const arrays = servedArrays ?? queryArraysOf(parameters, "swagger" in document)
-  const left: SkippedOperation[] = [...heavy, ...skipped.map(({ path, method, code }) => ({ path, method, code }))]
   const draft = draftOf(connector, served)
+  const proposed = await proposedFunctions(plain, { served: servedFunctions, namespace: draft.namespace }, { compile: importCompiler(), budget })
+  const left: SkippedOperation[] = [...heavy, ...skipped.map(({ path, method, code }) => ({ path, method, code })), ...proposed.skipped]
   return {
     draft: { ...draft, ...(arrays === undefined ? {} : { query_arrays: arrays }) },
     base: served?.version ?? null,
     problems: served ? [] : problems.map(({ code, path, message }) => ({ code, path, message })),
-    functions: proposedFunctions(plain, { served: servedFunctions, namespace: draft.namespace }, compile),
+    functions: proposed.functions,
     skipped: left.slice(0, SKIPPED_SHOWN),
     skippedTotal: left.length,
   }
