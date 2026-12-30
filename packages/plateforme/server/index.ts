@@ -220,6 +220,7 @@ export { filePickerStep } from "./connectors/picked-files"
 // (l'adresse où l'envoyer), et l'adresse de retour que le paquet donne au tiers par le port `hostedLinks`.
 export type { HostedTerms, HostedTermsText } from "./connectors/hosted-terms-declaration"
 export type { SharingNotice } from "./connectors/sharing-notice"
+export type { TranslatedDescription } from "./connectors/translated-description"
 export type { HostSendLimits } from "./connectors/send-declaration"
 export { listSends } from "./connectors/sends"
 // Ce que l'export d'un opérateur lit des comptes hébergés (`/operator`), hors de toute requête.

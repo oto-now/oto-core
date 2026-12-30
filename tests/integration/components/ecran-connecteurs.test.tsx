@@ -348,6 +348,20 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     for (const geste of [/^Réactiver/, /la clé/, /^Tester/]) expect(detailDe(BANQUE).queryByRole("button", { name: geste })).toBeNull()
   })
 
+  it("should show the translated description of the connector above the key to replace, and nothing without it", () => {
+    const description = "Des relevés, avec votre clé. Vos demandes partent chez le fournisseur."
+    for (const formulaires of [[{ ...FORMULAIRE_CRM, description }], [FORMULAIRE_CRM]]) {
+      rendre({ formulaires }, { vue: { compte: BANQUE.id } })
+      const detail = detailDe(BANQUE)
+      expect(detail.queryByText(description)).toBeNull()
+      fireEvent.click(detail.getByRole("button", { name: "Remplacer la clé de Banque" }))
+      const lue = detail.queryByText(description)
+      if ("description" in formulaires[0]) expect(lue!.compareDocumentPosition(detail.getByLabelText("Clé d'API")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      else expect(lue).toBeNull()
+      cleanup()
+    }
+  })
+
   it("should replace the key in the drawer, never prefilling a secret field, and say a refusal in the form", async () => {
     fetchMock.mockResolvedValueOnce(reponse(400, { error: { code: "invalid_arguments", message: "server text" } })).mockResolvedValueOnce(reponse(200, { data: { account: { id: BANQUE.id } } }))
     rendre({}, { vue: { compte: BANQUE.id } })

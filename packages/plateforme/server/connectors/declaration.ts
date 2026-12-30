@@ -43,6 +43,7 @@ import { presentationProblem } from "./presentation-declaration"
 import { identityProblem, probeProblem } from "./probe-declaration"
 import { functionSendProblem, sendLimitsProblem, withHostSendLimits } from "./send-declaration"
 import { checkedSharingNotices } from "./sharing-notice"
+import { checkedTranslatedDescriptions } from "./translated-description"
 import { withServerOnly } from "./server-only"
 import { ownSessionProblem } from "./session-login"
 import { signalProblem } from "./signal-declaration"
@@ -393,9 +394,9 @@ export function registerConnectors(definitions: readonly ConnectorDefinition[], 
   const optionProblem = backgroundRunnerProblem(options.backgroundRunner) ?? consentReturnOriginProblem(options.consentReturnOrigin)
   if (optionProblem) throw new CatalogRegistrationError(optionProblem)
   const { readers, ports, terms, notices } = checkedHostGifts(definitions, options)
-  const reminders = checkedSharingNotices(definitions, options.sharingNotices)
+  const [reminders, translations] = [checkedSharingNotices(definitions, options.sharingNotices), checkedTranslatedDescriptions(definitions, options.translatedDescriptions)]
   const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null, hostedTerms: terms.get(name) ?? null, consentNotice: notices.get(name) ?? null })
-  const connectors = withHostSendLimits(definitions, options.sendLimits).map((definition) => ({ ...declared(definition, reserved, seen, gift(definition.name)), sharingNotice: reminders.get(definition.name) ?? null }))
+  const connectors = withHostSendLimits(definitions, options.sendLimits).map((definition) => ({ ...declared(definition, reserved, seen, gift(definition.name)), sharingNotice: reminders.get(definition.name) ?? null, translatedDescription: translations.get(definition.name) ?? null }))
   declareBackgroundRunner(options.backgroundRunner)
   replaceDeclaredConnectors(withFilePickers(withServerOnly(connectors, options.serverOnly), options.filePickers), options.consentReturnOrigin ?? null, privateApplications)
 }
