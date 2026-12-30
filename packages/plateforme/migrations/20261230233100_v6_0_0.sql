@@ -1,3 +1,18 @@
+-- Version 6.0.0 du paquet (un seul fichier de migration par version publiée, database-patterns.md § Règles) :
+-- les 3 migrations ajoutées depuis la version précédente, réunies au contenu identique, dans l'ordre
+-- de leurs horodatages, chacune précédée d'une bannière qui nomme son fichier d'origine. Aucune ligne des parties
+-- n'est changée ; une est ajoutée ci-dessous, le plafond d'attente.
+
+-- Au-delà de 5 s d'attente d'un verrou (`accounts`, `connector_consents`, `hosted_link_requests` et `terms_texts`, dont les
+-- lectures comme les écritures attendent un instant, jusqu'à la validation ; `orgs`, dont seules les écritures attendent), la
+-- migration échoue sans rien écrire, plutôt qu'attendre derrière une longue transaction en bloquant les autres ; elle se
+-- relance. Pour cette transaction seule : la CLI applique chaque fichier dans la sienne.
+SET LOCAL lock_timeout = '5s';
+
+-- ====================================================================================================
+-- Partie 1 sur 3 : écrite en 20261230200500_platform_accord_avant_tout_branchement.sql.
+-- ====================================================================================================
+
 -- L'accord avant tout branchement (`docs/conception/connecteurs-et-comptes.md` § Texte à accepter et § Journal des accords ;
 -- proposé) : le texte de l'hôte s'accepte aussi pour une clé et pour un consentement, plus seulement pour un compte rattaché.
 -- 1. `account_is_connected` : la seule règle de « branché » : pas désactivé, et un secret, un jeton ou un identifiant chez le
@@ -262,3 +277,87 @@ GRANT EXECUTE ON FUNCTION platform.attach_terms_agreement(p_account uuid, p_agre
 --   purge_terms_agreements, celui de 20261229170900 ; drop function platform.account_is_connected(text, text, text, text) ;
 --   alter table platform.terms_texts drop column wording ; alter table platform.accounts drop column shares_unconfirmed_at ;
 --   alter table platform.connector_consents drop column terms_agreement_id ; remettre les deux contraintes à 40 caractères.
+
+-- ====================================================================================================
+-- Partie 2 sur 3 : écrite en 20261230220000_platform_google_ferme_a_l_equipe.sql.
+-- ====================================================================================================
+
+-- Les connecteurs Google arrivés depuis la v3.6.0, fermés à l'équipe plateforme comme les sept premiers
+-- (`docs/conception/acces-de-l-equipe-plateforme.md` § Les connecteurs fermés) : `google_drive_files` (les fichiers choisis de
+-- Drive) et `gemini` (une clé de Google : un connecteur privé qui vise la même adresse l'est déjà).
+-- Additive : deux lignes de référence, aucun droit ni aucune fonction. Le paquet d'avant marche avec.
+-- Rollback : delete from platform.staff_closed_connectors where connector in ('gemini', 'google_drive_files').
+SET LOCAL lock_timeout = '5s';
+
+INSERT INTO platform.staff_closed_connectors (connector) VALUES ('gemini'), ('google_drive_files')
+ON CONFLICT DO NOTHING;
+
+-- ====================================================================================================
+-- Partie 3 sur 3 : écrite en 20261230233000_platform_trace_des_prestataires.sql.
+-- ====================================================================================================
+
+-- La trace de chaque ouverture d'un connecteur dont l'hôte nomme le prestataire (`docs/conception/connecteurs-et-comptes.md`
+-- § Prestataire montré à l'adoption ; proposé). `connector_activations` ne tient qu'une ligne par connecteur, que la
+-- réouverture suivante réécrit, et le journal se purge : aucun des deux ne dit, plus tard, quel texte a été montré.
+--
+-- `provider_authorizations` : une ligne par ouverture (adopter, débloquer), l'organisation, le connecteur, la date, le
+-- texte montré en français et en anglais et son empreinte. Aucune personne n'y est nommée : l'auteur du geste est au journal.
+-- Écrite sous le rôle du serveur, dans la transaction qui ouvre ; aucun droit de la modifier ni de la supprimer. Lue par les
+-- administrateurs de l'organisation, et portée par son export. Elle dure autant que l'organisation, et part avec elle.
+--
+-- `may_open_provider` : qui ouvre. Un membre de l'organisation au rôle administrateur, un accès de l'équipe plateforme n'y
+-- suffisant pas ; quelqu'un de cette équipe, présente ou passée, seulement dans une organisation de l'équipe
+-- (`was_or_is_staff`, `is_platform_org`, réunies comme dans `closed_connectors_for`). Le service pose la même question.
+--
+-- Additive : une table et une fonction neuves. Le paquet d'avant marche avec, sauf `org export`, qui refuse une table
+-- qu'il ne connaît pas ; ce paquet sans elle : un connecteur à prestataire ne s'ouvre pas, tout le reste marche. À appliquer
+-- avant le code. Rollback au bas du fichier.
+SET LOCAL lock_timeout = '5s';
+
+CREATE FUNCTION platform.may_open_provider(p_org uuid) RETURNS boolean
+    LANGUAGE sql STABLE SECURITY DEFINER
+    SET search_path TO ''
+    AS $$
+  select exists (select 1 from platform.members m
+                  where m.org_id = p_org and m.user_id = (select auth.uid()) and m.role = 'admin')
+     and (not platform.was_or_is_staff((select auth.uid())) or platform.is_platform_org(p_org))
+$$;
+REVOKE ALL ON FUNCTION platform.may_open_provider(p_org uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION platform.may_open_provider(p_org uuid) TO authenticated;
+
+CREATE TABLE platform.provider_authorizations (
+    id uuid DEFAULT gen_random_uuid() NOT NULL,
+    org_id uuid NOT NULL,
+    connector text NOT NULL,
+    gesture text NOT NULL,
+    digest text NOT NULL,
+    content jsonb NOT NULL,
+    authorized_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT provider_authorizations_gesture_check CHECK ((gesture = ANY (ARRAY['adopted'::text, 'unblocked'::text]))),
+    CONSTRAINT provider_authorizations_digest_check CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
+    CONSTRAINT provider_authorizations_content_check CHECK ((jsonb_typeof(content) = 'object'::text))
+);
+
+COMMENT ON TABLE platform.provider_authorizations IS 'Une ligne par ouverture d''un connecteur dont l''hôte nomme le prestataire : quand, et le texte montré, sans personne. Jamais modifiée ; part avec l''organisation.';
+
+ALTER TABLE ONLY platform.provider_authorizations
+    ADD CONSTRAINT provider_authorizations_pkey PRIMARY KEY (id);
+
+ALTER TABLE ONLY platform.provider_authorizations
+    ADD CONSTRAINT provider_authorizations_org_id_fkey FOREIGN KEY (org_id) REFERENCES platform.orgs(id) ON DELETE CASCADE;
+
+CREATE INDEX idx_provider_authorizations_org_id ON platform.provider_authorizations USING btree (org_id, connector, authorized_at);
+
+ALTER TABLE platform.provider_authorizations ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS provider_authorizations_select_admin ON platform.provider_authorizations;
+CREATE POLICY provider_authorizations_select_admin ON platform.provider_authorizations FOR SELECT TO authenticated USING (((org_id IN ( SELECT platform.member_orgs() AS member_orgs)) AND platform.is_org_admin(org_id)));
+DROP POLICY IF EXISTS provider_authorizations_insert_admin ON platform.provider_authorizations;
+CREATE POLICY provider_authorizations_insert_admin ON platform.provider_authorizations FOR INSERT TO platform_server WITH CHECK (((org_id IN ( SELECT platform.member_orgs() AS member_orgs)) AND platform.may_open_provider(org_id)));
+
+REVOKE ALL ON TABLE platform.provider_authorizations FROM PUBLIC, anon, authenticated, platform_server;
+GRANT SELECT ON TABLE platform.provider_authorizations TO authenticated;
+GRANT INSERT(org_id,connector,gesture,digest,content) ON TABLE platform.provider_authorizations TO platform_server;
+
+-- ROLLBACK: (jamais exécuté depuis le paquet ; efface la trace : l'exporter d'abord)
+--   drop table platform.provider_authorizations ; drop function platform.may_open_provider(uuid).

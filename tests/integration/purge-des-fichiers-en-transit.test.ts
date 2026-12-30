@@ -9,11 +9,12 @@
 // sans borne, elle emporterait les fichiers échus et la file des suites lancées en même temps sur la même base. Que la
 // commande, elle, ne pose aucune borne se lit dans ses requêtes (dernier cas). Suite portable : le job `bare-postgres` la joue.
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest"
-import { resolveIdentity } from "@otomata_tech/oto_platform/server"
+import { duplicateNode, resolveIdentity } from "@otomata_tech/oto_platform/server"
 import { purgeTransit, transitPurgeCommand } from "../../packages/plateforme/cli/transit-purge.mjs"
 import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme/server/files/memory"
 import { expireTransitFile } from "../../packages/plateforme/server/files/transit"
 import { loggedText } from "../helpers/logs"
+import { hex } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
 const storage = vi.hoisted(() => ({ store: null as MemoryFileStore | null }))
@@ -134,6 +135,42 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       recent: { row: 1, object: true },
       ready: { row: 1, object: true },
       trace: null,
+    })
+  })
+
+  it("should remove, 24 hours after, the file a duplicated page cites but whose copy failed, and leave the original and its page", async () => {
+    const store = memoryFileStore()
+    storage.store = store
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const path = `ventes/copie_${hex(3)}`
+    const node = await fx.createNode(o.org.id, { parentId: o.nodes.ventes, path, title: "Copie" })
+    const original = await seedFile(store, { transit: false })
+    await fx.admin`update platform.files set node_id = ${node} where id = ${original}`
+    await fx.publishBlocks(node, [{ type: "file", data: { file_id: original, name: "releve.csv", size: 3, mime: "text/csv" } }])
+    store.failing.add("copy")
+    const db = fx.as(o.people.lea)
+    const { data } = await duplicateNode(db, await resolveIdentity(db, o.host, { userId: o.people.lea.id, email: o.people.lea.email }), { path })
+    const cited = async (at: string) =>
+      (await fx.admin<{ id: string }[]>`select b.data ->> 'file_id' as id from platform.blocks b join platform.nodes n on n.id = b.node_id where n.org_id = ${o.org.id} and n.path = ${at} and b.state = 'published' and b.data ? 'file_id'`).map(({ id }) => id)
+    const [copy] = await cited(data.path)
+    const statusOf = async (id: string) => (await fx.admin<{ status: string }[]>`select status from platform.files where id = ${id}`)[0]?.status ?? null
+    // Le bloc de la page copiée cite déjà la copie, restée `pending`.
+    expect([copy === original, await statusOf(copy)]).toEqual([false, "pending"])
+
+    const early = await purge(store)
+    const kept = await statusOf(copy)
+    await fx.admin`update platform.files set created_at = now() - interval '25 hours' where id in (${copy}, ${original})`
+    const run = await purge(store)
+
+    expect({ codes: [early.code, run.code], kept, counted: run.printed[0].includes(" 1 envoi(s) de fichier jamais confirmé(s)"), copy: await statusOf(copy), copyPage: await cited(data.path), original: await statusOf(original), object: store.objects.has(keyOf(original)), page: await cited(path) }).toEqual({
+      codes: [0, 0],
+      kept: "pending",
+      counted: true,
+      copy: null,
+      copyPage: [copy],
+      original: "ready",
+      object: true,
+      page: [original],
     })
   })
 
