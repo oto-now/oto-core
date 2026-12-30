@@ -143,4 +143,21 @@ export const CONTENT_FIELDS = {
     to_assistant: ['vrai ou faux', 'Indication vraie quand le commentaire s’adresse à l’assistant par la mention « @assistant ».'],
     via_assistant: ['vrai ou faux', 'Indication vraie quand le commentaire a été écrit par un assistant au nom de la personne.'],
   },
+  node_favorites: {
+    org_id: ['identifiant', 'Organisation (identifiant, celui que donne manifeste.json).'],
+    user_id: ['identifiant', 'Personne à qui est le favori : vous (identifiant, voir personnes.jsonl).'],
+    node_id: ['identifiant', 'Contenu gardé en favori (identifiant ; voir nodes.jsonl s’il est dans votre espace privé).'],
+    created_at: ['date et heure', 'Date d’ajout aux favoris (temps universel).'],
+    path: ['texte', 'Adresse du contenu à la date de l’export.'],
+    title: ['texte', 'Titre du contenu à la date de l’export.'],
+  },
+  comment_assistant_reads: {
+    thread_id: ['identifiant', 'Fil de commentaires (identifiant ; voir comment_threads.jsonl si la page est dans votre espace privé).'],
+    user_id: ['identifiant', 'Personne à qui est l’assistant : vous (identifiant, voir personnes.jsonl).'],
+    org_id: ['identifiant', 'Organisation (identifiant, celui que donne manifeste.json).'],
+    last_comment_at: ['date et heure', 'Date du dernier commentaire d’une autre personne, écrit ou modifié, transmis à votre assistant (temps universel).'],
+    read_at: ['date et heure', 'Date de cette transmission (temps universel).'],
+    path: ['texte', 'Adresse de la page qui porte le fil, à la date de l’export.'],
+    title: ['texte', 'Titre de la page qui porte le fil, à la date de l’export.'],
+  },
 }

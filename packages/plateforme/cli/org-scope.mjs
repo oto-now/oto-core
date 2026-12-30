@@ -5,7 +5,8 @@
  * d'administration, ce qui ferait passer le Privé pour du partagé.
  */
 import { exportedAddresses } from './org-addresses.mjs'
-import { EXPORTED, GROUPED, ONLY } from './org-map.mjs'
+import { EXPORTED, GROUPED, ONLY, OWN } from './org-map.mjs'
+import { ownColumns, ownRows } from './org-own.mjs'
 import { orgRowsWhere } from './org-tables.mjs'
 
 /** Niveaux remontés au plus : un arbre plus profond, ou une boucle, laisse le nœud sans propriétaire, et arrête l'export. */
@@ -16,9 +17,10 @@ export class OrgExportRefusal extends Error {}
 
 /**
  * @typedef {import('postgres').Sql} Sql
- * @typedef {{ org: string, nodes: string[], accounts: string[], person: string | null, member?: boolean, addresses: Record<string, string>, known: string[] }} Scope
+ * @typedef {{ org: string, nodes: string[], accounts: string[], person: string | null, member?: boolean, addresses: Record<string, string>, known: string[], read?: Record<string, string> }} Scope
  *   les pages et les comptes dont le contenu part, la personne d'un espace privé, les pages dont l'adresse change dans
- *   l'export (`org-addresses.mjs`), et celles dont le nom peut se dire ; `member` : la personne est encore membre
+ *   l'export (`org-addresses.mjs`), et celles dont le nom peut se dire ; `member` : la personne est encore membre ;
+ *   `read` : ce qu'elle lit encore parmi ses favoris et les fils que son assistant a reçus (`readBy`)
  * @typedef {import('./org-map.mjs').ExportedTable} ExportedTable
  */
 
@@ -43,7 +45,7 @@ export function effectiveOwners(sql, org) {
 }
 
 /** Les tables dont une personne reçoit ses propres lignes, qui ne suivent aucun contenu. */
-const OWN_LINES = ['feedback', 'journal']
+const OWN_LINES = ['feedback', 'journal', ...OWN.map((table) => table.name)]
 
 /** À qui est un contenu : `null` pour l'organisation ou une équipe, une personne pour le Privé ; sinon, l'export s'arrête. */
 function personOf(/** @type {{ owner: string | null, person: string | null }} */ { owner, person }, /** @type {string} */ what) {
@@ -145,6 +147,7 @@ export function rowsWhere(sql, table, scope) {
     ${orgRowsWhere(sql, /** @type {any} */ (table), scope.org)}
     ${only ? sql`and t.${sql(only.column)} = ${only.value}` : sql``}
     ${NARROWED[table.name]?.(sql, scope) ?? sql``}
+    ${OWN.includes(table) ? ownRows(sql, table, scope.read) : sql``}
     ${table.name in GROUPED ? enoughPeople(sql, table, scope) : sql``}
     ${OWN_LINES.includes(table.name) && scope.person ? sql`and t.user_id = ${scope.person}` : sql``}
     ${kept.length > 0 ? sql`and ${kept.reduce((all, one) => sql`${all} and ${one}`)} and (${some.reduce((all, one) => sql`${all} or ${one}`)})` : sql``}`
@@ -241,7 +244,7 @@ function groupedLines(/** @type {Sql} */ sql, /** @type {ExportedTable} */ table
  */
 export function tableLines(sql, table, scope) {
   if (table.name in GROUPED) return groupedLines(sql, table, scope)
-  const judged = JUDGED[table.name]?.(sql, scope) ?? {}
+  const judged = OWN.includes(table) ? ownColumns(sql, table, scope.read) : (JUDGED[table.name]?.(sql, scope) ?? {})
   const values = table.columns.map((column) => {
     if (table.name === 'nodes' && column === 'path') return sql`${addressOf(sql, scope, sql`t.id`, sql`t.path`)} as path`
     if (column === 'target_path') return sql`${addressOf(sql, scope, sql`t.target_node_id`, sql`(select n.path from platform.nodes n where n.id = t.target_node_id)`)} as target_path`
@@ -249,8 +252,8 @@ export function tableLines(sql, table, scope) {
     if (table.cut.includes(column)) return sql`case when t.${sql(column)} = any(${scope[table.refs[column] === 'accounts' ? 'accounts' : 'nodes']}::uuid[]) then t.${sql(column)} end as ${sql(column)}`
     return sql`t.${sql(column)}`
   })
-  // Écrites en plus des colonnes de la table : la fonction appelée, et la demande de la personne dans son archive.
-  for (const added of ['called', 'args']) if (added in judged) values.push(sql`${/** @type {any} */ (judged)[added]} as ${sql(added)}`)
+  // Écrites en plus des colonnes de la table : la fonction appelée, et, dans l'archive d'une personne, sa demande, l'adresse et le titre d'un contenu (`OWN`).
+  for (const added of ['called', 'args', 'path', 'title']) if (added in judged) values.push(sql`${/** @type {any} */ (judged)[added]} as ${sql(added)}`)
   const order = [...(table.columns.includes('ts') ? ['ts'] : []), ...table.key].map((column) => sql`t.${sql(column)}`)
   return sql`
     select to_json(r)::text as line
@@ -275,8 +278,8 @@ export async function countLines(sql, tables, scope) {
   return counts
 }
 
-/** Les tables d'un dossier privé : celles qui suivent un contenu, sans les consultations, les retours et le journal de sa personne. */
-export const PRIVATE_TABLES = EXPORTED.filter((table) => OWN_LINES.includes(table.name) || (Object.keys(table.follows).length > 0 && !(table.name in GROUPED)))
+/** Les tables d'un dossier privé : celles qui suivent un contenu, sans les consultations, puis les retours, le journal et les tables propres à sa personne. */
+export const PRIVATE_TABLES = [...EXPORTED.filter((table) => OWN_LINES.includes(table.name) || (Object.keys(table.follows).length > 0 && !(table.name in GROUPED))), ...OWN]
 
 /**
  * Les tables du dossier de l'organisation. Les retours n'y sont que si l'organisation les montre à ses administrateurs

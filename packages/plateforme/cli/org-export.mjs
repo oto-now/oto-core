@@ -17,6 +17,7 @@ import { mask, urlPassword } from './masking.mjs'
 import { HOSTED_UNKNOWN, holdsHosted, sendsOf } from './hosted-sends.mjs'
 import { openSealer } from './org-archive.mjs'
 import { commandStore, SLUG, staffOf } from './org-delete.mjs'
+import { readBy } from './org-own.mjs'
 import { privateOwner, refuseReusedKey } from './org-recipient.mjs'
 import { checkSchema } from './org-schema.mjs'
 import { countLines, organisationTables, OrgExportRefusal, PRIVATE_TABLES, splitScopes } from './org-scope.mjs'
@@ -104,7 +105,7 @@ async function contentFor(/** @type {Sql} */ sql, /** @type {Org} */ org, /** @t
   const space = spaces.get(person)
   if (!space) throw new OrgExportRefusal('--private-space : cet espace privé n’existe plus')
   const [{ member }] = await sql`select exists (select 1 from platform.members where org_id = ${org.id} and user_id = ${person}) as member`
-  const scope = { ...space, member }
+  const scope = { ...space, member, read: await readBy(sql, space) }
   return { name: `prive-${person}`, kind: /** @type {const} */ ('espace-prive'), scope, tables: PRIVATE_TABLES, left }
 }
 
