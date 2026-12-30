@@ -41,6 +41,12 @@ const ownJournalNote = (member) =>
       : 'Vous n’êtes plus membre de l’organisation : le contenu de vos demandes, qui peut reprendre le sien, n’y est pas.'
   } Les réponses reçues ne sont pas gardées.`
 
+/** Dans l'archive d'une personne : ses favoris et ce que son assistant a lu, et ce qui n'y est pas. @param {boolean} member */
+const ownListsNote = (member) =>
+  member
+    ? `\`${tableFile('node_favorites')}\` et \`${tableFile('comment_assistant_reads')}\` portent vos favoris et ce que votre assistant a lu des commentaires, avec l’adresse et le titre de chaque contenu. Seuls y sont les contenus que vous lisez encore à la date de l’export, hors corbeille ; l’adresse d’un contenu qui n’est pas à vous ne dit que des dossiers que vous lisez. Ces deux fichiers sont là pour être lus : aucun import ne les reprend.`
+    : 'Vous n’êtes plus membre de l’organisation : vos favoris, et ce que votre assistant avait lu des commentaires, ont été effacés à votre départ.'
+
 const USAGE_NOTE =
   'Le relevé de consommation nomme, pour chaque appel, la personne, le connecteur, la fonction et la date. Il ne dit ni le destinataire ni le contenu. Seuls y sont les appels servis par une clé de l’instance et comptés, avec l’unité, la quantité et l’état. Il ne porte aucun montant : vos factures se téléchargent à part. Un appel encore en cours n’a pas de quantité ; un compte personnel n’y est pas désigné.'
 
@@ -150,6 +156,8 @@ export const ABOUT = {
   feedback: 'les retours envoyés',
   usage_ledger: 'le relevé de consommation des connecteurs, sans montant',
   node_views: 'les consultations : le total par page et par jour, si trois personnes au moins l’ont lue ce jour-là, sans dire qui',
+  node_favorites: 'vos favoris : les contenus que vous avez placés en tête de votre menu, visibles de vous seul',
+  comment_assistant_reads: 'ce que votre assistant a lu des commentaires : le fil, la page et les dates, visibles de vous seul',
   journal: 'le journal des appels, aussi loin que le service le garde, sans les réponses reçues',
 }
 
@@ -176,7 +184,7 @@ export function noticeOf(contents) {
         `- ${FILES_NOTE}`,
         ...Object.entries(LEFT).map(([name, reason]) => `- \`${name}\` : ${reason}.`),
       ]
-    : ['- Le contenu partagé de l’organisation : il est dans l’export de l’organisation.', '- Vos favoris : les contenus que vous avez placés en tête de votre menu, visibles de vous seul.', `- ${FILES_NOTE}`]
+    : ['- Le contenu partagé de l’organisation : il est dans l’export de l’organisation.', `- ${FILES_NOTE}`]
   return `${[
     `# ${contents.org.name} : ${whole ? 'export de l’organisation' : 'export d’un espace privé'}`,
     `Vos données telles qu’elles étaient le ${contents.snapshot}, à un seul et même instant.${whole ? '' : ' Ce dossier se remet à sa personne, à elle seule.'}`,
@@ -191,7 +199,7 @@ export function noticeOf(contents) {
     [...Object.entries(contents.rows).map(([name, count]) => `- \`${tableFile(name)}\` : ${ABOUT[name]} (${count})`), ...(sends ? [`- \`${SENDS}\` : ${SENDS_ABOUT} (${sends.lines.length})`] : [])].join('\n'),
     '## Ce qui n’y est pas',
     absent.join('\n'),
-    ...(whole ? [JOURNAL_NOTE, USAGE_NOTE] : [ownJournalNote(contents.member)]),
+    ...(whole ? [JOURNAL_NOTE, USAGE_NOTE] : [ownJournalNote(contents.member), ownListsNote(contents.member)]),
     whole
       ? `Ce dossier contient des données personnelles : noms, adresses, activité de vos membres. Gardez-le en lieu sûr et limitez qui peut l’ouvrir. Vos factures se téléchargent à part. Une question, ou un manque : ${contents.contact}.`
       : `Ce dossier contient des données personnelles. Gardez-le en lieu sûr. Une question, ou un manque : ${contents.contact}.`,

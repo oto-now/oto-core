@@ -2,7 +2,7 @@
  * La base que lit un export est celle que la carte décrit (`org-map.mjs`) : une table ou une colonne que personne n'a
  * rangée partirait en silence, ou manquerait sans être dite. Lu dans le catalogue de la base, avant tout contenu.
  */
-import { EXPORTED, LEFT } from './org-map.mjs'
+import { EXPORTED, LEFT, OWN } from './org-map.mjs'
 import { OrgExportRefusal } from './org-scope.mjs'
 import { NOT_DELETED } from './org-tables.mjs'
 
@@ -18,7 +18,7 @@ export async function checkSchema(sql) {
     ...[...found.keys()].filter((name) => !placed.has(name)).map((name) => `table inconnue ${name}`),
     ...[...placed].filter((name) => !found.has(name)).map((name) => `table absente ${name}`),
   ]
-  for (const { name, columns, excluded } of EXPORTED) {
+  for (const { name, columns, excluded } of [...EXPORTED, ...OWN]) {
     const real = found.get(name)
     if (!real) continue
     const known = new Set([...columns, ...Object.keys(excluded)])

@@ -948,7 +948,7 @@ registerConnectors(definitions, {
   espaces privés et les comptes personnels n'y sont pas, ni aucun secret enregistré par oto ; ceux qu'une personne a
   écrits dans une page y sont. `--dry-run` compte. L'archive d'un espace privé se fait à part, une personne à la fois :
   `--private-space <son email> --public-key <SA clé> --reason <motif> --request <référence>`, à lui remettre à elle
-  seule ; une clé qui a servi pour une autre personne ou une autre organisation est refusée tant que le journal de
+  seule, avec ses favoris et ce que son assistant a lu des commentaires, pour les contenus qu'elle lit encore ; une clé qui a servi pour une autre personne ou une autre organisation est refusée tant que le journal de
   l'équipe plateforme s'en souvient : vérifiez l'empreinte avec le destinataire, par un canal déjà connu. **Condition** : une
   machine de confiance au disque chiffré, avec `tar` et `gpg` ; un arrêt forcé du programme ou de la machine peut y
   laisser du clair. Les fichiers joints ne sont pas examinés : ils peuvent porter un secret.

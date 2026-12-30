@@ -18,7 +18,7 @@ import { STARTED_KEY, startedMethod } from "../../packages/plateforme/server/jou
 import { orgExportCommand } from "../../packages/plateforme/cli/org-export.mjs"
 import { FIELDS, PEOPLE_FIELDS, PRIVATE_FIELDS } from "../../packages/plateforme/cli/org-fields.mjs"
 import { fieldsDocument } from "../../packages/plateforme/cli/org-format.mjs"
-import { EXPORTED, LEFT } from "../../packages/plateforme/cli/org-map.mjs"
+import { EXPORTED, LEFT, OWN } from "../../packages/plateforme/cli/org-map.mjs"
 import { effectiveOwners, splitScopes } from "../../packages/plateforme/cli/org-scope.mjs"
 import { ORG_TABLES } from "../../packages/plateforme/cli/org-tables.mjs"
 import { exportedSends } from "../../packages/plateforme/server/connectors/exported-sends"
@@ -51,10 +51,13 @@ describe.skipIf(!sqlConfigured)(name("organisation export: the map against the d
     ctx.skip(pending.length > 0, pendingReason(pending))
     const tables = await platformTables()
     expect([...EXPORTED.map((table) => table.name), ...Object.keys(LEFT)].sort()).toEqual(ORG_TABLES.map((table) => table.name).sort())
-    const placed = Object.fromEntries(EXPORTED.map((table) => [table.name, { columns: [...table.columns, ...Object.keys(table.excluded)].sort(), key: [...table.key].sort() }]))
-    expect(placed).toEqual(Object.fromEntries(EXPORTED.map(({ name: table }) => [table, { columns: [...tables[table].columns].sort(), key: [...tables[table].primaryKey].sort() }])))
+    // Une table que seule l'archive d'une personne porte est laissée par celle de l'organisation.
+    expect(OWN.map((table) => table.name).filter((table) => !(table in LEFT))).toEqual([])
+    const mapped = [...EXPORTED, ...OWN]
+    const placed = Object.fromEntries(mapped.map((table) => [table.name, { columns: [...table.columns, ...Object.keys(table.excluded)].sort(), key: [...table.key].sort() }]))
+    expect(placed).toEqual(Object.fromEntries(mapped.map(({ name: table }) => [table, { columns: [...tables[table].columns].sort(), key: [...tables[table].primaryKey].sort() }])))
     const secret = /ciphertext|hash|token|secret|salt|linked_id|scopes|provider_grant|^terms_|^(?:args|error|ctx|host|user_agent)$/
-    expect(EXPORTED.flatMap((table) => table.columns.filter((column) => secret.test(column) && !(table.name === "org_domains" && column === "host")).map((column) => `${table.name}.${column}`))).toEqual([])
+    expect(mapped.flatMap((table) => table.columns.filter((column) => secret.test(column) && !(table.name === "org_domains" && column === "host")).map((column) => `${table.name}.${column}`))).toEqual([])
   })
 })
 
@@ -289,7 +292,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       "timestamp with time zone": ["date et heure"], date: ["jour"], jsonb: ["objet", "liste"], "uuid[]": ["liste"], "text[]": ["liste"],
     }
     const typeOf = new Map(columns.map((column) => [`${column.table}.${column.name}`, column.type]))
-    const wrong = EXPORTED.flatMap((table) => table.columns.filter((column) => !READ[typeOf.get(`${table.name}.${column}`) ?? ""]?.includes(FIELDS[table.name][column][0])).map((column) => `${table.name}.${column}`))
+    const wrong = [...EXPORTED, ...OWN].flatMap((table) => table.columns.filter((column) => !READ[typeOf.get(`${table.name}.${column}`) ?? ""]?.includes(FIELDS[table.name][column][0])).map((column) => `${table.name}.${column}`))
     expect(wrong).toEqual([])
   })
 
@@ -501,6 +504,78 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     } finally {
       await fx.admin`insert into platform.members ${fx.admin(member as never)}`
     }
+  })
+
+  it("should give a person their own favorites and what their assistant read, for the contents they still read, and nobody else's", async () => {
+    const { lea: me, claire } = a.people
+    const HIDDEN = `Retire${hex(6)}`
+    const add = (path: string, title: string, node: Record<string, unknown> = {}) => fx.createNode(a.org.id, { parentId: a.nodes.ventes, path, title, summary: title, ownerKind: "org", ...node })
+    const shown = await add("ventes/lisible", "Page lisible")
+    const closed = await add(`ventes/${HIDDEN.toLowerCase()}`, HIDDEN)
+    const below = await add(`ventes/${HIDDEN.toLowerCase()}/ouverte`, "Page rouverte", { parentId: closed })
+    const binned = await add("ventes/jetee", `${HIDDEN} jetée`)
+    await fx.addRule({ orgId: a.org.id, nodeId: closed, userId: me.id, level: "none" })
+    await fx.addRule({ orgId: a.org.id, nodeId: below, userId: me.id, level: "read" })
+    await fx.admin`update platform.nodes set deleted_at = now() where id = ${binned}`
+    // Une page du Privé d'Ada, partagée avec Léa, sous un dossier qui ne l'est pas.
+    const lent = await add(`ventes/coffre_${PRIVATE_WORD.toLowerCase()}/pretee`, "Page prêtée", { parentId: ada.nodes[0], ownerKind: "user", ownerUserId: a.people.ada.id })
+    await fx.addRule({ orgId: a.org.id, nodeId: lent, userId: me.id, level: "read" })
+    const organisation = async () => {
+      const files = filesOf(key.open(path.join((await run()).out, "organisation.tar.gpg")))
+      return { data: Object.fromEntries(Object.entries(files).filter(([file]) => !["manifeste.json", "LISEZ-MOI.md", "CHAMPS.md"].includes(file)).map(([file, bytes]) => [file, bytes.toString("latin1")])), left: manifestIn(files).laisse, notice: files["LISEZ-MOI.md"].toString().split("## Lire ce dossier")[1] }
+    }
+    const before = await organisation()
+
+    const seen = [shown, below, lent, lea.nodes[1]]
+    const unseen = [closed, binned, ada.nodes[1]]
+    const threads = new Map<string, string>()
+    const keep = async (org: string, user: string, node: string) => {
+      await fx.admin`insert into platform.node_favorites (org_id, user_id, node_id, created_at) values (${org}, ${user}, ${node}, '2026-03-02T10:00:00Z') on conflict do nothing`
+    }
+    for (const node of [...seen, ...unseen]) await keep(a.org.id, me.id, node)
+    await keep(a.org.id, claire.id, a.nodes.faq)
+    await keep(b.org.id, me.id, b.nodes.faq)
+    // Les fils partent avec l'archive de l'organisation, pas ce que chacun en a lu : elle est relue entre les deux.
+    for (const node of [shown, closed, binned]) {
+      const [thread] = await fx.admin<{ id: string }[]>`insert into platform.comment_threads (org_id, node_id, created_by) values (${a.org.id}, ${node}, ${claire.id}) returning id`
+      threads.set(node, thread.id)
+    }
+    const withThreads = await organisation()
+    for (const thread of threads.values()) {
+      for (const user of [me.id, claire.id]) await fx.admin`insert into platform.comment_assistant_reads (thread_id, user_id, org_id, last_comment_at, read_at) values (${thread}, ${user}, ${a.org.id}, '2026-03-02T10:00:00Z', '2026-03-02T11:00:00Z')`
+    }
+
+    const mine = async () => filesOf(leaKey.open(path.join((await run({ ...adaRequest(), privateSpace: me.email, publicKey: leaKey.publicKey })).out, `prive-${me.id}.tar.gpg`)))
+    const files = await mine()
+    const favorites = rowsIn(files, "node_favorites")
+    const line = { org_id: a.org.id, user_id: me.id }
+    // L'adresse d'une page à elle est celle de `nodes.jsonl` ; celle d'une autre ne nomme aucun dossier qu'elle ne lit pas.
+    const own = rowsIn(files, "nodes").find((row) => row.id === lea.nodes[1])
+    const expected = [[shown, "ventes/lisible", "Page lisible"], [below, "ouverte", "Page rouverte"], [lent, "pretee", "Page prêtée"], [lea.nodes[1], own?.path, own?.title]]
+    const byId = (rows: Record<string, unknown>[]) => [...rows].sort((x, y) => String(x.node_id).localeCompare(String(y.node_id)))
+    expect(byId(favorites)).toEqual(byId(expected.map(([node_id, address, title]) => ({ ...line, node_id, created_at: "2026-03-02T10:00:00+00:00", path: address, title }))))
+    const reads = rowsIn(files, "comment_assistant_reads")
+    expect(reads).toEqual([{ thread_id: threads.get(shown), ...line, last_comment_at: "2026-03-02T10:00:00+00:00", read_at: "2026-03-02T11:00:00+00:00", path: "ventes/lisible", title: "Page lisible" }])
+    expect([Object.keys(favorites[0]), Object.keys(reads[0])]).toEqual([Object.keys(FIELDS.node_favorites), Object.keys(FIELDS.comment_assistant_reads)])
+    // Ni nom, ni identifiant d'un contenu qu'elle ne lit pas, ni une autre personne, ni une autre organisation, dans ces fichiers comme dans les autres.
+    const whole = Object.values(files).map((bytes) => bytes.toString("latin1")).join("\n")
+    expect([...unseen, threads.get(closed) ?? "", threads.get(binned) ?? "", claire.id, b.org.id].filter((id) => whole.includes(id))).toEqual([])
+    expect([HIDDEN, PRIVATE_WORD, OTHER_WORD].map((word) => found(files, word))).toEqual([[], [], []])
+    expect(manifestIn(files).lignes).toMatchObject({ node_favorites: 4, comment_assistant_reads: 1 })
+    expect(files["CHAMPS.md"].toString()).toContain("## `donnees/node_favorites.jsonl`")
+    expect(files["LISEZ-MOI.md"].toString()).toContain("Seuls y sont les contenus que vous lisez encore")
+
+    // L'archive de l'organisation ne porte rien de ces lignes, et le dit avec les mêmes raisons.
+    expect(withThreads.left).toEqual(before.left)
+    expect(await organisation()).toEqual(withThreads)
+    expect(Object.keys(withThreads.data).filter((file) => /favorites|assistant_reads/.test(file))).toEqual([])
+    expect(withThreads.left.tables).toMatchObject({ node_favorites: LEFT.node_favorites, comment_assistant_reads: LEFT.comment_assistant_reads })
+
+    // Une page fermée à la personne depuis : ses lignes ne partent plus.
+    await fx.addRule({ orgId: a.org.id, nodeId: shown, userId: me.id, level: "none" })
+    const later = await mine()
+    expect(rowsIn(later, "node_favorites").map((row) => row.node_id).sort()).toEqual([below, lent, lea.nodes[1]].sort())
+    expect([rowsIn(later, "comment_assistant_reads"), found(later, "Page lisible")]).toEqual([[], []])
   })
 
   it("should refuse an address that does not name exactly one owner of a private space here, and leave nothing", async () => {

@@ -163,6 +163,17 @@ export const EXPORTED = [
   table('journal', { columns: cols('ts org_id user_id team_id method tool target is_error duration_ms'), excluded: { ...left(WHY.computed, 'id'), ...left(WHY.conversation, 'ctx'), ...left(WHY.request, 'args'), ...left(WHY.content, 'error'), ...left(WHY.size, 'args_chars result_chars'), ...left(WHY.personal, 'account_id'), ...left(WHY.device, 'host user_agent') }, people: ['user_id'], refs: { org_id: 'orgs', team_id: 'teams' }, load: { left: JOURNAL } }),
 ]
 
+/**
+ * Les tables que seule l'archive d'une personne porte, et pour ses seules lignes : `LEFT` les laisse hors de celle de
+ * l'organisation, et aucun import ne les reprend. `path` et `title` s'y ajoutent (`org-own.mjs`) ; une ligne dont la
+ * personne ne lit plus le contenu n'y est pas.
+ * @type {ExportedTable[]}
+ */
+export const OWN = [
+  table('node_favorites', { key: ['org_id', 'user_id', 'node_id'], columns: cols('org_id user_id node_id created_at'), people: ['user_id'] }),
+  table('comment_assistant_reads', { key: ['thread_id', 'user_id'], columns: cols('thread_id user_id org_id last_comment_at read_at'), people: ['user_id'] }),
+]
+
 /** Ce que l'export retire à l'intérieur d'une colonne (`provenanceOf`, `org-scope.mjs`), et pourquoi. @type {Record<string, Record<string, string>>} */
 export const INSIDE = {
   blocks: { 'provenance.ctx': WHY.conversation, 'provenance.host': WHY.device },
@@ -179,7 +190,7 @@ export const ONLY = { files: { column: 'status', value: 'ready' } }
  */
 export const GROUPED = { node_views: { by: ['org_id', 'node_id', 'day'], sum: 'views', atLeast: 3 } }
 
-/** Les tables d'une organisation que l'export laisse, et pourquoi. @type {Record<string, string>} */
+/** Les tables que l'archive d'une organisation laisse, et pourquoi ; celles d'`OWN` sont dans l'archive de leur personne. @type {Record<string, string>} */
 export const LEFT = {
   admin_journal: 'les gestes de l’équipe qui exploite le service, que la base ne montre qu’à elle',
   connector_consents: 'jetons à usage unique, dix minutes',

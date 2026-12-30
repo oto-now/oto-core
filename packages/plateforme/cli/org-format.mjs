@@ -5,7 +5,7 @@
  */
 import { ABOUT, leftOf, PEOPLE, SENDS, SENDS_ABOUT, tableFile } from './org-folder.mjs'
 import { FIELDS, PEOPLE_FIELDS, PRIVATE_FIELDS, SENDS_FIELDS } from './org-fields.mjs'
-import { EXPORTED, LEFT } from './org-map.mjs'
+import { EXPORTED, LEFT, OWN } from './org-map.mjs'
 import { PRIVATE_TABLES } from './org-scope.mjs'
 
 /**
@@ -17,6 +17,8 @@ import { PRIVATE_TABLES } from './org-scope.mjs'
 const BOTH = 'Les deux archives'
 const whereOf = (/** @type {string} */ name) => {
   if (name === 'feedback') return 'Archive d’une personne, pour ses propres retours ; archive de l’organisation seulement si elle montre les retours à ses administrateurs, sinon seul leur nombre y est dit'
+  if (name === 'node_favorites') return 'Archive d’une personne seulement, pour ses propres favoris'
+  if (name === 'comment_assistant_reads') return 'Archive d’une personne seulement, pour ce que son propre assistant a lu'
   if (name === 'journal') return 'Archive de l’organisation, sans le contenu des demandes ; archive d’une personne, pour ses propres appels'
   return PRIVATE_TABLES.some((table) => table.name === name) ? BOTH : 'Archive de l’organisation'
 }
@@ -42,7 +44,7 @@ function fieldsOf(described) {
  * @returns {FileFormat[]}
  */
 function filesOf(tables, { kind, sends = true } = {}) {
-  const held = EXPORTED.filter((table) => tables === undefined || tables.includes(table.name))
+  const held = [...EXPORTED, ...OWN].filter((table) => tables === undefined || tables.includes(table.name))
   return [
     ...held.map((table) => {
       const own = kind === 'organisation' ? [] : fieldsOf(PRIVATE_FIELDS[table.name] ?? {})
@@ -60,8 +62,8 @@ function filesOf(tables, { kind, sends = true } = {}) {
   ]
 }
 
-/** Le format entier de cette version du paquet : chaque fichier, ses champs, ce qui en est laissé, et les tables laissées. */
-export const exportFormat = () => ({ reading: READING, files: filesOf(), left: Object.entries(LEFT).map(([name, reason]) => ({ name, reason })) })
+/** Le format entier de cette version du paquet : chaque fichier, ses champs, ce qui en est laissé, et les tables qu'aucune des deux archives ne porte. */
+export const exportFormat = () => ({ reading: READING, files: filesOf(), left: Object.entries(LEFT).filter(([name]) => !OWN.some((table) => table.name === name)).map(([name, reason]) => ({ name, reason })) })
 
 /** Une barre verticale couperait la cellule. */
 const cell = (/** @type {string} */ text) => text.replaceAll('|', '\\|')
