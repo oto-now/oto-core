@@ -1,5 +1,5 @@
 // Compte rendu de `table.write` (E07-S02, AC1, AC2, AC9 à AC12 ; H92, N15) : un bilan, puis une ligne
-// par ligne d'entrée, dans l'ordre, qui dit ce qui a été écrit, ce qui a été détruit, ce qui a été
+// par clé, dans l'ordre de l'appel (une clé répétée y dit ses rangs fusionnés), qui dit ce qui a été écrit, ce qui a été détruit, ce qui a été
 // refusé et pourquoi ; les mêmes faits en champs. À part du service pour la borne de 300 lignes
 // d'ESLint. Sans lui, une écriture de 50 lignes ne dirait ni lesquelles sont passées ni ce qu'elle a
 // effacé.
@@ -28,6 +28,9 @@ export type RowOutcome =
       sentence?: string
       current?: TableRowRead
     }
+
+/** Une ligne du compte rendu : ce qu'elle est devenue et, pour une clé répétée, les rangs fusionnés (depuis 1). */
+export type ReportedRow = RowOutcome & { merged?: number[] }
 
 /** Les parties d'une ligne écrite (AC1, AC10, AC11) : valeurs posées, détruites, vidées, et l'entrée dans la file. */
 function changeParts(write: RowWrite): string[] {
@@ -61,6 +64,12 @@ function outcomeLine(outcome: RowOutcome): string {
   return withNotes(`${outcome.key}: ${outcome.status} (revision ${outcome.revision})${parts.length > 0 ? `: ${parts.join("; ")}` : ""}.`, outcome.write.notes)
 }
 
+/** « Merged from rows 1 and 3 of the call (same key). », après la ligne d'une clé répétée. */
+function reportedLine(outcome: ReportedRow): string {
+  const { merged } = outcome
+  return withNotes(outcomeLine(outcome), merged ? [`Merged from rows ${merged.slice(0, -1).join(", ")} and ${merged[merged.length - 1]} of the call (same key).`] : [])
+}
+
 /** Problèmes d'une ligne gardés en champs, comme dans le texte (`boundedList`) : 20, puis leur nombre restant. */
 const PROBLEMS_KEPT = 20
 
@@ -88,13 +97,13 @@ function outcomeData(outcome: RowOutcome): Record<string, unknown> {
 }
 
 /** Le compte rendu d'un appel (AC2) : « ventes/suivi_prospects: 49 row(s) written (49 created, 0 updated), 0 unchanged, 1 refused. », puis une ligne par ligne. */
-export function writeReport(path: string, outcomes: readonly RowOutcome[]): FunctionOutput {
+export function writeReport(path: string, outcomes: readonly ReportedRow[]): FunctionOutput {
   const count = (status: RowOutcome["status"]) => outcomes.filter((outcome) => outcome.status === status).length
   const [created, updated, unchanged, refused] = [count("created"), count("updated"), count("unchanged"), count("refused")]
   const written = created + updated
   const summary = `${path}: ${formatCount(written)} row(s) written (${formatCount(created)} created, ${formatCount(updated)} updated), ${formatCount(unchanged)} unchanged, ${formatCount(refused)} refused.`
   return {
-    text: [summary, ...outcomes.map(outcomeLine)].join("\n"),
-    data: { table: path, written, refused, rows: outcomes.map(outcomeData) },
+    text: [summary, ...outcomes.map(reportedLine)].join("\n"),
+    data: { table: path, written, refused, rows: outcomes.map((outcome) => ({ ...outcomeData(outcome), ...(outcome.merged ? { merged_rows: outcome.merged } : {}) })) },
   }
 }

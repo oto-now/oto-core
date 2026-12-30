@@ -135,7 +135,7 @@ export const tableWriteArgsSchema = z
       .array(tableRowWriteSchema)
       .min(1)
       .max(MAX_WRITE_ROWS, { error: `${MAX_WRITE_ROWS} rows at most per call; send the others in another call` })
-      .describe("Rows to write, 1 to 50: each row is written or refused on its own, and the answer says which and why."),
+      .describe("Rows to write, 1 to 50: each row is written or refused on its own, and the answer says which and why; rows with the same key are merged into one."),
     create_only: z.boolean().optional().describe(`${CREATE_ONLY_HELP}.`),
   })
   .superRefine((args, context) => {
