@@ -81,8 +81,8 @@ export type JournalArgs = null | boolean | number | string | JournalArgs[] | { [
 
 /**
  * Une conversation : les lignes de la portée de l'appelant qui portent le même `ctx` (AC5,
- * HN-E05S05-1). `context` : un appel `context` y est visible ; il a servi `procedurePath` quand c'est
- * une procédure que l'appelant lit. La demande de la personne n'est jamais gardée au journal (`withoutRequest`).
+ * HN-E05S05-1). `context` : un appel `context` y est visible. `procedurePath` : la première procédure que
+ * le routage a servie, à défaut la première lue directement, parmi celles que l'appelant voit. La demande de la personne n'est jamais gardée au journal (`withoutRequest`).
  */
 export type ConversationSummary = {
   ctx: string
@@ -94,6 +94,8 @@ export type ConversationSummary = {
   host: string | null
   context: boolean
   procedurePath: string | null
+  /** D'où vient `procedurePath` : routée par `context`, ou lue directement par `read` ; absent sans procédure. */
+  procedureOrigin?: "routed" | "read"
   /** Toujours `null` : la demande n'est plus gardée au journal. Champ gardé, le paquet ne fait qu'ajouter (ADR-006). */
   request: string | null
   calls: number

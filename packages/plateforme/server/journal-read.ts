@@ -20,6 +20,7 @@ import type { Identity } from "./identity"
 import { withoutRequest } from "./journal"
 import { withheldLines } from "./journal-access"
 import { isShownLine, isStartedLine } from "./journal-marks"
+import { proceduresByCode, type NamedProcedure } from "./journal-procedure"
 import { bareTool, displayArgs, displayError, errorCode, errorFor, groupConversations, hidesContent, hidesRefusal, journalReader, spaceOnly, targetFor, type ConversationGroup, type JournalRow } from "./journal-rows"
 import { toolNamed } from "./journal-refusal"
 import { fingerprint } from "./nodes/read-format"
@@ -105,9 +106,7 @@ async function readableProcedures(db: PlatformDb, identity: Identity, targets: s
   return new Set(found.filter((node) => (levels.get(node.id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read).map((node) => node.path))
 }
 
-function summaryOf(group: ConversationGroup, names: Map<string, string>, procedures: ReadonlySet<string>): ConversationSummary {
-  const target = group.contextTarget ?? null
-  const served = target !== null && procedures.has(target)
+function summaryOf(group: ConversationGroup, names: Map<string, string>, procedure: NamedProcedure | undefined): ConversationSummary {
   return {
     ctx: group.ctx,
     startedAt: group.startedAt,
@@ -116,7 +115,8 @@ function summaryOf(group: ConversationGroup, names: Map<string, string>, procedu
     userName: group.userId ? (names.get(group.userId) ?? null) : null,
     host: group.host,
     context: group.contextTarget !== undefined,
-    procedurePath: served ? target : null,
+    procedurePath: null,
+    ...procedure,
     request: null,
     calls: group.calls,
     errors: group.errors,
@@ -124,13 +124,12 @@ function summaryOf(group: ConversationGroup, names: Map<string, string>, procedu
   }
 }
 
-/** Les conversations montrées : noms par `member_directory`, procédure servie si l'appelant la lit (AC3). */
+/** Les conversations montrées : noms par `member_directory`, procédure routée ou lue si l'appelant la voit (AC3). */
 async function summaries(db: PlatformDb, identity: Identity, groups: ConversationGroup[]): Promise<ConversationSummary[]> {
   if (groups.length === 0) return []
-  const targets = groups.flatMap((group) => (group.contextTarget ? [group.contextTarget] : []))
-  const [directory, procedures] = await Promise.all([memberDirectory(db, identity.org.id), readableProcedures(db, identity, targets)])
+  const [directory, procedures] = await Promise.all([memberDirectory(db, identity.org.id), proceduresByCode(db, identity, groups.map((group) => group.ctx))])
   const names = new Map(directory.map((person) => [person.userId, person.name]))
-  return groups.map((group) => summaryOf(group, names, procedures))
+  return groups.map((group) => summaryOf(group, names, procedures.get(group.ctx)))
 }
 
 // ------------------------------------------------------------------------------------ Curseurs

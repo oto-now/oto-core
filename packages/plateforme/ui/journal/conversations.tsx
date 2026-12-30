@@ -47,7 +47,7 @@ function versLigne(conversation: ConversationSummary, props: Pick<ListeDesConver
     debut: dateEtHeureLisibles(conversation.startedAt) ?? ABSENT,
     personne: conversation.userName ?? PERSONNE_RETIREE,
     hote: conversation.host ?? ABSENT,
-    procedure: conversation.procedurePath ? { chemin: conversation.procedurePath, href: props.hrefDuNoeud(conversation.procedurePath) } : null,
+    procedure: conversation.procedurePath ? { chemin: conversation.procedurePath, href: props.hrefDuNoeud(conversation.procedurePath), lue: conversation.procedureOrigin === "read" } : null,
     servie: servie(conversation),
     appels: conversation.calls,
     erreurs: conversation.errors,

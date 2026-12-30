@@ -193,6 +193,12 @@ describe("EcranDuJournal list (AC3, AC14)", () => {
     // « Ouvrir » garde les filtres et ouvre le tiroir de la conversation.
     expect(lien("Ouvrir la conversation K7M2-9QXR")).toHaveAttribute("href", `/journal?period=30&person=${CLAIRE}&conversation=K7M2-9QXR`)
   })
+
+  it("should say of a procedure read directly that it was not routed", () => {
+    rendre({}, { resultat: { data: { ...PAGE, conversations: [{ ...SERVIE, procedureOrigin: "routed" }, { ...SERVIE, ctx: "LUE2-0001", procedureOrigin: "read" }] } } })
+    const lignes = within(screen.getByRole("table")).getAllByRole("row").slice(1)
+    expect(lignes.map((ligne) => texte(within(ligne).getAllByRole("cell")[3]))).toEqual(["ventes/qualifier_prospects", "ventes/qualifier_prospects (lue)"])
+  })
 })
 
 describe("EcranDuJournal filters (AC4)", () => {

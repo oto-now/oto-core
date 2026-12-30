@@ -21,8 +21,8 @@ export type LigneDeConversation = {
   debut: string
   personne: string
   hote: string
-  /** La procédure servie et l'adresse de sa page ; sinon, `servie` dit la demande ou son absence. */
-  procedure: { chemin: string; href: string } | null
+  /** La procédure servie, ou `lue` directement, et l'adresse de sa page ; sinon, `servie` dit la demande ou son absence. */
+  procedure: { chemin: string; href: string; lue: boolean } | null
   servie: string
   appels: number
   erreurs: number
@@ -34,9 +34,12 @@ function ProcedureServie({ ligne }: { ligne: LigneDeConversation }) {
   const { Lien } = useHote()
   if (!ligne.procedure) return ligne.servie
   return (
-    <Lien href={ligne.procedure.href} className={LIEN}>
-      {ligne.procedure.chemin}
-    </Lien>
+    <>
+      <Lien href={ligne.procedure.href} className={LIEN}>
+        {ligne.procedure.chemin}
+      </Lien>
+      {ligne.procedure.lue && " (lue)"}
+    </>
   )
 }
 

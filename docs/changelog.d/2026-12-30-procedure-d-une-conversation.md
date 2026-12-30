@@ -1,0 +1,4 @@
+## [2026-12-30] — Journal : la procédure d'une conversation, routée ou lue
+**Quoi :** le champ « procédure » d'une conversation prend la première procédure servie par l'un de ses appels `context`, à défaut la première lue par `read`, parmi celles que le lecteur du journal voit, et dit son origine (`procedure_origin` : `routed` ou `read`, « (lue) » à l'écran).
+**Pourquoi :** seul le premier appel `context` comptait, souvent sans phrase : le champ restait vide alors qu'une procédure avait été servie ou lue ensuite.
+**Fichiers :** `packages/plateforme/server/{journal-procedure,journal-read,journal-model}.ts`, `packages/plateforme/schemas/journal.ts`, `packages/plateforme/mcp/admin/tools/journal.ts`, `packages/plateforme/ui/journal/{conversations,tableau-des-conversations}.tsx`, `docs/conception/journal-et-retours.md`, `tests/`.

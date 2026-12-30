@@ -1,7 +1,7 @@
 # Journal et retours
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-29
+- **Dernière révision** : 2026-12-30
 
 ## Résumé
 
@@ -54,7 +54,7 @@ il faut que l'assistant puisse dire ce qui l'a gêné, et que l'administrateur v
 - Une conversation regroupe les lignes de journal de la portée de l'appelant d'un même `ctx`, en TypeScript, sur les 2 000 lignes les plus récentes de la période ; 50 conversations par page ; curseur opaque à fenêtre gelée (HN-E05S05-1).
 - Une ligne « commencé » qu'une autre achève ne se montre pas. L'issue se cherche dans la même conversation ; pour un geste sans `ctx` (API, appel par l'hôte, dépôt), parmi les lignes sans `ctx` de l'heure qui suit, par l'index de `ts` (`isShownLine`). Celle que rien n'achève (serveur arrêté en plein geste, ou geste encore en cours) se lit « commencé, fin inconnue », jamais réussie ni refusée : à l'écran, par `read journal` et au MCP admin (`is_error` nul, `unfinished`), et dans l'usage à part des appels (`totals.unfinished`).
 - `today` couvre les 24 dernières heures et `week` les 7 derniers jours, fenêtres glissantes ; les heures servies au modèle sont en UTC explicite, l'écran les affiche en Europe/Paris (HN-E05S05-3).
-- La procédure servie d'une conversation est la cible de son appel `context` quand c'est une procédure que l'appelant lit ; sinon la conversation dit « Aucune » (« no procedure » au modèle), sans citer de demande (HN-E05S05-4).
+- La procédure d'une conversation est la première que le routage a servie, parmi tous ses appels `context` ; à défaut seulement, la première lue directement par `read`, sans erreur (`server/journal-procedure.ts`). `procedureOrigin` (`procedure_origin` au modèle) dit laquelle : `routed` ou `read`, « (lue) » à l'écran. Seules comptent les procédures que l'appelant voit dans le détail de la conversation : les autres sont comme absentes, et la suivante est nommée. Elle se cherche dans les 1 000 premières lignes de la conversation, sans l'équipe ni la période de la liste. Le responsable d'une équipe, qui ne voit pas les appels `context` d'un membre, ne se voit nommer aucune procédure dans la conversation de ce membre. Sans procédure, la conversation dit « Aucune » (« no procedure » au modèle), sans citer de demande (HN-E05S05-4). L'ouverture d'un prompt ne compte pas : sa ligne porte le nom du prompt, pas un chemin, et aucun `ctx`.
 - Les arguments d'un appel sont visibles, masqués, pour qui voit la ligne, à l'écran comme par `read` (HN-E05S05-7). Les valeurs dont le nom indique un secret sont masquées à tous les niveaux, à l'écriture comme à la lecture, par une seule fonction (`cli/secret-args.mjs`) ; plus bas que soixante-quatre niveaux, l'objet entier est masqué ; au-delà de six niveaux, la valeur passe en texte après masquage, puis est coupée ; un argument stocké tronqué montre son `head` (HN-E05S05-20).
 - Le chemin `journal` est réservé à la racine : `checkPath` (`server/nodes/write.ts`) refuse d'y écrire un nœud, et `read` y sert le journal (HN-E05S05-8, P22 dans [nœuds et arbre](noeuds-et-arbre.md)).
 - Un curseur de `read journal` illisible ou d'une autre lecture est refusé en `invalid_arguments` `This cursor no longer matches journal <section>: read again without cursor.` ; l'écran repart du début (HN-E05S05-12). `read journal` lit un code de conversation sans casse (espaces retirés, majuscules, `CTX_PATTERN`) ; toute autre section se lit en minuscules (HN-E05S05-21).
