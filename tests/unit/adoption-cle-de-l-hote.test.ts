@@ -8,7 +8,7 @@ import { paidByHostKey } from "../../packages/plateforme/server/connectors/adopt
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorDefinition } from "../../packages/plateforme/server/connectors/definition"
 import { hostKeyedAccounts, readHostFields } from "../../packages/plateforme/server/connectors/host-fields"
-import { consentConnector, describedConnector, HOSTED_TERMS, hostedConnector, KEY_OR_SIGN_IN, keyOrSignInConnector, TEST_APPLICATION } from "../factories/described-connector"
+import { consentConnector, describedConnector, AGREEMENT, hostedConnector, KEY_OR_SIGN_IN, keyOrSignInConnector, TEST_APPLICATION } from "../factories/described-connector"
 
 const ORG = { id: "org-1", slug: "acme", name: "Acme", prefix: "acme" } as never
 const HOST_KEY = { host_key: "host-secret" }
@@ -62,7 +62,7 @@ describe("paidByHostKey follows the engine, whatever the form of the declaration
     registerConnectors([definition], {
       ...(paid ? { hostCredentials: { [name]: () => HOST_KEY } } : {}),
       ...(name === "forme_c" || name === "forme_f" ? { oauthApplications: { [name]: TEST_APPLICATION } } : {}),
-      ...(name === "forme_d" ? { hostedLinks: { [name]: { createLink: async () => ({ url: "" }), listAccounts: async () => [], probe: async () => ({ state: "dead" as const }) } }, hostedTerms: { [name]: HOSTED_TERMS } } : {}),
+      ...(name === "forme_d" ? { hostedLinks: { [name]: { createLink: async () => ({ url: "" }), listAccounts: async () => [], probe: async () => ({ state: "dead" as const }) } }, agreement: AGREEMENT } : {}),
     })
     expect(paidByHostKey(name)).toBe(paid)
     // La même réponse que le moteur : un accès au moins sort sur la clé de l'hôte, ou aucun.

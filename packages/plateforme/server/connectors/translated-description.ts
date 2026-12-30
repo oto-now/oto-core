@@ -2,7 +2,7 @@
 // `connecteurs-et-comptes.md` § Avant de saisir une clé) : ce que la personne lit avant de confier sa clé. L'hôte traduit, il
 // n'écrit rien d'autre : il redonne le texte traduit, et une description changée depuis arrête la déclaration, plutôt que de
 // montrer une traduction qui ne dit plus la même chose.
-import { CatalogRegistrationError } from "../catalog/erp"
+import { CatalogRegistrationError } from "../catalog/registration-error"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition } from "./definition"
 import { CONNECTOR_DESCRIPTION_MAX } from "./presentation-declaration"

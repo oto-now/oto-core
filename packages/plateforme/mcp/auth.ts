@@ -183,7 +183,8 @@ async function verify(bearer: string, check: TokenCheck): Promise<AuthInfo | und
     // Pas d'`expiresAt` : `withBearer` revérifierait `exp` sans la tolérance ; jose l'a jugé.
     return {
       token: bearer,
-      clientId: claimText(payload.client_id) ?? "",
+      // `azp` : le nom que d'autres émetteurs OIDC donnent au client du jeton (OpenID Connect Core § 2).
+      clientId: claimText(payload.client_id) ?? (check.kind === "oidc" ? claimText(payload.azp) : undefined) ?? "",
       scopes: scope ? scope.split(" ").filter(Boolean) : [],
       // `iss` et `issuer_kind` : l'émetteur qui a vérifié le jeton, que `verifiedCaller` passe à la base
       // pour traduire le sujet (E01-S11) ; `iss` vaut `check.issuer`, jose l'a exigé.
@@ -223,6 +224,22 @@ export function verifiedCaller(extra: Record<string, unknown> | undefined): Call
   const kind = extra?.issuer_kind
   if (!issuer || (kind !== "supabase" && kind !== "oidc")) return { userId: subject, ...profile }
   return { issuer, issuerKind: kind, subject, ...profile }
+}
+
+/** À qui un jeton a été émis : la session web de la personne, un client qu'elle a autorisé (un assistant), ou nul ne le dit. */
+export type TokenHolder = "web" | "assistant" | "unknown"
+
+/**
+ * À qui ce jeton a été émis. Chez Supabase Auth, seul le jeton d'un client OAuth nomme son client (`client_id`). Chez un
+ * émetteur OIDC, le client web en a un aussi, que l'hôte nomme (`PLATFORM_OIDC_CLIENT_ID`) : tout autre est un assistant.
+ * L'audience ne les sépare pas, un hôte pouvant donner l'adresse de son MCP pour audience. Sans ce nom, sans client dans le
+ * jeton, ou d'un vérificateur propre à l'hôte qui ne dit pas son émetteur : `unknown`.
+ */
+export function tokenHolder({ clientId, extra }: Pick<AuthInfo, "clientId" | "extra">): TokenHolder {
+  if (extra?.issuer_kind === "supabase") return clientId === "" ? "web" : "assistant"
+  const webClient = process.env.PLATFORM_OIDC_CLIENT_ID
+  if (extra?.issuer_kind !== "oidc" || !webClient || clientId === "") return "unknown"
+  return clientId === webClient ? "web" : "assistant"
 }
 
 /**

@@ -10,9 +10,9 @@ import { deleteOrg } from "../../packages/plateforme/cli/org-delete.mjs"
 import { purgeCommand } from "../../packages/plateforme/cli/purge.mjs"
 import { disableAccount, enableAccount } from "../../packages/plateforme/server/connectors/account-changes"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
-import type { HostedTerms } from "../../packages/plateforme/server/connectors/hosted-terms-declaration"
+import type { Agreement } from "../../packages/plateforme/server/connectors/agreement-declaration"
 import { removeMember } from "../../packages/plateforme/server/members"
-import { asNeverShared, fakeHostedLinks, hostedConnector } from "../factories/described-connector"
+import { asNeverShared, fakeHostedLinks, hostedConnector, TERMS, versionFor } from "../factories/described-connector"
 import { forgetAgreements } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -22,17 +22,19 @@ import { codeOf, SQL_SKIP_REASON, sqlConfigured, testAdminSql } from "../helpers
 const VERSION = "20261229170900"
 const pending = (await pendingMigrations()).includes(VERSION)
 const CONNECTOR = `t${hex(4)}`
-const terms = (version: string, text = "Texte\n\nsur deux « lignes »"): HostedTerms => ({
+const terms = (version: string, text = "Texte\n\nsur deux « lignes »"): Agreement => ({
   version,
-  title: { fr: "Relier", en: "Connect" },
-  text: { fr: text, en: "Text" },
+  title: { fr: "Relier {service}", en: "Connect {service}" },
+  text: { fr: `${text} {terms}`, en: "Text {terms}" },
   checks: [
     { id: "own_account", label: { fr: "C'est mon compte", en: "This is my account" } },
     { id: "read", label: { fr: "J'ai lu", en: "I have read" } },
   ],
   button: { fr: "Relier mon compte", en: "Connect my account" },
 })
-const agreed = (version: string) => ({ connector: CONNECTOR, terms: { version, locale: "en", checks: ["read", "own_account"] } })
+/** La version composée, telle que l'écran la montre. */
+const composed = (version: string, text?: string) => versionFor(terms(version, text), hostedConnector(CONNECTOR))
+const agreed = (version: string, text?: string) => ({ connector: CONNECTOR, terms: { version: composed(version, text), locale: "en", checks: ["read", "own_account"] } })
 const suite = !sqlConfigured ? `journal of agreements (${SQL_SKIP_REASON})` : pending ? `journal of agreements (${pendingReason([VERSION])})` : "the journal of agreements given before a hosted connection"
 
 type Line = { id: string; user_id: string; user_email: string; org_id: string; connector: string; version: string; checks: string[]; locale: string; accepted_at: Date; disconnected_at: Date | null }
@@ -42,11 +44,11 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let fake: ReturnType<typeof fakeHostedLinks>
   let staff: { id: string; email: string }
 
-  const register = (given: HostedTerms) =>
+  const register = (given: Agreement) =>
     registerConnectors([asNeverShared(hostedConnector(CONNECTOR))], {
       hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) },
       hostedLinks: { [CONNECTOR]: fake.port },
-      hostedTerms: { [CONNECTOR]: given },
+      agreement: given,
     })
   const lines = () => door.admin<Line[]>`select * from platform.terms_agreements where connector = ${CONNECTOR} order by accepted_at, id`
   const ended = async () => (await lines()).map((line) => line.disconnected_at !== null)
@@ -101,7 +103,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       user_email: lea.email,
       org_id: door.o.org.id,
       connector: CONNECTOR,
-      version: "v1",
+      version: composed("v1"),
       checks: ["own_account", "read"],
       locale: "en",
       accepted_at: expect.any(Date),
@@ -116,7 +118,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     register(terms("v2"))
     expect((await start("lea", agreed("v2"))).status).toBe(200)
     const [first, second] = await lines()
-    expect([first, second.version]).toEqual([line, "v2"])
+    expect([first, second.version]).toEqual([line, composed("v2")])
     expect((await account("lea")).terms_agreements).toEqual([first.id, second.id])
   })
 
@@ -130,27 +132,41 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await codeOf(endedAgo(id, "1 day"))).not.toBe("42501")
   })
 
-  it("should keep the exact text of a version at the first agreement, and connect no one under another text of the same version", async () => {
+  it("should keep the exact text of a version at the first agreement, and never let another text pass for it", async () => {
     await start("lea", agreed("v1"))
-    const kept = () => door.admin<{ content: unknown; archived_at: Date }[]>`select content, archived_at from platform.terms_texts where connector = ${CONNECTOR} and version = 'v1'`
-    const { title, text, checks, button } = terms("v1")
-    const before = await kept()
-    expect(before.map((row) => row.content)).toEqual([{ title, text, checks, button }])
-    register(terms("v1", "Un autre texte"))
-    fake.calls.length = 0
-    const refused = await start("claire", agreed("v1"))
-    expect([refused.status, refused.error]).toEqual([
-      403,
+    const texts = () => door.admin<{ version: string; content: unknown; wording: string }[]>`select version, content, wording from platform.terms_texts where connector = ${CONNECTOR} order by archived_at`
+    const { checks } = terms("v1")
+    const service = "Hosted Crm"
+    const before = await texts()
+    expect(before).toEqual([
       {
-        code: "not_enabled",
-        message: "The text to accept before connecting a Hosted Crm account changed without a new version (v1). Nothing was saved. Ask whoever runs this application to give it a new version.",
-        details: { reason: "terms_changed" },
+        version: composed("v1"),
+        wording: expect.stringMatching(/^[0-9a-f]{64}$/),
+        content: {
+          title: { fr: `Relier ${service}`, en: `Connect ${service}` },
+          text: { fr: `Texte\n\nsur deux « lignes » ${TERMS.url}`, en: `Text ${TERMS.url}` },
+          checks,
+          button: { fr: "Relier mon compte", en: "Connect my account" },
+          service,
+          terms: TERMS.url,
+          details: null,
+        },
       },
     ])
-    expect([await kept(), (await lines()).length, fake.calls]).toEqual([before, 1, []])
-    expect(await door.admin`select 1 from platform.hosted_link_requests where connector = ${CONNECTOR} and user_id = ${door.o.people.claire.id}`).toHaveLength(0)
-    register(terms("v2", "Un autre texte"))
-    expect((await start("claire", agreed("v2"))).status).toBe(200)
+    // Le texte change sans version neuve : son empreinte change, l'accord se redemande, et l'ancien texte reste tel quel.
+    register(terms("v1", "Un autre texte"))
+    fake.calls.length = 0
+    expect((await start("claire", agreed("v1"))).error?.details).toMatchObject({ reason: "terms_required", version: composed("v1", "Un autre texte") })
+    expect((await start("lea", { connector: CONNECTOR })).error?.details?.reason).toBe("terms_required")
+    expect([await texts(), (await lines()).length, fake.calls]).toEqual([before, 1, []])
+    expect((await start("claire", agreed("v1", "Un autre texte"))).status).toBe(200)
+    expect((await texts()).map((row) => row.version)).toEqual([composed("v1"), composed("v1", "Un autre texte")])
+  })
+
+  it("should connect no one when the archived text of this version is another one", async () => {
+    await door.admin`insert into platform.terms_texts (connector, version, content, wording) values (${CONNECTOR}, ${composed("v1")}, ${door.admin.json({ text: "autre" })}, ${"0".repeat(64)})`
+    expect((await start("lea", agreed("v1"))).error?.code).toBe("internal")
+    expect([await lines(), fake.calls, await door.admin`select 1 from platform.hosted_link_requests where connector = ${CONNECTOR}`]).toEqual([[], [], []])
   })
 
   it("should date the disconnection by the person, clear it when the account serves again, and date it anew", async () => {
@@ -194,10 +210,10 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const id = await connect("claire")
     // L'accord et le compte d'une personne jetable, que rien d'autre ne tient.
     const [copy] = await door.admin<{ id: string }[]>`
-      insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale) values (${user.id}, ${user.email}, ${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', 'en') returning id`
+      insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale) values (${user.id}, ${user.email}, ${door.o.org.id}, ${CONNECTOR}, ${composed("v1")}, '{read}', 'en') returning id`
     await door.admin`
       insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, linked_id, terms_version, terms_accepted_at, terms_agreements)
-      values (${door.o.org.id}, ${CONNECTOR}, 'user', ${user.id}, 'Compte jetable', 'reel', 'acc-gone', 'v1', now(), array[${copy.id}]::uuid[])`
+      values (${door.o.org.id}, ${CONNECTOR}, 'user', ${user.id}, 'Compte jetable', 'reel', 'acc-gone', ${composed("v1")}, now(), array[${copy.id}]::uuid[])`
     await door.admin`select platform.forget_user(${user.id})`
     expect(await door.admin`select 1 from platform.accounts where owner_user_id = ${user.id}`).toHaveLength(0)
     const left = (await lines()).find((line) => line.id === copy.id)
@@ -210,7 +226,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const [{ id }] = await lines()
     const [other] = await door.admin<{ id: string }[]>`
       insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, linked_id, terms_version, terms_accepted_at, terms_agreements)
-      values (${door.o.org.id}, ${CONNECTOR}, 'user', ${door.o.people.lea.id}, 'Second', 'reel', 'acc-second', 'v1', now(), array[${id}]::uuid[]) returning id`
+      values (${door.o.org.id}, ${CONNECTOR}, 'user', ${door.o.people.lea.id}, 'Second', 'reel', 'acc-second', ${composed("v1")}, now(), array[${id}]::uuid[]) returning id`
     const off = (account: string) => door.admin`update platform.accounts set status = 'disabled' where id = ${account}`
     await off(other.id)
     expect(await ended()).toEqual([false])
@@ -238,7 +254,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const never = async (ago: string) =>
       (await door.admin<{ id: string }[]>`
         insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale, accepted_at)
-        values (${door.o.people.paul.id}, 'p@example.invalid', ${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', 'fr', now() - ${ago}::interval) returning id`)[0].id
+        values (${door.o.people.paul.id}, 'p@example.invalid', ${door.o.org.id}, ${CONNECTOR}, ${composed("v1")}, '{read}', 'fr', now() - ${ago}::interval) returning id`)[0].id
     const recent = await never("29 days")
     await never("31 days")
     await endedAgo(line, "4 years 364 days")
@@ -267,7 +283,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await door.admin`delete from platform.terms_agreements where id = ${id}`
     const [old] = await door.admin<{ id: string }[]>`
       insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale, accepted_at)
-      values (${door.o.people.lea.id}, 'l@example.invalid', ${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', 'fr', now() - interval '9 years') returning id`
+      values (${door.o.people.lea.id}, 'l@example.invalid', ${door.o.org.id}, ${CONNECTOR}, ${composed("v1")}, '{read}', 'fr', now() - interval '9 years') returning id`
     await door.admin`update platform.accounts set terms_agreements = array[${old.id}]::uuid[] where connector = ${CONNECTOR}`
     await purge()
     expect((await lines()).map((line) => line.id)).toEqual([old.id])
@@ -275,14 +291,14 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   it("should refuse an acceptance without the language shown, or in another one, and never store one", async () => {
     for (const locale of [undefined, "de", "FR", ""]) {
-      expect((await start("lea", { connector: CONNECTOR, terms: { version: "v1", locale, checks: ["read", "own_account"] } })).error).toMatchObject({ code: "invalid_arguments", message: expect.stringContaining("locale") })
+      expect((await start("lea", { connector: CONNECTOR, terms: { ...agreed("v1").terms, locale } })).error).toMatchObject({ code: "invalid_arguments", message: expect.stringContaining("locale") })
     }
     expect([await lines(), fake.calls]).toEqual([[], []])
     await start("lea", agreed("v1"))
     for (const locale of ["de", null]) {
       const stored = door.admin`
         insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
-        values (${door.o.people.lea.id}, 'l@example.invalid', ${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', ${locale})`
+        values (${door.o.people.lea.id}, 'l@example.invalid', ${door.o.org.id}, ${CONNECTOR}, ${composed("v1")}, '{read}', ${locale})`
       expect(await codeOf(stored)).toBe(locale ? "23514" : "23502")
     }
   })
@@ -297,10 +313,10 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   const elsewhere = async (orgId: string, user: { id: string; email: string }) => {
     const [line] = await door.admin<{ id: string }[]>`
       insert into platform.terms_agreements (user_id, user_email, org_id, connector, version, checks, locale)
-      values (${user.id}, ${user.email}, ${orgId}, ${CONNECTOR}, 'v1', '{read}', 'fr') returning id`
+      values (${user.id}, ${user.email}, ${orgId}, ${CONNECTOR}, ${composed("v1")}, '{read}', 'fr') returning id`
     await door.admin`
       insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode, linked_id, terms_version, terms_accepted_at, terms_agreements)
-      values (${orgId}, ${CONNECTOR}, 'user', ${user.id}, 'Compte jetable', 'reel', ${`acc-${hex(4)}`}, 'v1', now(), array[${line.id}]::uuid[])`
+      values (${orgId}, ${CONNECTOR}, 'user', ${user.id}, 'Compte jetable', 'reel', ${`acc-${hex(4)}`}, ${composed("v1")}, now(), array[${line.id}]::uuid[])`
     return line.id
   }
   const own = async () => (await account("claire")).terms_agreements[0]
@@ -369,7 +385,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
         expect(await codeOf(db.tx((sql) => sql`update platform.terms_agreements set disconnected_at = now()`, role))).toBe("42501")
         expect(await codeOf(db.tx((sql) => sql`select * from platform.purge_terms_agreements()`, role))).toBe("42501")
       }
-      expect(await codeOf(db.tx((sql) => sql`select platform.record_terms_agreement(${door.o.org.id}, ${CONNECTOR}, 'v1', '{read}', 'fr', 'x@example.invalid')`))).toBe("42501")
+      expect(await codeOf(db.tx((sql) => sql`select platform.record_terms_agreement(${door.o.org.id}, ${CONNECTOR}, ${composed("v1")}, '{read}', 'fr', 'x@example.invalid')`))).toBe("42501")
       expect(await codeOf(db.tx((sql) => sql`select terms_agreements from platform.accounts`))).toBe("42501")
     }
   })
@@ -386,8 +402,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await run({ person: lea.email.toUpperCase() })).toBe(0)
     const read = JSON.parse(said[0])
     expect(read.agreements).toEqual([JSON.parse(JSON.stringify(line))])
-    const { title, text, checks, button } = terms("v1")
-    expect(read.texts).toMatchObject([{ connector: CONNECTOR, version: "v1", content: { title, text, checks, button } }])
+    const { checks, button } = terms("v1")
+    expect(read.texts).toMatchObject([{ connector: CONNECTOR, version: composed("v1"), content: { title: { fr: "Relier Hosted Crm" }, checks, button, terms: TERMS.url } }])
     expect((await traces())[0]).toEqual({ user_id: staff.id, target: "terms_agreements", args: { by: ["person"], agreements: [line.id], shares: 0 } })
     for (const found of [{ person: lea.id }, { org: door.o.org.slug }, { org: door.o.org.id }]) expect((await readAgreements(door.admin, { by: staff.email, connector: CONNECTOR, ...found })).agreements).toHaveLength(1)
     expect((await readAgreements(door.admin, { by: staff.email, person: ada.email })).agreements).toEqual([])

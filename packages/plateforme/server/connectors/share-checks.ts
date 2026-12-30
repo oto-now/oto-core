@@ -1,5 +1,5 @@
 // Ce que `setAccountRule` (`rules.ts`) contrôle avant d'ouvrir davantage un compte personnel : l'accord de sa personne au
-// texte de l'hôte (`shared-terms.ts`), puis le rappel de l'hôte (`sharing-notice.ts`). Baisser un niveau ne demande rien.
+// texte de l'hôte (`agreement-sharing.ts`), puis le rappel de l'hôte (`sharing-notice.ts`). Baisser un niveau ne demande rien.
 import type { AccountLevelName, AccountRuleSubject } from "../../schemas"
 import { ACCOUNT_LEVELS } from "../access"
 import { sharingNoticeOf } from "../catalog/connector-source"

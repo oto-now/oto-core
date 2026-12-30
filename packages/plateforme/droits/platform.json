@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261229193100_v5_0_0",
+  "derniere_migration": "20261230200500_platform_accord_avant_tout_branchement",
   "roles": [
     "PUBLIC",
     "anon",
@@ -74,6 +74,7 @@
         },
         "platform_server": {
           "SELECT": [
+            "shares_unconfirmed_at",
             "terms_agreements"
           ],
           "UPDATE": [
@@ -255,11 +256,13 @@
           "INSERT": [
             "client_id",
             "origin",
-            "secret_origin"
+            "secret_origin",
+            "terms_agreement_id"
           ],
           "SELECT": [
             "client_id",
-            "secret_origin"
+            "secret_origin",
+            "terms_agreement_id"
           ]
         }
       }
@@ -750,9 +753,13 @@
     "platform.accept_invitations()": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.account_connected(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.account_disconnection(uuid)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.account_is_connected(text,text,text,text)": {},
     "platform.account_level_of(uuid,uuid)": {},
     "platform.account_linked_id(uuid)": {
       "authenticated": ["EXECUTE"]
@@ -776,6 +783,12 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.archive_terms_text(text,text,jsonb)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.archive_terms_text(text,text,jsonb,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.attach_terms_agreement(uuid,uuid,boolean,boolean)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.block_search_text(text,text,jsonb,text)": {
@@ -1037,6 +1050,9 @@
     "platform.org_usage(uuid)": {
       "anon": ["EXECUTE"]
     },
+    "platform.own_terms_agreement(uuid,text,text,text,jsonb)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.pending_hosted_releases(text)": {
       "platform_server": ["EXECUTE"]
     },
@@ -1201,6 +1217,9 @@
     "platform.teams_tree_cleanup()": {},
     "platform.teams_tree_sync()": {},
     "platform.terms_proof_is_final()": {},
+    "platform.terms_text_matches(text,text,text,text,jsonb)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.trim_host_seats(uuid,text,integer)": {
       "platform_server": ["EXECUTE"]
     },

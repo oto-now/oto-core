@@ -35,7 +35,7 @@ import { isPublicRoute, publicResponse } from "./public"
 import { rulesRoutes } from "./rules"
 import { searchRoutes } from "./search"
 import { orgKey, requestLinks, requireOrgOptions } from "./request-org"
-import { addressOrigin, asPlatformError, authenticationRequired, errorResponse, requireSameOrigin, sessionIdentity, verifiedSession } from "./session"
+import { addressOrigin, asPlatformError, authenticationRequired, errorResponse, requireSameOrigin, requireWebSession, sessionIdentity, verifiedSession, type VerifiedSession } from "./session"
 import { sharesRoutes } from "./shares"
 import { isSignupRoute, signupResponse } from "./signup"
 import { trashRoutes } from "./trash"
@@ -122,6 +122,8 @@ type Route = {
   handle: (context: RouteContext) => Promise<RouteResult>
   /** Cible journalisée quand le service échoue : celle de la requête validée, sinon `null`. */
   target?: (request: { params: string[]; body: unknown; db: PlatformDb; identity: Identity }) => string | null | Promise<string | null>
+  /** Un geste qui prend un accord de la personne, ou qui l'exige : jamais ouvert au jeton d'un assistant (`web_session_required`). */
+  webSession?: true
   /**
    * Sans elle, une mutation se journalise et une lecture non. `true` : une lecture (`GET`) qui écrit pourtant. `false` :
    * un geste privé, que le journal lu par qui administre ne doit pas dire (les favoris).
@@ -317,12 +319,13 @@ function redirection(location: string, status: number): Response {
 }
 
 /** `begin` : pour une route journalisée, écrit la ligne « commencé » avant le service ; elle lève, et rien n'est fait, quand la ligne ne s'écrit pas. */
-async function serve(match: MatchedRoute, context: Omit<RouteContext, "params" | "body">, begin?: (body: Json | undefined, target: string | null) => Promise<void>): Promise<Served> {
+async function serve(match: MatchedRoute, context: Omit<RouteContext, "params" | "body">, holder: VerifiedSession["holder"], begin?: (body: Json | undefined, target: string | null) => Promise<void>): Promise<Served> {
   const { request, db, identity } = context
   let body: Json | undefined
   try {
     if (request.method === "POST" || request.method === "PATCH") body = await readJson(request)
     await begin?.(body, await targetOf(match.route, { params: match.params, body, db, identity }))
+    if (match.route.webSession) requireWebSession(holder)
     const result = await match.route.handle({ ...context, params: match.params, body })
     const failure = result.journal?.error ?? null
     const lined = journaled(match.route, { params: match.params, body, data: result.data }, failure, result.journal?.target ?? (await targetOf(match.route, { params: match.params, body, db, identity })))
@@ -408,7 +411,7 @@ export async function handlePlateforme(request: Request, options: PlatformReques
     const begin = async (body: Json | undefined, target: string | null) => {
       mark = await startGesture(db, startedLine(body, target, called))
     }
-    const served = await serve(match, context, journals ? begin : undefined)
+    const served = await serve(match, context, session.holder, journals ? begin : undefined)
     if (journals) {
       const line = { ...journalLine(served, called), started: mark }
       // L'écrivain commun des portes (H07) : il ne lève jamais, un journal en panne ne change rien.

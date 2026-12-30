@@ -14,7 +14,7 @@ import { defineErpFunction, registerFunctions } from "../../packages/plateforme/
 import { catalogFunctions } from "../../packages/plateforme/server/catalog/registry"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { listAccountRules } from "../../packages/plateforme/server/rules"
-import { asNeverShared, describedConnector, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { asNeverShared, describedConnector, AGREEMENT, hostedConnector } from "../factories/described-connector"
 import { adminTree, codes, connectAdminMcp, NODES, ORGS, PERSONS, TEAMS, type AdminPerson } from "../helpers/mcp-admin"
 import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
@@ -569,7 +569,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
       expect((await claire.connector({ ...share, confirm: true })).text).toBe("team Conseil now has read on account Compte de Claire.")
       expect(await rules()).toHaveLength(1)
       // Un texte à accepter : confirmer ne suffit plus, et l'adresse est celle de l'organisation.
-      registerConnectors([hostedConnector("noticed")], { hostedTerms: { noticed: HOSTED_TERMS } })
+      registerConnectors([hostedConnector("noticed")], { agreement: AGREEMENT })
       await seed.admin`update platform.accounts set linked_id = 'acc-notice', linked_at = now() where id = ${id}`
       const refused = (await claire.connector({ ...share, level: "sensitive", confirm: true })).text
       const [{ host }] = await seed.admin<{ host: string }[]>`select host from platform.org_domains where org_id = ${admin.orgs.acme.id} order by host limit 1`

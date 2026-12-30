@@ -18,7 +18,9 @@ import { accountOwner, accountRows, type AccountRow } from "./account-rows"
 import { accountView, labelTaken, managedAccount, summary, type AccountSummary } from "./accounts"
 import { openConnectorForAccount } from "./activations"
 import { closedConnector } from "./adoption"
-import { termsLapsed, termsRequired } from "./hosted-terms"
+import { accessAsk, agreementIn, askOf, attachAgreement, requireAccountAgreement } from "./agreement"
+import { accountFieldNames } from "./host-fields"
+import { accountMode } from "./modes"
 import { disconnectUnsharedAccount } from "./unshared-accounts"
 import { holdsSeatIn, seatRequired, seatsMaxIn } from "./seat-guard"
 
@@ -214,6 +216,17 @@ export async function capacityGuard(sql: Tx, capacity: PersonalCapacity): Promis
 }
 
 /**
+ * Le texte que demande l'accès d'un compte, et si sa page prend une clé ; un accès que la déclaration ne porte plus demande
+ * celui de son connecteur ; `null` : aucun.
+ */
+function askOfAccount(row: Pick<AccountRow, "connector" | "access">) {
+  const declared = declaredConnector(row.connector)
+  const access = declared?.accesses.find((candidate) => candidate.name === row.access)
+  const terms = access ? accessAsk(access) : askOf(declared)
+  return terms && { terms, keyed: access !== undefined && access.auth.kind !== "user_consent" && accountFieldNames(access.definition).length > 0 }
+}
+
+/**
  * Réactive un compte désactivé (`POST admin/accounts/<id>/enable`), le pendant de `disableAccount` : réservé à qui le
  * gère ; son secret a été gardé, rien à ressaisir. Revérifie, dans la transaction qui l'écrit, ce que vérifie la
  * création : le connecteur ouvert (`openConnectorForAccount` : fermé par un administrateur, `not_enabled`, `closed`) et
@@ -223,9 +236,9 @@ export async function capacityGuard(sql: Tx, capacity: PersonalCapacity): Promis
  * (`forbidden`), pas désactivé (`conflict`, `not_disabled`), sans siège valide (`forbidden`, `seat_required`), source de
  * limites qui répond sans `host_seats_max` pour un connecteur à sièges, pour un compte relié chez le tiers (`internal`,
  * rien n'est écrit ; un compte jamais relié se réactive). Un compte relié sort de la file des identifiants à supprimer
- * chez le tiers (`keepHostedAccount`). Un compte relié dont l'accord gardé n'est pas à la version courante du texte de
- * l'hôte, ou qui n'en garde aucun, ne se réactive pas (`forbidden`, `terms_required`) : sa personne accepte le texte et
- * reconnecte, à l'adresse que donne le refus (`details.url`, bâtie sur `options.origin`). Écrit sous le rôle du serveur.
+ * chez le tiers (`keepHostedAccount`). Le texte de l'hôte, s'il en déclare un, s'accepte avant, même pour un compte sans clé
+ * (`requireAccountAgreement` : `forbidden`, `terms_required` avec l'adresse de la page, bâtie sur `options.origin`, ou
+ * `owner_terms_required`) ; l'accord de qui rebranche s'ajoute à ceux du compte. Écrit sous le rôle du serveur.
  */
 export async function enableAccount(db: PlatformDb, identity: Identity, input: unknown, options: { origin?: string } = {}): Promise<AccountView> {
   const parsed = disableAccountSchema.safeParse(input)
@@ -238,7 +251,8 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
   const owner = accountOwner(row)
   const scope: LimitScope = { db, identity, limits: await orgLimits(identity.org) }
   const connectors = await connectorScopeFor(db, identity, row.connector)
-  const terms = declaredConnector(row.connector)?.accesses[0].hostedTerms ?? null
+  const ask = accountMode(row.mode) === "simule" ? null : askOfAccount(row)
+  const acceptance = ask && (await requireAccountAgreement({ db, identity, origin: options.origin }, ask.terms, { ...row, owner, keyed: ask.keyed }, undefined))
   const enabled = await inTransaction(
     db,
     "enableAccount: accounts update",
@@ -246,15 +260,18 @@ export async function enableAccount(db: PlatformDb, identity: Identity, input: u
       const opened = await openConnectorForAccount(sql, identity, row.connector, connectors)
       if (opened !== "open") return opened
       if ((await reactivationRefusal(sql, scope, { id, connector: row.connector, owner, served: connectors.secretOrigin(row.connector) })) === "seatless") return { seatless: true as const }
-      if (terms && (await termsLapsed(sql, id, terms))) return { lapsed: terms }
       await keepHostedAccount(sql, id)
-      return sql`update platform.accounts set status = 'active' where id = ${id} and status = 'disabled' returning id`
+      const written = await sql<{ id: string }[]>`update platform.accounts set status = 'active' where id = ${id} and status = 'disabled' returning id`
+      if (written.length > 0 && ask && acceptance) {
+        const [{ connected }] = await sql<{ connected: boolean }[]>`select platform.account_connected(${id}::uuid) as connected`
+        if (connected) await attachAgreement(sql, id, (await agreementIn(sql, identity, ask.terms, acceptance)).id, { replaces: false })
+      }
+      return written
     },
     "server",
   )
   if (typeof enabled === "string") throw await closedConnector(db, identity, row.connector, enabled)
   if ("seatless" in enabled) throw await seatRequired(db, identity, row.connector)
-  if ("lapsed" in enabled) throw termsRequired(options.origin, { name: row.connector, label: declaredConnector(row.connector)?.definition.label ?? row.connector }, enabled.lapsed)
   // Aucune ligne après la décision : le compte a changé entre la lecture et l'écriture.
   if (enabled.length === 0) {
     console.error(`[platform] enableAccount: no row written for account ${id}`)

@@ -4,6 +4,7 @@
 // que les écrans d'E08-S03 reprendront (forms-patterns.md § Principe, H02). `zod/v4`, comme tout
 // schemas/ (P1). Les arguments des fonctions `mail.*` restent dans `server/connectors/simulated/`.
 import * as z from "zod/v4"
+import { agreementAcceptanceSchema, type ConnectionTerms } from "./agreement"
 import { PLATFORM_API_PREFIX } from "./api"
 import type { AccountLevelName } from "./rules"
 
@@ -128,6 +129,8 @@ export const createAccountSchema = z
     mode: accountModeSchema.default("simule"),
     /** L'accès qui ouvre le compte, pour un connecteur à plusieurs accès ; jamais pour un connecteur à un seul. */
     access: accessNameSchema.optional(),
+    /** L'accord au texte de l'hôte, quand la personne ne l'a pas encore donné pour ce connecteur. */
+    terms: agreementAcceptanceSchema.optional(),
   })
   .superRefine((account, context) => {
     if (account.owner_kind === "team" && !account.team_id) {
@@ -163,10 +166,10 @@ const returnPathSchema = z
 /**
  * Le consentement d'une personne à un connecteur `oauth2_user` (`startConnectorConsent`, `POST connector-consent`) :
  * le connecteur, son accès à consentement pour un connecteur à plusieurs accès (`access`), et l'écran de l'hôte où
- * revenir ensuite (`return_to`, l'écran Connecteurs par défaut).
+ * revenir ensuite (`return_to`, l'écran Connecteurs par défaut) ; `terms`, l'accord au texte de l'hôte.
  */
 export const connectorConsentSchema = z
-  .object({ connector: connectorNameSchema, access: accessNameSchema.optional(), return_to: returnPathSchema.optional() })
+  .object({ connector: connectorNameSchema, access: accessNameSchema.optional(), return_to: returnPathSchema.optional(), terms: agreementAcceptanceSchema.optional() })
   .strict()
 export type ConnectorConsentInput = z.input<typeof connectorConsentSchema>
 
@@ -223,31 +226,23 @@ export const connectorConsentReturnSchema = z.object({
   error: z.string().max(200).optional(),
 })
 
-/** Les langues d'un texte de l'hôte (`hostedTerms`). */
-const hostedTermsLocaleSchema = z.enum(["fr", "en"])
-export type HostedTermsLocale = z.infer<typeof hostedTermsLocaleSchema>
-
-/** L'accord de la personne au texte d'un connecteur : la version qu'elle a lue, la langue où il s'est affiché, et les cases qu'elle a cochées, par leur `id`. */
-const hostedTermsAcceptanceSchema = z
-  .object({ version: z.string().min(1).max(40), locale: hostedTermsLocaleSchema, checks: z.array(z.string().max(40)).max(10) })
-  .strict()
-export type HostedTermsAcceptance = z.input<typeof hostedTermsAcceptanceSchema>
-
-/** Le texte à accepter avant un branchement hébergé, dans la langue de la personne (`termsToAccept`) ; `locale` : la langue de ces mots, que l'accord renvoie ; `title` et `button` : ceux de l'hôte, s'il en donne. */
-export type HostedTermsView = { version: string; locale: HostedTermsLocale; title?: string; text: string; checks: { id: string; label: string }[]; button?: string }
-
 /**
  * Le branchement hébergé du compte d'une personne à un connecteur à `accountIdentity` (`startHostedLink`,
  * `POST hosted-link`) : le connecteur et l'écran de l'hôte où revenir, sans accès (un compte rattaché ne se sert qu'à
  * un connecteur à un seul accès) ; `terms`, l'accord au texte que l'hôte déclare pour lui.
  */
 export const hostedLinkSchema = z
-  .object({ connector: connectorNameSchema, return_to: returnPathSchema.optional(), terms: hostedTermsAcceptanceSchema.optional() })
+  .object({ connector: connectorNameSchema, return_to: returnPathSchema.optional(), terms: agreementAcceptanceSchema.optional() })
   .strict()
 export type HostedLinkInput = z.input<typeof hostedLinkSchema>
 
-/** L'accord au texte de l'hôte pour ses propres comptes déjà branchés (`acceptHostedTerms`, `POST hosted-link/terms`) : aucun compte ne s'y nomme. */
-export const hostedTermsAgreementSchema = z.object({ connector: connectorNameSchema, terms: hostedTermsAcceptanceSchema }).strict()
+/**
+ * L'accord au texte de l'hôte sans rien brancher (`acceptAgreement`, `POST hosted-link/terms`) : pour ses propres comptes de ce
+ * connecteur, ou pour un compte que la personne gère (`account_id`) ; `confirm_shares`, la case propre aux partages en place.
+ */
+export const acceptAgreementSchema = z
+  .object({ connector: connectorNameSchema, terms: agreementAcceptanceSchema, account_id: z.uuid().optional(), confirm_shares: z.boolean().optional() })
+  .strict()
 
 /**
  * Le retour du branchement hébergé (`GET hosted-link/callback`) : la demande, que le paquet a mise dans l'adresse de
@@ -265,12 +260,14 @@ export const SECRET_FIELD_MAX = 10_000
  * Une saisie du secret et des réglages d'un compte réel, posée par qui le gère (`setAccountSecret`, écran Connecteurs,
  * `POST admin/accounts/<id>/secret`) : des champs du secret et des réglages, chacun une valeur, ou `null` (ou vide)
  * pour l'effacer ; un nom absent garde ce qui est posé. Jamais rendu, ni par le service ni par un refus (un problème
- * de saisie nomme son chemin, jamais la valeur). Le corps de la route s'écrit sous `secret`, que le journal masque.
+ * de saisie nomme son chemin, jamais la valeur). Le corps de la route s'écrit sous `secret`, que le journal masque. `terms` :
+ * l'accord au texte de l'hôte, qu'une valeur posée exige.
  */
 export const accountSecretInputSchema = z
   .object({
     secret: z.record(accountKeySchema, z.string().trim().max(SECRET_FIELD_MAX).nullable()).optional(),
     settings: z.record(accountKeySchema, z.string().trim().max(2_000).nullable()).optional(),
+    terms: agreementAcceptanceSchema.optional(),
   })
   .strict()
   .refine((input) => Object.keys(input.secret ?? {}).length + Object.keys(input.settings ?? {}).length > 0, "give at least one secret field or setting")
@@ -542,13 +539,6 @@ export type AccountDisconnection = { provider: string; application: string | nul
 export type AuthorizationWithdrawal = { provider: string; confirmed: boolean; manageUrl?: string }
 
 /**
- * Ce que la personne lit avant de partir donner son consentement chez un tiers, écrit par l'hôte dans la langue de ses
- * écrans (`ConnectorOptions.consentNotices`) : ce qui est lu, ce qui est modifié (`null` : rien), pourquoi, à qui les
- * données vont, et la politique de confidentialité.
- */
-export type ConsentNotice = { reads: string; changes: string | null; purpose: string; recipients: string; privacyUrl: string }
-
-/**
  * Le formulaire d'un compte d'un connecteur réel déclaré, tiré de sa déclaration (`connectorAccountForms`) : les
  * champs du secret (saisie masquée pour un champ `secret`), puis les réglages. L'écran Connecteurs le lit pour créer un
  * compte réel et pour en saisir le secret, ou, pour un connecteur à consentement, pour proposer « Connecter mon compte ».
@@ -581,8 +571,11 @@ export type ConnectorAccountForm = {
    * un connecteur privé : l'écran ne propose pas un retrait qui serait refusé.
    */
   revocable?: true
-  /** Ce qui se lit avant le départ, pour un consentement dont l'hôte a donné le texte ; absent sans lui. */
-  consentNotice?: ConsentNotice
+  /**
+   * La personne n'a pas encore accepté le texte de l'hôte pour ce connecteur : la page de connexion le lui montre avant tout
+   * branchement. Absent : rien à accepter. Dit par `orgConnectorAccountForms` seul.
+   */
+  agreement?: true
   /** La description du connecteur dans la langue des écrans, à lire avant de saisir sa clé ; absente sans traduction de l'hôte, ou sans clé à saisir. */
   description?: string
   /** Les propriétaires admis, d'après les `modes` de la déclaration : `byo_user` → `user`, `byo_org` → `org` et `team`. */
@@ -652,7 +645,7 @@ export type ConnectAccessChoice = { name: string; label: string; gesture: "oauth
  * où l'enregistrer (`url`, l'écran Connecteurs).
  */
 export type ConnectionStepView =
-  | {
+  | ({
       kind: "authorize"
       gesture: "oauth" | "hosted_link"
       connector: string
@@ -660,19 +653,11 @@ export type ConnectionStepView =
       space: string
       access?: string
       application?: { state: "missing" | "stale"; url: string; administrators: { name: string }[] }
-      /** Ce qui se lit avant le bouton, pour un consentement dont l'hôte a donné le texte. */
-      consentNotice?: ConsentNotice
       /** Les autres organisations où le compte hébergé est déjà relié : leur nom, `null` quand la personne ne le lit plus. */
       elsewhere?: (string | null)[]
-      /** Le texte à accepter avant de partir ; absent : rien à accepter, ou version courante déjà acceptée. */
-      terms?: HostedTermsView
-      /** Le compte de la personne est déjà branché et sert : le texte s'accepte sans repasser chez le tiers (`POST hosted-link/terms`). */
-      connected?: true
-      /** Avec `connected` : ce compte est partagé ; l'accord confirme ces partages, et la page le dit avant. */
-      shared?: true
       others?: ConnectAccessChoice[]
-    }
-  | {
+    } & ConnectionTerms)
+  | ({
       kind: "key"
       connector: string
       label: string
@@ -683,8 +668,8 @@ export type ConnectionStepView =
       mode: AccountMode
       form: ConnectorAccountForm | null
       others?: ConnectAccessChoice[]
-    }
-  | { kind: "account_key"; connector: string; label: string; space: string; account: AccountView; form: ConnectorAccountForm }
+    } & ConnectionTerms)
+  | ({ kind: "account_key"; connector: string; label: string; space: string; account: AccountView; form: ConnectorAccountForm } & ConnectionTerms)
   | { kind: "activate"; connector: string; label: string; space: string }
   | { kind: "ask_admin"; connector: string; label: string; space: string; url: string; administrators: { name: string }[]; others?: ConnectAccessChoice[] }
   | { kind: "choose_access"; connector: string; label: string; accesses: ConnectAccessChoice[] }

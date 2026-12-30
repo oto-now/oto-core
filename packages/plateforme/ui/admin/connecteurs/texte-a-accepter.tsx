@@ -7,20 +7,26 @@ import { Alert } from "../../ds/react/primitives"
 /** La phrase courte de la liste. */
 export const TEXTE_A_ACCEPTER = "Un texte est à accepter."
 
-/** `partageable` : le compte peut se partager ; ses partages en place continuent, il ne s'ouvre pas davantage. */
-export function TexteAAccepter({ connecteur, outil, partageable }: { connecteur: string; outil: string; partageable: boolean }) {
+/** L'adresse de la page de connexion où le texte s'accepte : pour soi, ou pour un compte nommé, dont elle prend la clé. */
+export function pageDeLAccord(connecteur: string, { acces, compte }: { acces?: string; compte?: string }): string {
+  const parametres = new URLSearchParams({ ...(compte ? {} : { space: "me" }), ...(acces !== undefined ? { access: acces } : {}), ...(compte ? { account_id: compte } : {}) })
+  return `/connect/${encodeURIComponent(connecteur)}?${parametres.toString()}`
+}
+
+/** `partageRetenu` : un compte rattaché ; ses partages en place continuent, il ne s'ouvre pas davantage. */
+export function TexteAAccepter({ connecteur, acces, outil, partageRetenu }: { connecteur: string; acces?: string; outil: string; partageRetenu: boolean }) {
   return (
     <Alert
       tone="review"
       title={`Un texte est à accepter pour votre compte ${outil}`}
       actions={
-        <a className={LIEN} href={`/connect/${encodeURIComponent(connecteur)}?space=me`}>
+        <a className={LIEN} href={pageDeLAccord(connecteur, { acces })}>
           Lire et accepter
         </a>
       }
     >
       Votre compte continue de servir, et vous n&apos;aurez rien à reconnecter.
-      {partageable && <span className="block">Tant que ce texte n&apos;est pas accepté, il ne se partage pas davantage ; vous pouvez retirer un partage.</span>}
+      {partageRetenu && <span className="block">Tant que ce texte n&apos;est pas accepté et ses partages confirmés, il ne se partage pas davantage ; vous pouvez retirer un partage.</span>}
     </Alert>
   )
 }

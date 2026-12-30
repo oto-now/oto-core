@@ -13,7 +13,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { FormProvider, useForm, useFormContext } from "react-hook-form"
 import type * as z from "zod/v4"
-import { ACCOUNT_DESCRIPTION_MAX, createAccountSchema, type ConnectorAccountForm, type ConnectorProbeInput } from "../../../schemas"
+import { ACCOUNT_DESCRIPTION_MAX, createAccountSchema, type AgreementAcceptance, type ConnectorAccountForm, type ConnectorProbeInput } from "../../../schemas"
 import { appelerPlateforme, type ErreurPlateforme } from "../../api/client"
 import { Field, Input } from "../../ds/react/forms"
 import { Alert, Button } from "../../ds/react/primitives"
@@ -142,13 +142,15 @@ type FormulaireDAjoutProps = {
   apresAjout: (compte: { id: string }) => void
   /** L'équipe déjà choisie, pour un compte d'équipe : la page de connexion d'un connecteur la pose depuis son adresse. */
   equipe?: string
+  /** L'accord au texte de l'hôte, donné sur la page de connexion : envoyé avec le compte ; sa clé le retrouve. */
+  accord?: AgreementAcceptance
   /** Sans « Qui pourra s'en servir » : la page de connexion d'un connecteur n'a ni annuaire ni partage à poser. */
   sansPartage?: boolean
   /** L'envoi commence ou finit : la fiche ferme le choix de la façon pendant ce temps. */
   signalerLEnvoi?: (enCours: boolean) => void
 }
 
-export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, sujets, moi, administre, annuler, apresAjout, equipe, sansPartage = false, signalerLEnvoi }: FormulaireDAjoutProps) {
+export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, sujets, moi, administre, annuler, apresAjout, equipe, accord, sansPartage = false, signalerLEnvoi }: FormulaireDAjoutProps) {
   const rafraichir = useRafraichir()
   const { formulaire } = outil
   const sonde = formulaire?.probe.available === true
@@ -198,7 +200,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
   async function creer({ secret, effacer, settings, description = "", ...saisi }: Saisie) {
     if (!sansPartage && !deduit) return form.setError("root", { type: "client", message: SANS_PROPRIETAIRE })
     const compte = deduit ? { ...saisi, ...corpsDuProprietaire(deduit) } : saisi
-    const cree = await appelerPlateforme<{ account: { id: string; label: string } }>({ methode: "POST", ressource: "admin/accounts", corps: { ...compte, mode: outil.mode, ...(outil.acces ? { access: outil.acces.nom } : {}) } })
+    const cree = await appelerPlateforme<{ account: { id: string; label: string } }>({ methode: "POST", ressource: "admin/accounts", corps: { ...compte, mode: outil.mode, ...(outil.acces ? { access: outil.acces.nom } : {}), ...(accord ? { terms: accord } : {}) } })
     if (cree.erreur) {
       if (estNomPris(cree.erreur)) {
         // Le champ caché paraît au rendu suivant : le focus l'y attend (effet ci-dessus).

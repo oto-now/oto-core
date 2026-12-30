@@ -4,10 +4,10 @@
 // à elle se relie sans lui) ; `GET hosted-link/callback?request=<demande>` est l'adresse de retour que le paquet donne
 // au tiers : la route fait lier le compte puis renvoie à l'écran de départ, `?hosted=connected&account=<libellé>` ou
 // `?hosted=failed&reason=<raison>` (`deadlock` pour un interblocage, la raison du refus, `details.refusal`, sinon son
-// code) ; `POST hosted-link/terms` prend l'accord au texte de l'hôte pour un compte déjà branché, sans le reconnecter.
-// Adaptateur mince : `startHostedLink`, `linkHostedAccount` et `acceptHostedTerms` décident. Le retour, un `GET`, laisse sa ligne de
+// code) ; `POST hosted-link/terms` prend l'accord au texte de l'hôte, pour un compte de tout connecteur, sans rien rebrancher.
+// Adaptateur mince : `startHostedLink`, `linkHostedAccount` et `acceptAgreement` décident. Le retour, un `GET`, laisse sa ligne de
 // journal comme une mutation (il crée ou relie un compte), sans arguments : l'indice du tiers n'y va pas.
-import { acceptHostedTerms } from "../server/connectors/hosted-terms-acceptance"
+import { acceptAgreement } from "../server/connectors/agreement-acceptance"
 import { linkHostedAccount, startHostedLink } from "../server/connectors/hosted-link"
 import { returnAddress } from "../server/connectors/return-address"
 import { isDeadlockConflict, isPlatformError } from "../server/errors"
@@ -20,6 +20,7 @@ export const hostedLinkRoutes: ResourceRoutes = {
     {
       params: 0,
       target: ({ db, identity, body }) => connectorNamed(db, identity, body),
+      webSession: true,
       async handle({ db, identity, body, origin }) {
         const { url } = await startHostedLink(db, identity, body, { origin })
         const connector = (body as { connector: string }).connector
@@ -30,8 +31,9 @@ export const hostedLinkRoutes: ResourceRoutes = {
       params: 1,
       fixed: { 0: "terms" },
       target: ({ db, identity, body }) => connectorNamed(db, identity, body),
+      webSession: true,
       async handle({ db, identity, body, origin }) {
-        const data = await acceptHostedTerms(db, identity, body, { origin })
+        const data = await acceptAgreement(db, identity, body, { origin })
         return { status: 200, data, journal: { target: (body as { connector: string }).connector } }
       },
     },

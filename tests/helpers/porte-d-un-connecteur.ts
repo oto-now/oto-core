@@ -21,6 +21,8 @@ export type ConnectorDoor = {
   people: Record<Caller, Person>
   /** Un appel de la porte, comme l'écran : `GET` sans corps, `POST` avec ; `method` pour un autre verbe. */
   gate(caller: Caller, path: string, body?: unknown, method?: string): Promise<Answer>
+  /** Le même `POST`, avec le jeton d'un assistant que la personne a autorisé. */
+  asAssistant(caller: Caller, path: string, body: unknown): Promise<Answer>
   cleanup(): Promise<void>
 }
 
@@ -48,25 +50,28 @@ export async function connectorDoor(connector: string, label: string): Promise<C
     return { db, identity: await resolveIdentity(db, o.host, { userId: user.id, email: user.email }), accessToken: (await fx.sessionFor(user)).accessToken }
   }
   const people = { ada: await personOf("ada"), lea: await personOf("lea"), claire: await personOf("claire"), paul: await personOf("paul") }
+  /** Un appel de la porte sous ce jeton, ses tâches d'après réponse jouées. */
+  const call = async (accessToken: string, path: string, { method, body }: { method: string; body: unknown }): Promise<Answer> => {
+    const tasks: (() => Promise<void>)[] = []
+    const request = new Request(`${origin}/api/platform/${path}`, {
+      method,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { origin, "x-forwarded-proto": "https", "content-type": "application/json", "user-agent": "connector-door-test" },
+    })
+    const response = await handlePlateforme(request, { accessToken, host: o.host, verifyToken: fx.verifyToken, defer: (task) => tasks.push(task) })
+    for (const task of tasks) await task()
+    const location = response.headers.get("location")
+    const answer = location ? {} : ((await response.json()) as Omit<Answer, "status" | "location">)
+    return { status: response.status, ...answer, location: location ? new URL(location) : null }
+  }
   return {
     fx,
     admin,
     o,
     origin,
     people,
-    async gate(caller, path, body, method = body === undefined ? "GET" : "POST") {
-      const tasks: (() => Promise<void>)[] = []
-      const request = new Request(`${origin}/api/platform/${path}`, {
-        method,
-        body: body === undefined ? undefined : JSON.stringify(body),
-        headers: { origin, "x-forwarded-proto": "https", "content-type": "application/json", "user-agent": "connector-door-test" },
-      })
-      const response = await handlePlateforme(request, { accessToken: people[caller].accessToken, host: o.host, verifyToken: fx.verifyToken, defer: (task) => tasks.push(task) })
-      for (const task of tasks) await task()
-      const location = response.headers.get("location")
-      const answer = location ? {} : ((await response.json()) as Omit<Answer, "status" | "location">)
-      return { status: response.status, ...answer, location: location ? new URL(location) : null }
-    },
+    gate: (caller, path, body, method = body === undefined ? "GET" : "POST") => call(people[caller].accessToken, path, { method, body }),
+    asAssistant: async (caller, path, body) => call((await fx.sessionFor(o.people[caller], "assistant-client")).accessToken, path, { method: "POST", body }),
     async cleanup() {
       try {
         await fx.cleanup()

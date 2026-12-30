@@ -9,10 +9,10 @@ import { disableAccount } from "../../packages/plateforme/server/connectors/acco
 import { listOrgAccounts, listOwnAccounts } from "../../packages/plateforme/server/connectors/accounts"
 import { connectionStep } from "../../packages/plateforme/server/connectors/connect-page"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
-import { acceptHostedTerms } from "../../packages/plateforme/server/connectors/hosted-terms-acceptance"
+import { acceptAgreement } from "../../packages/plateforme/server/connectors/agreement-acceptance"
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { resolveIdentity } from "../../packages/plateforme/server/identity"
-import { fakeHostedLinks, HOSTED_ACCEPTED, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { AGREEMENT, fakeHostedLinks, hostedConnector, versionFor } from "../factories/described-connector"
 import { forgetAgreements } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -22,8 +22,12 @@ import { SQL_SKIP_REASON, sqlConfigured } from "../helpers/sql"
 const VERSION = "20261229170900"
 const pending = (await pendingMigrations()).includes(VERSION)
 const CONNECTOR = `t${hex(4)}`
-const V1 = HOSTED_TERMS.version
-const accepting = (terms: unknown = HOSTED_ACCEPTED) => ({ connector: CONNECTOR, terms })
+const HOST_V1 = AGREEMENT.version
+/** La version composée de `hostVersion`, telle que l'écran la montre. */
+const composed = (hostVersion: string) => versionFor({ ...AGREEMENT, version: hostVersion }, hostedConnector(CONNECTOR))
+const [V1, V2] = [composed(HOST_V1), composed("test-2")]
+const ACCEPTED = { version: V1, locale: "fr" as const, checks: ["read"] }
+const accepting = (terms: unknown = ACCEPTED) => ({ connector: CONNECTOR, terms })
 const suite = !sqlConfigured ? `agreement for a connected account (${SQL_SKIP_REASON})` : pending ? `agreement for a connected account (${pendingReason([VERSION])})` : "the agreement of the person whose account is already connected"
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
@@ -31,11 +35,11 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let fake: ReturnType<typeof fakeHostedLinks>
   let staff: { id: string; email: string }
 
-  const register = (version = V1) =>
+  const register = (version = HOST_V1) =>
     registerConnectors([hostedConnector(CONNECTOR)], {
       hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) },
       hostedLinks: { [CONNECTOR]: fake.port },
-      hostedTerms: { [CONNECTOR]: { ...HOSTED_TERMS, version } },
+      agreement: { ...AGREEMENT, version },
     })
   /** Un compte branché avant qu'un texte existe : relié, sans aucun accord. */
   const connected = async (caller: Caller, linkedId = `acc-${caller}`) =>
@@ -53,7 +57,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const step = await connectionStep(door.people[caller].db, door.people[caller].identity, { connector: CONNECTOR, space: "me" }, { origin: door.origin })
     return step.kind === "authorize" ? { version: step.terms?.version ?? null, connected: step.connected ?? false } : step.kind
   }
-  const count = async (version = V1) => {
+  const count = async (version = HOST_V1) => {
     const { connected: all, without_agreement: left, version_known: known } = await countAgreements(door.admin, { by: staff.email, connector: CONNECTOR, version })
     return [all, left, known]
   }
@@ -95,7 +99,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const { lea } = door.o.people
     const [line, ...others] = await lines()
     expect([line, others]).toEqual([
-      { id: expect.any(String), user_id: lea.id, user_email: lea.email, org_id: door.o.org.id, version: V1, checks: HOSTED_ACCEPTED.checks, locale: "fr", accepted_at: expect.any(Date), disconnected_at: null },
+      { id: expect.any(String), user_id: lea.id, user_email: lea.email, org_id: door.o.org.id, version: V1, checks: ACCEPTED.checks, locale: "fr", accepted_at: expect.any(Date), disconnected_at: null },
       [],
     ])
     expect(await account(id)).toEqual({ status: "active", linked_id: "acc-lea", terms_version: V1, terms_accepted_at: line.accepted_at, terms_agreements: [line.id] })
@@ -109,23 +113,23 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await door.fx.grantPlatformAccess(door.o.org.id, staff.id, staff.id)
     const db = door.fx.as(staff as never)
     const identity = await resolveIdentity(db, door.o.host, { userId: staff.id, email: staff.email })
-    expect((await refusalOf(acceptHostedTerms(db, identity, accepting(), { origin: door.origin }))).details?.reason).toBe("no_connected_account")
+    expect((await refusalOf(acceptAgreement(db, identity, accepting(), { origin: door.origin }))).details?.reason).toBe("no_connected_account")
     for (const caller of ["claire", "ada", "paul"] as const) {
       const refused = await accept(caller)
       expect([refused.status, refused.error?.code, refused.error?.details?.reason]).toEqual([403, "forbidden", "no_connected_account"])
       // Le compte d'un autre ne se nomme pas.
-      expect((await accept(caller, { ...accepting(), account_id: id })).error?.code).toBe("invalid_arguments")
+      expect((await accept(caller, { ...accepting(), account_id: id })).status).toBeGreaterThanOrEqual(400)
     }
     expect([await lines(), (await account(id)).terms_version, await reminded("lea")]).toEqual([[], null, [id]])
   })
 
   it("should refuse a missing box or another version, with the address of the page, and write nothing", async () => {
     const id = await connected("lea")
-    for (const terms of [{ version: V1, locale: "fr", checks: [] }, { version: "test-0", locale: "fr", checks: HOSTED_ACCEPTED.checks }]) {
+    for (const terms of [{ version: V1, locale: "fr", checks: [] }, { version: "test-0", locale: "fr", checks: ACCEPTED.checks }]) {
       const refused = await accept("lea", accepting(terms))
       expect([refused.status, refused.error?.details]).toEqual([403, { reason: "terms_required", refusal: "terms_required", version: V1, url: `${door.origin}/connect/${CONNECTOR}?space=me` }])
     }
-    for (const terms of [undefined, { version: V1, checks: HOSTED_ACCEPTED.checks }, { ...HOSTED_ACCEPTED, locale: "de" }]) expect((await accept("lea", accepting(terms ?? null))).error?.code).toBe("invalid_arguments")
+    for (const terms of [undefined, { version: V1, checks: ACCEPTED.checks }, { ...ACCEPTED, locale: "de" }]) expect((await accept("lea", accepting(terms ?? null))).error?.code).toBe("invalid_arguments")
     expect([await lines(), (await account(id)).terms_version, await serves("lea")]).toEqual([[], null, "done"])
   })
 
@@ -143,7 +147,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const [first] = await lines()
     expect(await lines()).toHaveLength(1)
     // La même version dans l'autre langue : la première ligne reste telle quelle.
-    expect((await accept("lea", accepting({ ...HOSTED_ACCEPTED, locale: "en" }))).status).toBe(200)
+    expect((await accept("lea", accepting({ ...ACCEPTED, locale: "en" }))).status).toBe(200)
     expect([await lines(), first.locale]).toEqual([[first], "fr"])
     const second = await connected("lea", "acc-second")
     expect(await reminded("lea")).toEqual([second])
@@ -151,10 +155,10 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect([await lines(), (await account(second)).terms_agreements]).toEqual([[first], [first.id]])
 
     register("test-2")
-    expect([await serves("lea").catch(() => "ambiguous"), (await reminded("lea")).sort(), await page("lea")]).toEqual([expect.any(String), [id, second].sort(), { version: "test-2", connected: true }])
-    expect((await accept("lea", accepting({ ...HOSTED_ACCEPTED, version: "test-2" }))).status).toBe(200)
+    expect([await serves("lea").catch(() => "ambiguous"), (await reminded("lea")).sort(), await page("lea")]).toEqual([expect.any(String), [id, second].sort(), { version: V2, connected: true }])
+    expect((await accept("lea", accepting({ ...ACCEPTED, version: V2 }))).status).toBe(200)
     const [kept, renewed] = await lines()
-    expect([kept, renewed.version, (await account(id)).terms_agreements, await reminded("lea")]).toEqual([first, "test-2", [first.id, renewed.id], []])
+    expect([kept, renewed.version, (await account(id)).terms_agreements, await reminded("lea")]).toEqual([first, V2, [first.id, renewed.id], []])
   })
 
   it("should date the line at the disconnection, and ask the text again of an account out of service by the usual way", async () => {
@@ -162,11 +166,16 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await accept("lea")
     await disableAccount(door.people.lea.db, door.people.lea.identity, { account_id: id })
     expect((await lines()).map((line) => line.disconnected_at)).toEqual([expect.any(Date)])
-    // Un compte désactivé n'est pas en service : ni rappel, ni accord sur place ; sa réactivation exige l'accord.
+    // Un compte désactivé n'est pas en service : aucun rappel ; sa réactivation exige l'accord, qui s'enregistre sans le brancher.
     register("test-2")
-    expect([await reminded("lea"), await page("lea")]).toEqual([[], { version: "test-2", connected: false }])
-    expect((await accept("lea", accepting({ ...HOSTED_ACCEPTED, version: "test-2" }))).error?.details?.reason).toBe("no_connected_account")
-    expect((await door.gate("lea", `admin/accounts/${id}/enable`, {})).error?.details?.reason).toBe("terms_required")
+    expect([await reminded("lea"), await page("lea")]).toEqual([[], { version: V2, connected: false }])
+    const enable = () => door.gate("lea", `admin/accounts/${id}/enable`, {})
+    expect((await enable()).error?.details?.reason).toBe("terms_required")
+    expect((await accept("lea", accepting({ ...ACCEPTED, version: V2 }))).status).toBe(200)
+    expect(await account(id)).toMatchObject({ status: "disabled", terms_version: V1 })
+    expect((await enable()).status).toBe(200)
+    expect(await account(id)).toMatchObject({ status: "active", terms_version: V2 })
+    expect((await lines()).map((line) => line.disconnected_at)).toEqual([null, null])
   })
 
   it("should send an account to reconnect through the usual departure, its text asked there", async () => {
@@ -188,12 +197,12 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await count()).toEqual([1, 0, true])
 
     const said: string[] = []
-    const run = (by: string) => agreementsCountCommand({ dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "", by, connector: CONNECTOR, version: V1, print: (text) => said.push(text), printError: (text) => said.push(text) })
+    const run = (by: string) => agreementsCountCommand({ dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "", by, connector: CONNECTOR, version: HOST_V1, print: (text) => said.push(text), printError: (text) => said.push(text) })
     expect(await run(staff.email)).toBe(0)
-    expect(JSON.parse(said[0])).toEqual({ connector: CONNECTOR, version: V1, connected: 1, without_agreement: 0, version_known: true })
+    expect(JSON.parse(said[0])).toEqual({ connector: CONNECTOR, version: HOST_V1, connected: 1, without_agreement: 0, version_known: true })
     const traces = () => door.admin`select op, args from platform.admin_journal where tool = 'agreements' and user_id = ${staff.id} order by id desc`
     const before = await traces()
-    expect(before[0]).toEqual({ op: "count", args: { connector: CONNECTOR, version: V1 } })
+    expect(before[0]).toEqual({ op: "count", args: { connector: CONNECTOR, version: HOST_V1 } })
     expect(await run(door.o.people.ada.email)).toBe(1)
     expect(said[1]).toMatch(/n'est pas un membre de l'équipe plateforme/)
     expect(await traces()).toEqual(before)

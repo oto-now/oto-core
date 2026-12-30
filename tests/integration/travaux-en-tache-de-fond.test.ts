@@ -23,7 +23,7 @@ import { callFunction } from "../../packages/plateforme/server/function-call"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { runJobs } from "../../packages/plateforme/server/jobs/runner"
 import { registerOrgLimits } from "../../packages/plateforme/server/limits"
-import { describedConnector, fakeHostedLinks, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { describedConnector, fakeHostedLinks, AGREEMENT, hostedConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
@@ -431,7 +431,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Le même nom de connecteur, à compte rattaché et à sièges ; les cas suivants redéclarent le leur (`beforeEach`).
     const hosted = hostedConnector(CONNECTOR)
     const functions = hosted.functions.map((fn) => (fn.name === `${CONNECTOR}.get_company` ? { ...fn, background: true as const, timeoutMs: 10_000 } : fn))
-    registerConnectors([{ ...hosted, functions }], { hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) }, hostedLinks: { [CONNECTOR]: fakeHostedLinks().port }, hostedTerms: { [CONNECTOR]: HOSTED_TERMS }, backgroundRunner: "process" })
+    registerConnectors([{ ...hosted, functions }], { hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) }, hostedLinks: { [CONNECTOR]: fakeHostedLinks().port }, agreement: AGREEMENT, backgroundRunner: "process" })
     let max = 1
     registerOrgLimits({ read: () => ({ host_seats_max: { [CONNECTOR]: max } }) })
     const [linked] = await fx.admin<{ id: string; label: string }[]>`

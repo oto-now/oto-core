@@ -39,6 +39,7 @@ import { accountIdentityProblem, baseAddressProblem, checkedApplications, checke
 import { filesProblem } from "./multipart"
 import { declaredLevels, functionScopesProblem, type AccessLevels } from "./levels"
 import { stripProblem } from "./output"
+import { withAgreements } from "./agreement-text"
 import { presentationProblem } from "./presentation-declaration"
 import { identityProblem, probeProblem } from "./probe-declaration"
 import { functionSendProblem, sendLimitsProblem, withHostSendLimits } from "./send-declaration"
@@ -327,7 +328,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   })
   const problemOfProbe = probeProblem(definition) ?? firstAccessProblem(prepared, ({ access, auth }) => identityProblem(access.view, auth))
   if (problemOfProbe) throw new CatalogRegistrationError(problemOfProbe)
-  const hosted = { hostCredentials: given.hostCredentials, hostedLinks: given.hostedLinks, hostedTerms: given.hostedTerms }
+  const hosted = { hostCredentials: given.hostCredentials, hostedLinks: given.hostedLinks, agreement: null }
   const accesses = prepared.map(({ access: { name, label, view }, auth, probe, identity }): DeclaredAccess => {
     const consent = auth.kind === "user_consent"
     const read = consent && "url" in auth.identity ? { ...identityAddress(view, auth, auth.identity.url), ...(given.guarded ? { guarded: true as const } : {}) } : identity
@@ -338,7 +339,6 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
       identity: read,
       application: consent ? given.application : null,
       ...hosted,
-      consentNotice: consent ? given.consentNotice : null,
     }
   })
   return { definition, accesses, functions }
@@ -378,7 +378,7 @@ export type ConnectorOptions = HostOptions & {
  * connecteur `oauth2_user` ; `options.consentReturnOrigin` : l'origine de retour commune des consentements ;
  * `options.privateOauthApplications` : l'application OAuth de connecteurs privés, par clé interne ;
  * `options.hostCredentials` : le lecteur des champs `holder: host` ; `options.hostedLinks` :
- * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.hostedTerms` : le texte à accepter avant ; `options.consentNotices` : ce que la personne lit avant son consentement ; `options.sharingNotices` : le rappel à confirmer avant de partager un compte ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
+ * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.agreement`, `options.agreementDetails` et `options.sharesKeep` : le texte à accepter avant tout branchement (`agreement-text.ts`) ; `options.sharingNotices` : le rappel à confirmer avant de partager un compte ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
  * serveur de l'hôte (`server-only.ts`) ; `options.filePickers` : le sélecteur de fichiers d'un connecteur (`file-picker.ts`) ; `options.backgroundRunner` : le déclencheur des travaux en tâche de fond ; tous
  * fournis par l'hôte. Au premier refus, `CatalogRegistrationError` et rien n'est déclaré ;
  * sinon la liste remplace toute la déclaration précédente (un rechargement à chaud ne double rien).
@@ -393,10 +393,10 @@ export function registerConnectors(definitions: readonly ConnectorDefinition[], 
   const privateApplications = checkedPrivateApplications(options.privateOauthApplications)
   const optionProblem = backgroundRunnerProblem(options.backgroundRunner) ?? consentReturnOriginProblem(options.consentReturnOrigin)
   if (optionProblem) throw new CatalogRegistrationError(optionProblem)
-  const { readers, ports, terms, notices } = checkedHostGifts(definitions, options)
+  const { readers, ports, asked } = checkedHostGifts(definitions, options)
   const [reminders, translations] = [checkedSharingNotices(definitions, options.sharingNotices), checkedTranslatedDescriptions(definitions, options.translatedDescriptions)]
-  const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null, hostedTerms: terms.get(name) ?? null, consentNotice: notices.get(name) ?? null })
-  const connectors = withHostSendLimits(definitions, options.sendLimits).map((definition) => ({ ...declared(definition, reserved, seen, gift(definition.name)), sharingNotice: reminders.get(definition.name) ?? null, translatedDescription: translations.get(definition.name) ?? null }))
+  const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null })
+  const connectors = withAgreements(withHostSendLimits(definitions, options.sendLimits).map((definition) => ({ ...declared(definition, reserved, seen, gift(definition.name)), sharingNotice: reminders.get(definition.name) ?? null, translatedDescription: translations.get(definition.name) ?? null })), asked, ports.keys())
   declareBackgroundRunner(options.backgroundRunner)
   replaceDeclaredConnectors(withFilePickers(withServerOnly(connectors, options.serverOnly), options.filePickers), options.consentReturnOrigin ?? null, privateApplications)
 }

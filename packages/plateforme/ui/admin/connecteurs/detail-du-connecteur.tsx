@@ -32,7 +32,6 @@ import { ModificationDuConnecteur } from "./modification-du-connecteur"
 import { PartageDuConnecteur } from "./partage-du-connecteur"
 import { SaisieDuCompte } from "./saisie-du-compte"
 import { DetailDuTest, TestDuConnecteur } from "./test-de-connexion"
-import { TexteAvantLeDepart } from "./texte-avant-le-depart"
 
 type Detail = { compte: AccountView; formulaire: ConnectorAccountForm | undefined; etat: EtatDuCompte; ici: string }
 
@@ -65,8 +64,6 @@ function Etat({ compte, formulaire, etat, ici }: Detail) {
       {etat.precision && !surSaLigne && <span className="oto-caption">{`· ${etat.precision.charAt(0).toLowerCase()}${etat.precision.slice(1)}`}</span>}
     </p>
   )
-  // Le texte d'avant le départ se lit d'abord : le bouton passe alors dessous.
-  const notice = chezLeTiers ? formulaire?.consentNotice : undefined
   const depart = chezLeTiers && (
     <ConnexionParConsentement
       ressource={connexionDe(formulaire) === "branchement" ? "hosted-link" : "connector-consent"}
@@ -78,7 +75,7 @@ function Etat({ compte, formulaire, etat, ici }: Detail) {
   )
   const gestes = (
     <>
-      {!notice && depart}
+      {depart}
       {gereUnReel && formulaire.probe.available && etat.code !== "a_terminer" && <TestDuConnecteur compte={{ id: compte.id, label: compte.label }} />}
     </>
   )
@@ -93,8 +90,6 @@ function Etat({ compte, formulaire, etat, ici }: Detail) {
           {gestes}
         </div>
       )}
-      <TexteAvantLeDepart notice={notice} />
-      {notice && <div>{depart}</div>}
       {etat.precision && surSaLigne && <p className="oto-caption">{etat.precision}</p>}
       {echec && <DetailDuTest raison={echec} />}
       {gereUnReel && !formulaire.probe.available && connexionDe(formulaire) === "saisie" && <p className="oto-caption">Pas de test automatique pour cet outil : essayez-le dans votre assistant IA.</p>}
@@ -274,7 +269,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
     <TiroirDeConversation titre={titre} fermer={fermer} taille="lg">
       <div className="flex flex-col gap-4">
         {gere && !aRemplacer ? <ModificationDuConnecteur compte={{ id: compte.id, label: compte.label, description: compte.description }} avant={presentation} /> : presentation}
-        {compte.termsPending && <TexteAAccepter connecteur={compte.connector} outil={outil} partageable={!compte.neverShared} />}
+        {compte.termsPending && <TexteAAccepter connecteur={compte.connector} acces={compte.access} outil={outil} partageRetenu={connexionDe(formulaire) === "branchement" && !compte.neverShared} />}
         <Etat compte={compte} formulaire={formulaire} etat={etat} ici={ici} />
         <Acces
           compte={compte}

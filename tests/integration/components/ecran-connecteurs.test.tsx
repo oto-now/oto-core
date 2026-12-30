@@ -1,7 +1,7 @@
 import type { AnchorHTMLAttributes } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import type { AccountView, ConnectorAccountForm, ConsentNotice, OrgConnector } from "@otomata_tech/oto_platform/schemas"
+import type { AccountView, ConnectorAccountForm, OrgConnector } from "@otomata_tech/oto_platform/schemas"
 import {
   ContexteDeLHote,
   ContexteDeRafraichissement,
@@ -64,9 +64,6 @@ const FORMULAIRE_CRM: ConnectorAccountForm = {
 const FORMULAIRE_MS: ConnectorAccountForm = { connector: "microsoft", label: "Microsoft 365", consent: true, ownerKinds: ["user"], probe: { available: false, balance: false }, fields: [], settings: [] }
 
 /** Ce que la personne lit avant de partir chez le tiers, tel que le serveur le donne. */
-const NOTICE: ConsentNotice = { reads: "Vos rendez-vous.", changes: "Les rendez-vous que vous demandez.", purpose: "Préparer votre journée.", recipients: "L'assistant IA que vous utilisez.", privacyUrl: "https://acme.example.test/confidentialite" }
-/** Les couples « rubrique, texte » du texte d'avant le départ, dans l'ordre lu. */
-const noticeLue = (dans: ReturnType<typeof within>) => dans.getAllByRole("term").map((terme: HTMLElement) => [terme.textContent, terme.nextElementSibling?.textContent])
 
 const A_LEA: AccountView["owner"] = { kind: "user", userId: LEA, userName: "Léa Bernard" }
 const A_PAUL: AccountView["owner"] = { kind: "user", userId: PAUL, userName: "Paul Durand" }
@@ -248,23 +245,6 @@ describe("EcranConnecteurs, the list", () => {
     expect(naviguer).toHaveBeenCalledWith(`${ICI}?connector=${AGENDA.id}`)
   })
 
-  it("should lead from the line to the detail when a text is to be read before leaving, and show it there above the same button, only while there is something to connect", () => {
-    const monAgenda: AccountView = { ...AGENDA, owner: A_LEA, label: "Mon agenda", status: "error", viewerLevel: "manage" }
-    const formulaires = [{ ...FORMULAIRE_MS, consentNotice: { ...NOTICE, changes: null } }]
-    rendre({ accounts: [monAgenda], formulaires })
-    expect(ligneDe("Mon agenda").queryByRole("button")).toBeNull()
-    expect(ligneDe("Mon agenda").getByRole("link", { name: "Reconnecter de Mon agenda" })).toHaveAttribute("href", `${ICI}?connector=${monAgenda.id}`)
-    cleanup()
-    rendre({ accounts: [monAgenda], formulaires }, { vue: { compte: monAgenda.id } })
-    const detail = detailDe(monAgenda)
-    expect(noticeLue(detail)).toEqual([["Ce qui est lu", "Vos rendez-vous."], ["Ce qui est modifié", "Rien."], ["Pourquoi", "Préparer votre journée."], ["À qui vont les données", "L'assistant IA que vous utilisez."]])
-    const lien = detail.getByRole("link", { name: "Politique de confidentialité" })
-    expect(lien.compareDocumentPosition(detail.getByRole("button", { name: "Reconnecter" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    cleanup()
-    rendre({ accounts: [{ ...monAgenda, status: "active" }], formulaires }, { vue: { compte: monAgenda.id } })
-    expect(detailDe(monAgenda).queryAllByRole("term")).toEqual([])
-  })
-
   it("should teach the empty page in three steps, offer to add a connector once, and open the sheet of a tool from its logo, the same for an administrator", () => {
     for (const donnees of [{ accounts: [] }, { accounts: [], connectors: [MAIL, CRM], ...ADMINISTRE }]) {
       const { unmount } = rendre(donnees)
@@ -412,7 +392,8 @@ describe("EcranConnecteurs, the detail of a connector", () => {
     expect(detail.getByText("Votre compte continue de servir, et vous n'aurez rien à reconnecter.")).toBeInTheDocument()
     expect(detail.getByRole("link", { name: "Lire et accepter" })).toHaveAttribute("href", `/connect/${BANQUE.connector}?space=me`)
     expect(detail.getByRole("button", { name: /^Désactiver/ })).toBeInTheDocument()
-    expect(detail.getByText("Tant que ce texte n'est pas accepté, il ne se partage pas davantage ; vous pouvez retirer un partage.")).toBeInTheDocument()
+    // Une clé se partage comme avant : seul un compte rattaché attend l'accord.
+    expect(detail.queryByText(/ne se partage pas davantage/)).toBeNull()
     cleanup()
     rendre({ accounts: [{ ...BANQUE, termsPending: true, neverShared: true }] }, { vue: { compte: BANQUE.id } })
     expect(detailDe(BANQUE).queryByText(/ne se partage pas davantage/)).toBeNull()
@@ -824,17 +805,17 @@ describe("EcranConnecteurs, adding a connector", () => {
     expect(fenetre.getByRole("heading", { name: "Choisir un outil" })).toHaveFocus()
   })
 
-  it("should show in the sheet of a tool what its access reads, changes, why and who receives the data, and nothing for a tool without that text", () => {
-    rendre({ connectors: [CRM, MS], formulaires: [FORMULAIRE_CRM, { ...FORMULAIRE_MS, consentNotice: NOTICE }] })
+  it("should lead to the page of the text from the sheet of a tool whose text the person has not accepted, whatever the way it connects, and take nothing there", () => {
+    const aAccepter = (formulaire: ConnectorAccountForm) => ({ ...formulaire, agreement: true as const })
+    rendre({ connectors: [CRM, MS], formulaires: [aAccepter(FORMULAIRE_CRM), aAccepter(FORMULAIRE_MS)] })
     const fenetre = ouvrirLaFenetre()
-    fireEvent.click(fenetre.getByRole("button", { name: "Microsoft 365" }))
-    expect(noticeLue(fenetre)).toEqual([["Ce qui est lu", NOTICE.reads], ["Ce qui est modifié", NOTICE.changes], ["Pourquoi", NOTICE.purpose], ["À qui vont les données", NOTICE.recipients]])
-    expect(fenetre.getByRole("link", { name: "Politique de confidentialité" })).toHaveAttribute("href", NOTICE.privacyUrl)
-    cleanup()
-    rendre({ connectors: [CRM, MS] })
-    const sans = ouvrirLaFenetre()
-    fireEvent.click(sans.getByRole("button", { name: "Microsoft 365" }))
-    expect(sans.queryAllByRole("term")).toEqual([])
+    for (const nom of ["Microsoft 365", "Crm Pro"]) {
+      fireEvent.click(carte(fenetre, nom))
+      expect(fenetre.getByRole("link", { name: "Continuer" })).toHaveAttribute("href", `/connect/${nom === "Crm Pro" ? "crm" : "microsoft"}?space=me`)
+      expect(fenetre.queryByRole("textbox")).toBeNull()
+      expect(fenetre.queryByRole("button", { name: /^Connecter mon compte/ })).toBeNull()
+      fireEvent.click(fenetre.getByRole("button", { name: "Tous les outils" }))
+    }
   })
 
   it("should say each named refusal of the departure to the third party, never the generic sentence", async () => {

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { readAgreements } from "../../packages/plateforme/cli/agreements-read.mjs"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { removeAccountRule, setAccountRule } from "../../packages/plateforme/server/rules"
-import { hostedConnector } from "../factories/described-connector"
+import { AGREEMENT, hostedConnector } from "../factories/described-connector"
 import { forgetAgreements, giveAgreement } from "../helpers/accords"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -31,6 +31,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   let door: ConnectorDoor
   let staff: { id: string; email: string }
 
+  /** Le connecteur déclaré, avec le texte à accepter ou, comme avant qu'un hôte n'en donne un, sans. */
+  const declare = (texts: { agreement?: typeof AGREEMENT } = { agreement: AGREEMENT }) =>
+    registerConnectors([hostedConnector(CONNECTOR)], { hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) }, ...texts })
   const idOf = (caller: Caller) => door.o.people[caller].id
   const connect = async (owner: string, agreement = true) => {
     const [{ id }] = await door.admin<{ id: string }[]>`
@@ -55,7 +58,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   }
 
   beforeAll(async () => {
-    registerConnectors([hostedConnector(CONNECTOR)], { hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) } })
+    declare()
     door = await connectorDoor(CONNECTOR, "Hosted Crm")
     staff = await door.fx.createUser({ fullName: "Sol Équipe" })
     await door.fx.makeStaff(staff.id)
@@ -65,6 +68,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await door?.cleanup()
   }, 180_000)
   beforeEach(async () => {
+    declare()
     await door.admin`delete from platform.accounts where connector = ${CONNECTOR}`
     await forgetAgreements(door.admin, CONNECTOR)
   })
@@ -86,6 +90,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   })
 
   it("should keep nothing of an account connected under no agreement, nor of a team account", async () => {
+    declare({})
     const account = await sharedByLea(false)
     await remove(account)
     expect(await proofs(account)).toEqual([])
@@ -174,6 +179,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   it("should give the shares in place at the date of an agreement, those made before it included, once the account is deleted too", async () => {
     const { db, identity } = door.people.lea
     const [paul, ada, claire] = [idOf("paul"), idOf("ada"), idOf("claire")]
+    declare({})
     const account = await connect(idOf("lea"), false)
     const share = (subject: object, level: string) => setAccountRule(db, identity, { accountId: account, subject, level })
     await share({ kind: "user", id: paul }, "read")
@@ -184,6 +190,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     // Les dates lues ici s'arrêtent à la milliseconde : l'accord s'écarte des gestes qui l'entourent.
     const pause = () => door.admin`select pg_sleep(0.02)`
     await pause()
+    declare()
     await giveAgreement(door.admin, account)
     await pause()
     await share({ kind: "user", id: paul }, "sensitive")

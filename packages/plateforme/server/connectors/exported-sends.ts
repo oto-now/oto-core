@@ -13,7 +13,7 @@ import { listSends } from "./sends"
 
 const RESULTS: Record<SendView["result"], string> = { sent: "envoyé", refused: "refusé", uncertain: "issue inconnue" }
 
-/** Les connecteurs dont un compte hébergé peut se relier : ceux à qui l'hôte a donné un port de branchement, donc un texte à accepter. */
+/** Les connecteurs dont un compte hébergé peut se relier : ceux à qui l'hôte a donné un port de branchement. */
 const openHosted = () => declaredConnectors().filter(({ accesses }) => accesses.some((access) => access.hostedLinks !== null))
 
 /**

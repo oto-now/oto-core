@@ -20,8 +20,8 @@ import type { PlatformDb } from "../../packages/plateforme/server/db"
 import type { Tx } from "../../packages/plateforme/server/sql"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
-import { fakeHostedLinks, HOSTED_ACCEPTED, HOSTED_TERMS, hostedConnector, type FakeHostedAccount } from "../factories/described-connector"
-import { forgetAgreements } from "../helpers/accords"
+import { accepted, AGREEMENT, agreementOf, fakeHostedLinks, hostedConnector, type FakeHostedAccount } from "../factories/described-connector"
+import { forgetAgreements, forgetAgreementsOf } from "../helpers/accords"
 import { outcomes } from "../helpers/issues-du-journal"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
@@ -77,7 +77,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       ...(options.host === false
         ? {}
         : { hostCredentials: { [CONNECTOR]: ({ org }) => (!options.opened || options.opened.includes(org.slug) ? { api_key: KEY } : null) } }),
-      ...(options.port === false ? {} : { hostedLinks: { [CONNECTOR]: fake.port }, hostedTerms: { [CONNECTOR]: HOSTED_TERMS } }),
+      ...(options.port === false ? {} : { hostedLinks: { [CONNECTOR]: fake.port } }),
+      agreement: AGREEMENT,
     })
 
   async function gate(caller: Caller, org: SqlReferenceOrg, path: string, body?: unknown): Promise<Response> {
@@ -98,7 +99,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     return response
   }
 
-  async function start(caller: Caller, org = o, body: unknown = { connector: CONNECTOR, terms: HOSTED_ACCEPTED }): Promise<{ status: number; url: string; error?: { code: string; message: string } }> {
+  async function start(caller: Caller, org = o, body: unknown = { connector: CONNECTOR, terms: accepted(CONNECTOR) }): Promise<{ status: number; url: string; error?: { code: string; message: string } }> {
     const response = await gate(caller, org, "hosted-link", body)
     const answer = (await response.json()) as { data?: { url: string }; error?: { code: string; message: string } }
     return { status: response.status, url: answer.data?.url ?? "", error: answer.error }
@@ -196,17 +197,17 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   it("should refuse to start a link for a connector an administrator blocked, naming the administrators, keeping nothing (closed)", async () => {
     await admin`update platform.connector_activations set state = 'inactive' where org_id = ${o.org.id} and connector = ${CONNECTOR}`
     try {
-      const { status, url, error } = await start("lea", o, { connector: CONNECTOR, terms: HOSTED_ACCEPTED })
+      const { status, url, error } = await start("lea", o, { connector: CONNECTOR, terms: accepted(CONNECTOR) })
       expect([status, url, error?.code]).toEqual([403, "", "not_enabled"])
       const { db, identity } = people.get(`lea@${o.org.id}`)!
-      const refused = await refusal(startHostedLink(db, identity, { connector: CONNECTOR, terms: HOSTED_ACCEPTED }, { origin: origin(o) }))
+      const refused = await refusal(startHostedLink(db, identity, { connector: CONNECTOR, terms: accepted(CONNECTOR) }, { origin: origin(o) }))
       expect([refused.code, refused.details?.reason]).toEqual(["not_enabled", "closed"])
       expect(refused.details?.administrators).toEqual([{ name: expect.any(String) }])
       // Ni demande datée, ni lien demandé au tiers.
       expect(await admin`select 1 from platform.hosted_link_requests where connector = ${CONNECTOR}`).toHaveLength(0)
       expect(fake.calls).toEqual([])
       // Bloqué ici seulement : la même personne branche le connecteur dans sa seconde organisation.
-      expect((await start("lea", o2, { connector: CONNECTOR, terms: HOSTED_ACCEPTED })).status).toBe(200)
+      expect((await start("lea", o2, { connector: CONNECTOR, terms: accepted(CONNECTOR) })).status).toBe(200)
     } finally {
       await admin`update platform.connector_activations set state = 'active' where org_id = ${o.org.id} and connector = ${CONNECTOR}`
     }
@@ -216,7 +217,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const block = (state: "active" | "inactive") => admin`update platform.connector_activations set state = ${state} where org_id = ${o.org.id} and connector = ${CONNECTOR}`
     try {
       // Bloqué entre le départ et le retour : refusé avant tout appel au tiers.
-      await start("lea", o, { connector: CONNECTOR, terms: HOSTED_ACCEPTED, return_to: "/mes-comptes" })
+      await start("lea", o, { connector: CONNECTOR, terms: accepted(CONNECTOR), return_to: "/mes-comptes" })
       const request = await lastRequest("lea")
       fake.state.accounts = [{ id: accountId("lea"), createdAt: near(request, 1), probe: "alive", who: who("lea") }]
       await block("inactive")
@@ -249,9 +250,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       // Visible : lu comme toute fonction d'un connecteur ouvert.
       expect((await readNode(lea.db, lea.identity, { path: `${CONNECTOR}.list_contacts` })).text).toContain(`connector ${CONNECTOR}`)
       // Ni branchement, ni appel : le refus nomme les administrateurs, par leur nom seulement.
-      const { status, error } = await start("lea", o, { connector: CONNECTOR, terms: HOSTED_ACCEPTED })
+      const { status, error } = await start("lea", o, { connector: CONNECTOR, terms: accepted(CONNECTOR) })
       expect([status, error?.code]).toEqual([403, "not_enabled"])
-      const unlinked = await refusal(startHostedLink(lea.db, lea.identity, { connector: CONNECTOR, terms: HOSTED_ACCEPTED }, { origin: origin(o) }))
+      const unlinked = await refusal(startHostedLink(lea.db, lea.identity, { connector: CONNECTOR, terms: accepted(CONNECTOR) }, { origin: origin(o) }))
       expect(unlinked.details).toMatchObject({ reason: "not_adopted", administrators: [{ name: expect.any(String) }] })
       expect(JSON.stringify(unlinked.details)).not.toContain(o.people.ada.id)
       const uncalled = await refusal(callFunction(lea.db, lea.identity, { function: `${CONNECTOR}.list_contacts` }, { origin: origin(o) }))
@@ -262,7 +263,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
       // Adopté par un administrateur : la personne branche son compte et l'appelle.
       await activateConnector(ada.db, ada.identity, { connector: CONNECTOR })
-      await start("lea", o, { connector: CONNECTOR, terms: HOSTED_ACCEPTED })
+      await start("lea", o, { connector: CONNECTOR, terms: accepted(CONNECTOR) })
       const request = await lastRequest("lea")
       const id = accountId("lea")
       fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "alive", who: who("lea") }]
@@ -277,7 +278,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   it("should not reach the third party on the host's key when testing an account of a blocked, or not adopted, connector", async () => {
     const lea = person("lea", o)
-    await start("lea", o, { connector: CONNECTOR, terms: HOSTED_ACCEPTED })
+    await start("lea", o, { connector: CONNECTOR, terms: accepted(CONNECTOR) })
     const request = await lastRequest("lea")
     fake.state.accounts = [{ id: accountId("lea"), createdAt: near(request, 1), probe: "alive", who: who("lea") }]
     expect((await back("lea", { request: request.id, account_id: fake.state.accounts[0].id })).searchParams.get("hosted")).toBe("connected")
@@ -301,7 +302,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   })
 
   it("should start a link for the signed-in person: a dated request, the package's return address, a create link, nothing from the client", async () => {
-    const { status, url } = await start("lea", o, { connector: CONNECTOR, terms: HOSTED_ACCEPTED, return_to: "/dossiers/42?tab=pieces" })
+    const { status, url } = await start("lea", o, { connector: CONNECTOR, terms: accepted(CONNECTOR), return_to: "/dossiers/42?tab=pieces" })
     const request = await lastRequest("lea")
     const [created] = fake.calls
     expect([status, url, created.method]).toEqual([200, fake.state.url, "createLink"])
@@ -318,7 +319,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   it("should link the only live account created during the request on the person's own account, then call with the host's key and its id", async () => {
     const id = accountId("lea")
-    await start("lea", o, { connector: CONNECTOR, terms: HOSTED_ACCEPTED, return_to: "/dossiers/42?tab=pieces" })
+    await start("lea", o, { connector: CONNECTOR, terms: accepted(CONNECTOR), return_to: "/dossiers/42?tab=pieces" })
     const request = await lastRequest("lea")
     fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "alive", who: who("lea") }]
     const location = await back("lea", { request: request.id, account_id: id })
@@ -440,6 +441,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const lea2 = person("lea", o2)
     const requestsIn = async (org: SqlReferenceOrg) => (await admin`select 1 from platform.hosted_link_requests where org_id = ${org.org.id} and user_id = ${o.people.lea.id}`).length
     const before = await requestsIn(o2)
+    // L'accord vaut par organisation : celui donné dans la première ne sert pas ici.
+    await forgetAgreementsOf(admin, [o2.org.id])
     expect(await connectionStep(lea2.db, lea2.identity, { connector: CONNECTOR, space: "me" }, { origin: origin(o2) })).toEqual({
       kind: "authorize",
       gesture: "hosted_link",
@@ -447,13 +450,13 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       label: LABEL,
       space: "me",
       elsewhere: [o.org.name],
-      terms: { version: "test-1", locale: "fr", text: "Texte", checks: [{ id: "read", label: "J'ai lu" }] },
+      terms: expect.objectContaining({ version: agreementOf(CONNECTOR).version }),
     })
     expect([await requestsIn(o2), fake.calls.length, (await linkedRows(id)).length]).toEqual([before, 0, 1])
     // Le relier ne se fait que par le POST du bouton, de la même origine : d'une autre, refusé sans rien relier.
-    const forged = await gateFrom("https://evil.example.test", "lea", o2, { path: "hosted-link", body: { connector: CONNECTOR, terms: HOSTED_ACCEPTED, return_to: "/mes-comptes" } })
+    const forged = await gateFrom("https://evil.example.test", "lea", o2, { path: "hosted-link", body: { connector: CONNECTOR, terms: accepted(CONNECTOR), return_to: "/mes-comptes" } })
     expect([forged.status, await requestsIn(o2), fake.calls.length, (await linkedRows(id)).length]).toEqual([403, before, 0, 1])
-    const { url } = await start("lea", o2, { connector: CONNECTOR, terms: HOSTED_ACCEPTED, return_to: "/mes-comptes" })
+    const { url } = await start("lea", o2, { connector: CONNECTOR, terms: accepted(CONNECTOR), return_to: "/mes-comptes" })
     const location = new URL(url)
     expect([location.origin, location.pathname, Object.fromEntries(location.searchParams)]).toEqual([origin(o2), "/mes-comptes", { hosted: "connected", account: label("lea") }])
     expect(fake.calls.map((call) => call.method)).toEqual(["probe"])
@@ -696,7 +699,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const ada = person("ada", o)
     const withId = await refusal(createAccount(ada.db, ada.identity, { connector: CONNECTOR, owner_kind: "org", label: `Crm ${hex(3)}`, mode: "reel", linked_id: "x" }))
     expect([withId.code, withId.message]).toEqual(["invalid_arguments", "linked_id is never set by hand: it is written only when a person connects their own account (Connect my account)."])
-    const manual = await createAccount(ada.db, ada.identity, { connector: CONNECTOR, owner_kind: "org", label: `Crm ${hex(3)}`, mode: "reel" })
+    const manual = await createAccount(ada.db, ada.identity, { connector: CONNECTOR, owner_kind: "org", label: `Crm ${hex(3)}`, mode: "reel", terms: accepted(CONNECTOR) })
     const idInput = await refusal(setAccountSecret(ada.db, ada.identity, { account_id: manual.id, input: { linked_id: "x" } }))
     const hostField = await refusal(setAccountSecret(ada.db, ada.identity, { account_id: manual.id, input: { secret: { api_key: "mine" } } }))
     expect([idInput.code, hostField.code, hostField.message]).toEqual(["invalid_arguments", "invalid_arguments", `Field api_key of ${CONNECTOR} is provided by this application, never set on an account.`])

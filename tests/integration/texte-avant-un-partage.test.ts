@@ -8,10 +8,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { loadOpenConnectors } from "../../packages/plateforme/server/connectors/activations"
 import { connectionStep } from "../../packages/plateforme/server/connectors/connect-page"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
-import type { HostedTerms } from "../../packages/plateforme/server/connectors/hosted-terms-declaration"
+import type { Agreement } from "../../packages/plateforme/server/connectors/agreement-declaration"
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { removeAccountRule, setAccountRule } from "../../packages/plateforme/server/rules"
-import { fakeHostedLinks, HOSTED_ACCEPTED, HOSTED_TERMS } from "../factories/described-connector"
+import { accepted, AGREEMENT, agreementOf, fakeHostedLinks } from "../factories/described-connector"
 import { sharedSendingConnector } from "../factories/sending-connector"
 import { forgetAgreements, giveAgreement } from "../helpers/accords"
 import { connectDeps } from "../helpers/mcp"
@@ -33,11 +33,12 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   const idOf = (caller: Caller) => door.o.people[caller].id
   const page = () => `${door.origin}/connect/${CONNECTOR}?space=me`
-  const register = (terms: Partial<HostedTerms> = {}) =>
+  const register = (terms: Partial<Agreement> = {}, keep?: string[]) =>
     registerConnectors([sharedSendingConnector(CONNECTOR)], {
       hostCredentials: { [CONNECTOR]: () => ({ api_key: "k" }) },
       hostedLinks: { [CONNECTOR]: fakeHostedLinks().port },
-      hostedTerms: { [CONNECTOR]: { ...HOSTED_TERMS, ...terms } },
+      agreement: { ...AGREEMENT, ...terms },
+      ...(keep ? { sharesKeep: { [CONNECTOR]: keep } } : {}),
       sendLimits: { [CONNECTOR]: { intervalMs: 0 } },
     })
   const person = (caller: Caller) => ({ kind: "user", id: idOf(caller) })
@@ -51,7 +52,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     callFunction(door.people[caller].db, door.people[caller].identity, { function: fn, arguments: args, account, ...more }, { origin: door.origin })
   const reply = (caller: Caller) => run(caller, `${CONNECTOR}_act.reply`, { chat_id: "c-1", text: "Hello" }, { confirm: true })
   const start = (caller: Caller) => run(caller, `${CONNECTOR}_act.start`, { person_id: "p-1", text: "Hello" }, { confirm: true })
-  const accept = () => door.gate("lea", "hosted-link/terms", { connector: CONNECTOR, terms: HOSTED_ACCEPTED })
+  /** L'accord, avec ou sans la case propre aux partages en place. */
+  const accept = (confirm = true) => door.gate("lea", "hosted-link/terms", { connector: CONNECTOR, terms: accepted(CONNECTOR), ...(confirm ? { confirm_shares: true } : {}) })
   /** L'assistant de `caller`, par le MCP : le texte de chaque réponse. */
   const assistant = async (caller: Caller) => {
     const { db, identity } = door.people[caller]
@@ -98,7 +100,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     for (const subject of [person("paul"), { kind: "team", id: door.o.teams.ventes }, { kind: "org" }]) {
       for (const more of [{}, { confirm: true }]) {
         const refused = await refusalOf(share(subject, "read", more))
-        expect([refused.code, refused.details]).toEqual(["forbidden", { reason: "terms_required", refusal: "terms_required", version: HOSTED_TERMS.version, url: page() }])
+        expect([refused.code, refused.details]).toEqual(["forbidden", { reason: "terms_required", refusal: "terms_required", version: agreementOf(CONNECTOR).version, url: page() }])
         expect(refused.message).toContain(page())
       }
     }
@@ -108,7 +110,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   })
 
   it("should ask for the current version, and share once it is accepted on the page, without connecting again", async () => {
-    await giveAgreement(door.admin, account, { ...HOSTED_TERMS, version: "test-0" })
+    await giveAgreement(door.admin, account, { stale: true })
     expect((await refusalOf(share(person("paul")))).details?.reason).toBe("terms_required")
     const linked = () => door.admin`select linked_id, linked_at, status from platform.accounts where id = ${account}`
     const before = await linked()
@@ -117,7 +119,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await share(person("paul"), "sensitive")
     expect(await rules()).toMatchObject([{ level: "sensitive" }])
     register({ version: "test-2" })
-    expect((await refusalOf(share({ kind: "org" }))).details).toMatchObject({ reason: "terms_required", version: "test-2" })
+    expect((await refusalOf(share({ kind: "org" }))).details).toMatchObject({ reason: "terms_required", version: agreementOf(CONNECTOR).version })
   })
 
   it("should not let a share in place grow, and let it be lowered or removed", async () => {
@@ -153,7 +155,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   })
 
   it("should leave a borrower the sensitive functions the host names, and open the others once the person has accepted", async () => {
-    register({ sharesKeep: ["reply"] })
+    register({}, ["reply"])
     await inPlace("claire", "sensitive")
     expect((await reply("claire")).status).toBe("done")
     expect((await run("claire", `${CONNECTOR}.list_contacts`)).status).toBe("done")
@@ -166,10 +168,15 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(sent).toEqual([expect.stringMatching(/\/messages$/)])
     // Léa, elle, garde tout.
     expect((await start("lea")).status).toBe("done")
+    // L'accord seul ne confirme pas les partages en place : ils restent retenus, et ne grandissent pas.
+    expect((await accept(false)).status).toBe(200)
+    expect((await refusalOf(start("claire"))).details).toEqual({ reason: "owner_terms_required" })
+    expect((await reply("claire")).status).toBe("done")
+    expect((await refusalOf(share(person("paul"), "read"))).details?.reason).toBe("terms_required")
     await accept()
     expect((await start("claire")).status).toBe("done")
     // Une version neuve ferme de nouveau ce que l'hôte ne garde pas ; une liste vide, toutes.
-    register({ version: "test-2", sharesKeep: [] })
+    register({ version: "test-2" }, [])
     expect((await refusalOf(reply("claire"))).details?.reason).toBe("owner_terms_required")
     expect((await run("claire", `${CONNECTOR}.list_contacts`)).status).toBe("done")
   })
@@ -178,16 +185,20 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const step = async () => {
       const { db, identity } = door.people.lea
       const { kind, ...rest } = await connectionStep(db, identity, { connector: CONNECTOR, space: "me" }, { origin: door.origin })
-      return [kind, "connected" in rest, "shared" in rest]
+      return [kind, "connected" in rest, "shares" in rest ? rest.shares : null]
     }
-    expect(await step()).toEqual(["authorize", true, false])
+    expect(await step()).toEqual(["authorize", true, null])
     const id = await inPlace("claire", "read")
-    expect(await step()).toEqual(["authorize", true, true])
+    const shares = [{ account: "Compte de Léa", subject: "user", name: expect.stringContaining("Claire"), level: "read" }]
+    expect(await step()).toEqual(["authorize", true, shares])
+    // Accepté sans la case des partages : la page les montre encore.
+    await accept(false)
+    expect(await step()).toEqual(["authorize", true, shares])
     await share(person("claire"), "none")
-    expect(await step()).toEqual(["authorize", true, false])
+    expect((await step())[2]).toBeNull()
     await door.admin`update platform.access_rules set level = 'read' where id = ${id}`
     await accept()
-    expect(await step()).toEqual(["authorize", false, false])
+    expect(await step()).toEqual(["authorize", false, null])
   })
 
   it("should share as before an account whose connector has no text", async () => {

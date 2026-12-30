@@ -16,7 +16,7 @@ import { registerConnectors } from "../../packages/plateforme/server/connectors/
 import { exportedSends } from "../../packages/plateforme/server/connectors/exported-sends"
 import { listSends } from "../../packages/plateforme/server/connectors/sends"
 import { callFunction } from "../../packages/plateforme/server/function-call"
-import { fakeHostedLinks, HOSTED_TERMS, hostedConnector } from "../factories/described-connector"
+import { AGREEMENT, fakeHostedLinks, hostedConnector } from "../factories/described-connector"
 import { sharedSendingConnector } from "../factories/sending-connector"
 import { filesOf, openpgpKey } from "../helpers/openpgp"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
@@ -53,7 +53,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       hostCredentials: of(() => () => ({ api_key: "k" }), [CONNECTOR, OTHER, PLAIN]),
       sendLimits: { [CONNECTOR]: { intervalMs: 0 } },
       hostedLinks: of(() => fakeHostedLinks().port),
-      hostedTerms: of(() => HOSTED_TERMS),
+      agreement: AGREEMENT,
     })
   }
   const send = (from: Caller, to: string) =>

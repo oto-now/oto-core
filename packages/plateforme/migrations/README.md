@@ -1129,6 +1129,15 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   3. `20261229191500_platform_commentaires_lus_par_l_assistant.sql` (commentaires, § Ce que l'assistant a lu) : `comment_assistant_reads`, ce que l'assistant de chacun a reçu d'un fil, lu et écrit par la personne seule. Additive, à appliquer avant le code qui la lit ; le code d'avant marche avec elle, sauf `org export`, qui refuse une table inconnue.
   4. `20261229193000_platform_email_sans_ce_que_l_assistant_a_lu.sql` (commentaires, § L'email groupé) : fonction `comment_digest_assistant_reads(commentaires)`, les personnes dont l'assistant a lu chaque commentaire tel qu'il est écrit, au rôle du serveur seul, en session sans personne. Additive, à appliquer avant le code qui l'appelle ; le code d'avant marche avec elle. Rollback dans le fichier.
 
+- `20261230200500_platform_accord_avant_tout_branchement.sql` (connecteurs et comptes, § Texte à accepter et § Journal des
+  accords) : `connector_consents.terms_agreement_id`, `accounts.shares_unconfirmed_at` et `terms_texts.wording`, nulles ; les
+  versions gardées passent de 40 à 120 caractères ; `account_is_connected` dit seule ce qu'est un compte branché (clé, jeton ou
+  identifiant), et `settle_terms_agreements`, `accounts_settle_terms` et `purge_terms_agreements` la suivent. Fonctions
+  `account_connected`, `own_terms_agreement`, `attach_terms_agreement`, `terms_text_matches` et `archive_terms_text` à quatre
+  paramètres, à `platform_server` seul ; celle à trois reste pour le paquet d'avant. Additive : aucune ligne réécrite ; le paquet
+  d'avant marche avec, sauf `org export`, qui refuse une colonne qu'il ne connaît pas ; ce paquet sans elle : aucun
+  branchement ni réactivation sous un texte, aucun départ de consentement, `agreements count` en échec. **À appliquer avant le code.** Rollback dans le fichier.
+
 ## Installer sur un hôte neuf
 
 1. Sur un Postgres sans Supabase (Postgres managé de Scaleway, Postgres nu), une fois, par un rôle

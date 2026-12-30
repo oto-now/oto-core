@@ -30,9 +30,9 @@ export function returnOf(error: PlatformError): string {
  * Les raisons propres au retour d'un connecteur privé, que l'écran dit au lieu du code : `conflict` y dirait qu'un autre
  * compte porte déjà ce nom.
  */
-const SAID_REASONS: ReadonlySet<unknown> = new Set(["application_missing", "application_stale", "application_changed", "definition_changed"])
+const SAID_REASONS: ReadonlySet<unknown> = new Set(["application_missing", "application_stale", "application_changed", "definition_changed", "terms_required"])
 
-/** Ce que l'écran de départ lit d'un refus (`reason`) : un interblocage, une raison d'un connecteur privé, sinon le code. */
+/** Ce que l'écran de départ lit d'un refus (`reason`) : un interblocage, une raison d'un connecteur privé, un texte pas accepté au départ, sinon le code. */
 function reasonOf(error: PlatformError): string {
   if (isDeadlockConflict(error)) return "deadlock"
   const reason = error.details?.reason
@@ -60,6 +60,7 @@ export const connectorConsentRoutes: ResourceRoutes = {
   POST: {
     params: 0,
     target: ({ db, identity, body }) => connectorNamed(db, identity, body),
+    webSession: true,
     async handle({ db, identity, body, origin, linkOrigin }) {
       const { url } = await startConnectorConsent(db, identity, body, { origin, linkOrigin })
       const connector = (body as { connector: string }).connector
