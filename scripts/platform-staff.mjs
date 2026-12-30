@@ -18,8 +18,10 @@
  *
  * Mode OIDC (`PLATFORM_OIDC_ISSUER` posée, E01-S11, HN-E01S11-6, fiche D77 A) : aucun compte Supabase.
  * `add` crée la ligne par son email, sous un identifiant tiré ici, que la base relie au sujet de
- * l'émetteur à sa première connexion (`identity_for_caller`, email vérifié) ; `remove` retire la ligne
- * de cet email. Seule la connexion d'administration est exigée.
+ * l'émetteur à sa première connexion (`identity_for_caller`, email vérifié). Quand `identities` lie déjà chez
+ * cet émetteur une ou plusieurs personnes dont une ligne `members` porte cet email, `add` n'écrit rien, les
+ * nomme et demande `--user` : cet email est celui de leur dernière connexion, à confirmer par qui ajoute.
+ * `remove` retire la ligne de cet email. Seule la connexion d'administration est exigée.
  * `add <email> --user <identifiant>` (M35, fiche D93 A) : la ligne reprend l'identifiant interne qu'une
  * personne retirée après sa première connexion garde dans `identities` (son sujet y reste lié) ; un
  * identifiant qu'`identities` ne lie à aucun sujet de cet émetteur est refusé, rien n'est écrit.
@@ -31,7 +33,7 @@ import { ADMIN_VARIABLES, adminSql, envFileTexts, jsonRows, maskValues, messageO
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PAGE = 1000
-const USAGE = 'Usage : pnpm platform:staff add <email> [--user <identifiant>] | remove <email> | list\n  --user (mode OIDC) : reprend l\'identifiant interne d\'une personne retirée puis rajoutée'
+const USAGE = 'Usage : pnpm platform:staff add <email> [--user <identifiant>] | remove <email> | list\n  --user (mode OIDC) : reprend cet identifiant interne : personne déjà connue de cet émetteur, ou retirée puis rajoutée'
 /** La seule variable du mode OIDC : `platform_staff` par la connexion d'administration. */
 const ADMIN_DATABASE_VARIABLE = 'PLATFORM_ADMIN_DATABASE_URL'
 
@@ -98,12 +100,30 @@ async function remove({ sql, admin }, email, print) {
 
 /**
  * Mode OIDC : la ligne de cet email, sans compte Supabase, sous un identifiant neuf ; rien quand une
- * ligne porte déjà l'email (sans casse : la colonne est en minuscules).
- * @param {{ sql: import('postgres').Sql }} db  `platform_staff` par la connexion d'administration
+ * ligne porte déjà l'email (sans casse : la colonne est en minuscules). Quand l'émetteur connaît déjà une
+ * personne sous cet email, rien non plus : sous un identifiant neuf elle serait refusée
+ * (`identity_for_caller` fait gagner le sien), et `identities` ne garde aucun email. Celui de `members`
+ * date de sa dernière connexion : le script ne choisit pas à qui va le droit, `--user` le désigne.
+ * @param {{ sql: import('postgres').Sql }} db  `identities`, `members` et `platform_staff` par la connexion d'administration
  * @returns {Promise<number>} code de sortie
  */
-async function addByEmail({ sql }, email, print) {
+async function addByEmail({ sql }, email, print, issuer) {
   const wanted = email.trim().toLowerCase()
+  let known
+  try {
+    known = await sql`select i.user_id, max(m.name) as name, to_char(max(m.last_sign_in_at), 'YYYY-MM-DD') as seen
+                        from platform.identities i join platform.members m on m.user_id = i.user_id
+                       where i.issuer = ${issuer} and m.email = ${wanted}
+                       group by i.user_id order by i.user_id`
+  } catch (error) {
+    throw new Error(`Ajout impossible : ${messageOf(error)}`)
+  }
+  if (known.length > 0) {
+    print(`${email} est déjà connu de cet émetteur : rien n'est écrit.`)
+    for (const row of known) print(`  ${row.user_id} · ${row.name ?? 'sans nom'} · dernière connexion : ${row.seen ?? 'inconnue'}`)
+    print(`Si l'une de ces personnes est la bonne : pnpm platform:staff add ${email} --user <identifiant>.`)
+    return 1
+  }
   let added
   try {
     added = await sql`insert into platform.platform_staff (user_id, added_by, email, name)
@@ -119,8 +139,9 @@ async function addByEmail({ sql }, email, print) {
 
 /**
  * Mode OIDC, `--user` : la ligne de cet email sous l'identifiant que `identities` lie déjà à un sujet de
- * cet émetteur (une personne retirée après sa première connexion, M35). Refus quand `identities` ne le
- * connaît pas, ou quand l'email est déjà dans l'équipe sous un autre identifiant ; rien n'est écrit.
+ * cet émetteur (une personne retirée après sa première connexion, M35 ; ou nommée par `addByEmail`).
+ * Refus quand `identities` ne le connaît pas, ou quand l'email est déjà dans l'équipe sous un autre
+ * identifiant ; rien n'est écrit.
  * @param {{ sql: import('postgres').Sql }} db  `identities` et `platform_staff` par la connexion d'administration
  * @param {{ email: string, userId: string, issuer: string }} wanted
  * @returns {Promise<number>} code de sortie
@@ -131,12 +152,13 @@ async function addWithUser({ sql }, { email, userId, issuer }, print) {
   try {
     const known = UUID.test(userId) && (await sql`select 1 from platform.identities where issuer = ${issuer} and user_id = ${userId} limit 1`).length > 0
     if (!known) {
-      print(`Identifiant inconnu : ${userId} n'est lié à aucune personne de cet émetteur dans platform.identities. Sans --user, add pose un identifiant neuf.`)
+      print(`Identifiant inconnu : ${userId} n'est lié à aucune personne de cet émetteur dans platform.identities. Sans --user, add pose un identifiant neuf à un email inconnu de cet émetteur.`)
       return 1
     }
     added = await sql`insert into platform.platform_staff (user_id, added_by, email, name)
                         select ${userId}, null, ${wanted}, null
                          where not exists (select 1 from platform.platform_staff where email = ${wanted})
+                        on conflict (user_id) do nothing
                         returning user_id`
     if (added.length > 0) {
       print(`${email} ajouté à l'équipe plateforme sous ${userId}.`)
@@ -233,7 +255,7 @@ async function main(argv) {
     sql = adminSql(values)
     if (command === 'list') return await list({ sql }, print)
     if (userId) return await addWithUser({ sql }, { email, userId, issuer }, print)
-    if (oidc) return await (command === 'add' ? addByEmail : removeByEmail)({ sql }, email, print)
+    if (oidc) return await (command === 'add' ? addByEmail : removeByEmail)({ sql }, email, print, issuer)
     const db = { sql, admin: serviceKeyClient(values) }
     if (command === 'add') return await add(db, email, print)
     return await remove(db, email, print)
