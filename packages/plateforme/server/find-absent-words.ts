@@ -21,12 +21,12 @@ const SILENT_WORDS = new Set(
 )
 
 /**
- * Les mots de `text`, tels qu'écrits et dans leur ordre, qu'aucun des nœuds `nodeIds` ne porte dans son titre, son résumé ou
- * ses blocs publiés : mêmes racines que `search_content`, le dernier mot valant aussi comme début de mot.
+ * Les mots de `asked.text`, tels qu'écrits et dans leur ordre, qu'aucun des nœuds `nodeIds` ne porte dans son titre, son résumé ou
+ * ses blocs publiés : mêmes racines que `search_content`. `prefix` : le dernier mot vaut aussi comme début de mot.
  */
-export async function absentWords(db: PlatformDb, identity: Identity, text: string, nodeIds: string[]): Promise<string[]> {
+export async function absentWords(db: PlatformDb, identity: Identity, asked: { text: string; prefix: boolean }, nodeIds: string[]): Promise<string[]> {
   const words = new Map<string, string>()
-  for (const word of text.split(/[^\p{L}\p{M}\p{N}]+/u)) {
+  for (const word of asked.text.split(/[^\p{L}\p{M}\p{N}]+/u)) {
     const norm = normalizeTitle(word)
     if (norm !== "" && !SILENT_WORDS.has(norm) && !words.has(norm)) words.set(norm, word)
   }
@@ -36,7 +36,7 @@ export async function absentWords(db: PlatformDb, identity: Identity, text: stri
     with asked as (
       select w.word, w.i, platform.norm_words(w.word) as norm from unnest(${[...words.values()]}::text[]) with ordinality as w(word, i)
     ), terms as materialized (
-      select a.word, a.i, r.root || case when a.i = ${words.size} then to_tsquery('simple'::regconfig, quote_literal(a.norm) || ':*') else ''::tsquery end as q
+      select a.word, a.i, r.root || case when ${asked.prefix}::boolean and a.i = ${words.size} then to_tsquery('simple'::regconfig, quote_literal(a.norm) || ':*') else ''::tsquery end as q
         from asked a cross join lateral plainto_tsquery('platform.fr'::regconfig, a.norm) as r(root)
        where a.norm <> '' and numnode(r.root) > 0
     ), served as materialized (

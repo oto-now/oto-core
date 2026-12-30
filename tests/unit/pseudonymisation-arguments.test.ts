@@ -265,6 +265,10 @@ describe.skipIf(!sqlConfigured)(portable("the tokens in the arguments, through M
     for (const person of [token, "Bernard Martin", "BERNARD MARTIN", "bernard martin", "Bérnard Martín", "Martin Bernard"]) {
       expect(await absent(`garantie subvention ${person}`), person).not.toMatch(/b[eé]rnard|mart[ií]n/iu)
     }
+    // Avec une personne, le dernier mot se juge entier ; sans elle, il vaut aussi comme début de mot.
+    const last = async (query: string) => (await run("find", { query, type: "page" })).result.structuredContent
+    expect(await last(`subvention ${token} garan`)).toMatchObject({ absent_words: ["subvention", "garan"] })
+    expect(await last("subvention garan")).toMatchObject({ absent_words: ["subvention"] })
     // Éteinte, `find` redit la requête en clair ; un jeton gardé d'avant ne donne toujours aucun mot absent.
     lit.on = false
     await absent(`garantie subvention ${token}`)

@@ -420,7 +420,9 @@ export async function find(
   ])
   const { nodes, others, moreNodes } = readable === null ? { nodes: [], others: [], moreNodes: 0 } : rankNodes(groupMatches(readable.rows), candidates, query)
   if (readable) await withSections(db, identity, nodes, readable.levels)
-  const absent = await absentWords(db, identity, input.asked ?? query, [...nodes, ...others].map((node) => node.nodeId))
+  const asked = input.asked ?? query
+  // Une requête qui désigne une personne se juge en mots entiers.
+  const absent = await absentWords(db, identity, { text: asked, prefix: asked === query }, [...nodes, ...others].map((node) => node.nodeId))
   const functions = withFunctions ? matchFunctions(active, query, await used, await usable) : []
   const connectServed = active.some((fn) => fn.name === "connector.connect")
   return {

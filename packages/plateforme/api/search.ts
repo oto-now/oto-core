@@ -54,7 +54,7 @@ const searchRoute: Route = {
     const output = await find(db, identity, { query: q, type: kind }, { functions: [], activeConnectors: new Set<string>() })
     const { trouves, ...data } = resultats(output.data, subtree, limit)
     // Avec une racine, un mot se juge sur les seuls nœuds de son sous-arbre, que `find` ne connaît pas.
-    const absent = subtree === null ? output.data?.absent_words : await absentWords(db, identity, q, trouves.map((match) => match.id))
+    const absent = subtree === null ? output.data?.absent_words : await absentWords(db, identity, { text: q, prefix: true }, trouves.map((match) => match.id))
     return { status: 200, data: { ...data, ...(Array.isArray(absent) && absent.length > 0 ? { absent } : {}) } }
   },
 }
