@@ -273,12 +273,15 @@ describe("journal purge command", () => {
     })
   })
 
-  it("should keep what the durations purged when the agreements and the sends fail, each in its own transaction", async () => {
+  it.each([
+    { failing: "the ledger", refused: (values: unknown[]) => values.at(-1) === 12, outcomes: ["committed", "rolled back"], kept: 1 },
+    { failing: "the agreements and the sends", refused: (_: unknown[], query: string) => query.includes("purge_at_term"), outcomes: ["committed", "committed", "rolled back"], kept: 2 },
+  ])("should keep what is already purged when $failing fail, each step in its own transaction", async ({ refused, outcomes: expected, kept }) => {
     const outcomes: string[] = []
     const sql = Object.assign(
-      async (strings: TemplateStringsArray) => {
-        if (strings.join("?").includes("purge_at_term")) throw new Error("canceling statement due to lock timeout")
-        return [{ journal: 2, admin_journal: 1, feedback: 0, usage: 0 }]
+      async (strings: TemplateStringsArray, ...values: unknown[]) => {
+        if (refused(values, strings.join("?"))) throw new Error("canceling statement due to lock timeout")
+        return [{ journal: 2, admin_journal: 1, feedback: 0, usage: 3 }]
       },
       {
         begin: async (fn: (tx: unknown) => Promise<unknown>) => {
@@ -296,10 +299,14 @@ describe("journal purge command", () => {
     )
     const printed: string[] = []
     const out = { print: (line: string) => printed.push(line), printError: (line: string) => printed.push(`error: ${line}`) }
-    expect(await purgeCommand({ dbUrl: "postgresql://platform_app@db.test/postgres", journalDays: "365", ...out, connect: (() => sql) as unknown as typeof postgres })).toBe(1)
+    expect(await purgeCommand({ dbUrl: "postgresql://platform_app@db.test/postgres", journalDays: "365", usageMonths: "12", ...out, connect: (() => sql) as unknown as typeof postgres })).toBe(1)
     expect({ outcomes, printed }).toEqual({
-      outcomes: ["committed", "rolled back"],
-      printed: ["journal purge : 2 ligne(s) du journal, 1 du journal de l'équipe plateforme, 0 retour(s) retirés.", "error: journal purge : canceling statement due to lock timeout"],
+      outcomes: expected,
+      printed: [
+        "journal purge : 2 ligne(s) du journal, 1 du journal de l'équipe plateforme, 0 retour(s) retirés.",
+        ...["journal purge : 3 ligne(s) réglée(s) du grand livre retirée(s), au-delà de 12 mois après le mois facturé."].slice(0, kept - 1),
+        "error: journal purge : canceling statement due to lock timeout",
+      ],
     })
   })
 
@@ -319,6 +326,7 @@ describe("journal purge command", () => {
     expect({ queries, printed }).toEqual({
       queries: [
         "select e.journal, e.admin_journal, e.feedback, platform.purge_usage(?::integer) as usage from platform.purge_expired(?::integer, ?::integer) e",
+        "select 0::bigint as journal, 0::bigint as admin_journal, 0::bigint as feedback, platform.purge_usage(?::integer) as usage",
         "select t.disconnected, t.never_connected, platform.purge_connector_sends() as sends from platform.purge_terms_agreements() t",
       ],
       printed: [
@@ -419,10 +427,22 @@ describe.skipIf(!sqlConfigured)(portable("the primitives on a real database"), {
   it("should purge the journal and the feedback beyond the retention, keep the rest, and refuse a bad duration", async () => {
     const old = new Date(Date.now() - 40 * 86_400_000)
     await seed.admin`insert into platform.journal (org_id, user_id, method, ts) values (${ref.org.id}, ${ref.people.claire.id}, 'tools/call', ${old}), (${ref.org.id}, ${ref.people.claire.id}, 'tools/call', now())`
-    const [counts] = await seed.admin<{ journal: string; admin_journal: string; feedback: string }[]>`select * from platform.purge_expired(30, null)`
-    expect(Number(counts.journal)).toBe(1)
-    const left = await seed.admin<{ n: string }[]>`select count(*) as n from platform.journal where org_id = ${ref.org.id}`
-    expect(Number(left[0].n)).toBe(1)
+    // La purge balaie toute la base, que les suites partagent (`mcp-read-journal.test.ts` date les siennes de septembre) : sa
+    // transaction s'annule, et seules les lignes de O se comptent.
+    const undone = new Error("undone")
+    const outcome: { purged?: number; left?: number } = {}
+    await seed.admin
+      .begin(async (tx) => {
+        const [counts] = await tx<{ journal: string }[]>`select * from platform.purge_expired(30, null)`
+        const [{ n }] = await tx<{ n: string }[]>`select count(*) as n from platform.journal where org_id = ${ref.org.id}`
+        Object.assign(outcome, { purged: Number(counts.journal), left: Number(n) })
+        throw undone
+      })
+      .catch((error: unknown) => {
+        if (error !== undone) throw error
+      })
+    expect(outcome.purged).toBeGreaterThanOrEqual(1)
+    expect(outcome.left).toBe(1)
     await expect(seed.admin`select * from platform.purge_expired(0, null)`).rejects.toThrow("journal_days must be between 1 and 36500")
     // Aucun rôle de session ne l'exécute : la connexion du serveur, sous la personne, est refusée.
     await expect((await ref.db("claire")).tx((sql) => sql`select * from platform.purge_expired(30, null)`)).rejects.toThrow()

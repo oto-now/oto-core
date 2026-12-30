@@ -129,9 +129,12 @@ async function recordFailure(session, { person, previous, now, error, started })
 /**
  * Marque les commentaires envoyés à une personne. Un commentaire supprimé entre-temps, ou une personne qui n'est plus
  * membre, n'écrit aucune ligne (lecture jointe, jamais une clé refusée) ; un commentaire déjà marqué reste tel quel.
+ * Rend le nombre de commentaires marqués.
+ * @returns {Promise<number>}
  */
-function markSent(session, { orgId, userId }, commentIds, now) {
-  return session((sql) => sql`select platform.comment_digest_mark(${orgId}::uuid, ${userId}::uuid, ${commentIds}::uuid[], ${now}::timestamptz)`)
+async function markSent(session, { orgId, userId }, commentIds, now) {
+  const [row] = await session((sql) => sql`select platform.comment_digest_mark(${orgId}::uuid, ${userId}::uuid, ${commentIds}::uuid[], ${now}::timestamptz) as marked`)
+  return row.marked
 }
 
 /**
@@ -182,7 +185,10 @@ export async function notifyComments({ session, send, now, printError, styles })
       printError(`comments notify : envoi en échec pour une personne de ${org.slug} (${failureCode(error)}) ; ses commentaires partiront au passage suivant.`)
       continue
     }
-    await markSent(session, person, readable.map((comment) => comment.id), now)
+    const marked = await markSent(session, person, readable.map((comment) => comment.id), now)
+    if (marked === 0) {
+      printError(`comments notify : email parti pour une personne de ${org.slug}, aucun commentaire marqué comme envoyé (supprimés entre-temps, ou base occupée) : ceux qui restent repartiront dans son prochain email.`)
+    }
     report.mails += 1
     report.comments += readable.length
   }

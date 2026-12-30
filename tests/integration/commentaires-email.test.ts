@@ -32,6 +32,7 @@ const MINUTE = 60_000
 
 type Who = "ada" | "claire" | "lea" | "marc"
 type Mail = { to: string; subject: string; text: string; html: string }
+type Gesture = (tx: postgres.TransactionSql) => PromiseLike<unknown>
 
 describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, () => {
   let fx: LocalFixtures
@@ -98,9 +99,9 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
 
   /**
    * La session d'un passage réduit à `orgIds`, qui joue `removal` au même instant que le premier appel de `fn` : la
-   * suppression est faite, pas encore validée, quand l'appel part ; elle l'est dès qu'il l'attend. `raced` : l'a-t-il attendue.
+   * suppression est faite, pas encore validée, quand l'appel part ; elle l'est dès qu'il l'attend, après `last` s'il est donné. `raced` : l'a-t-il attendue.
    */
-  function racingSession(orgIds: string[], fn: string, removal: (tx: postgres.TransactionSql) => PromiseLike<unknown>) {
+  function racingSession(orgIds: string[], fn: string, removal: Gesture, last?: Gesture) {
     const run = taskSession(app, "server")
     let started = false
     let waited = false
@@ -116,6 +117,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
               select exists (select 1 from pg_catalog.pg_locks l where not l.granted and pg_catalog.pg_backend_pid() = any (pg_catalog.pg_blocking_pids(l.pid))) as blocked`
             waited = blocked
           }
+          await last?.(tx)
         })
         removed.catch(failed)
       })
@@ -383,11 +385,12 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     const { comment } = await post("lea", { path: p.path, text: "À lire malgré tout." })
     const { session: racing, raced } = racingSession([doomed.org.id, o.org.id], fn, (tx) => tx`delete from platform.orgs where id = ${doomed.org.id}`)
     const sent: Mail[] = []
+    const errors: string[] = []
 
     const report = await notifyComments({
       session: racing,
       now: new Date(),
-      printError: () => {},
+      printError: (line) => errors.push(line),
       send: async (mail) => {
         if (refused && mail.html.includes(doomed.host)) throw Object.assign(new Error("relay refused"), { code: "EENVELOPE", responseCode: 550 })
         sent.push(mail)
@@ -397,8 +400,37 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect(raced()).toBe(true)
     expect(report).toEqual({ mails: mailed ? 2 : 1, comments: mailed ? 2 : 1, failures: refused ? 1 : 0 })
     expect(sent.map((mail) => mail.html.includes(doomed.host))).toEqual(mailed ? [true, false] : [false])
+    expect(errors.filter((line) => line.includes("aucun commentaire marqué")).map((line) => line.includes(doomed.org.slug))).toEqual(mailed ? [true] : [])
     expect(await stateOf("claire")).toEqual({ items: [comment], mailed: true })
     expect(await fx.admin`select 1 from platform.orgs where id = ${doomed.org.id}`).toHaveLength(0)
+  })
+
+  it("should serve the next organisation when the record of a failed sending and the deletion of its organisation wait for each other", async () => {
+    await fresh()
+    const doomed = await fx.buildReferenceOrg(o.people)
+    await commentIn(doomed, "Le dernier commentaire.")
+    const p = await page("Page servie après un interblocage")
+    const { comment } = await post("lea", { path: p.path, text: "À lire malgré tout." })
+    // La ligne que l'échec va écrire est tenue ; l'échec tient l'organisation et l'attend ; la suppression attend l'organisation.
+    const { session: racing, raced } = racingSession(
+      [doomed.org.id, o.org.id],
+      "comment_digest_failed",
+      (tx) => tx`update platform.comment_mails set sent_at = sent_at where org_id = ${doomed.org.id}`,
+      (tx) => tx`delete from platform.orgs where id = ${doomed.org.id}`,
+    )
+
+    const report = await notifyComments({
+      session: racing,
+      now: new Date(),
+      printError: () => {},
+      send: async (mail) => {
+        if (mail.html.includes(doomed.host)) throw Object.assign(new Error("relay refused"), { code: "EENVELOPE", responseCode: 550 })
+      },
+    })
+
+    expect(raced()).toBe(true)
+    expect(report).toEqual({ mails: 1, comments: 1, failures: 1 })
+    expect(await stateOf("claire")).toEqual({ items: [comment], mailed: true })
   })
 
   it("should still mark the other comments when one of them is deleted while the pass marks them", async () => {
