@@ -152,6 +152,8 @@ export { handlesFeedback } from "./feedback"
 // d'une désactivation et comptes de l'organisation ; les comptes personnels de qui regarde, pour l'écran ouvert aux membres.
 export type { ActivationGesture } from "./connectors/activations"
 export { activateConnector, activateConnectorGesture, deactivateConnector, deactivationImpact, deactivationImpacts, listConnectorsForOrg } from "./connectors/activations"
+// L'activation demandée par `oto-platform connectors activate`, que l'hôte réexporte du module qui déclare ses connecteurs.
+export { activatingConnector } from "./connectors/operator-activation"
 export { disableAccount, enableAccount, updateAccount } from "./connectors/account-changes"
 export { createAccount, listOrgAccounts, listOwnAccounts } from "./connectors/accounts"
 export { deleteAccount, departedAccountsView, listDepartedAccounts } from "./connectors/departed-accounts"
