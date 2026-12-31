@@ -357,14 +357,17 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
   describe("a transit file whose object is stored apart, under transit/", () => {
     const BYTES = bytesOf("a;b\n1;2")
 
-    /** Un fichier en transit de `person` dont l'objet est sous `transit/`. */
-    async function apart(person: Person, name: string): Promise<string> {
+    /** Un fichier en transit de `person`. */
+    const apart = (person: Person, name: string) => deposit(person, name, BYTES)
+
+    /** Un fichier entré avant que les fichiers en transit s'écrivent sous `transit/` : son objet à l'adresse d'un fichier joint. */
+    async function former(person: Person, name: string): Promise<string> {
       const id = await deposit(person, name, BYTES)
-      const object = memory.objects.get(objectKey(o.org.id, id)) ?? memory.objects.get(transitKey(o.org.id, id))
-      if (!object) throw new Error("no object deposited")
-      memory.objects.delete(objectKey(o.org.id, id))
-      memory.objects.set(transitKey(o.org.id, id), object)
-      await fx.admin`update platform.files set transit_object = true where id = ${id}`
+      const object = memory.objects.get(transitKey(o.org.id, id))
+      if (!object) throw new Error("no object under transit/")
+      memory.objects.delete(transitKey(o.org.id, id))
+      memory.objects.set(objectKey(o.org.id, id), object)
+      await fx.admin`update platform.files set transit_object = false where id = ${id}`
       return id
     }
 
@@ -374,6 +377,33 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
 
     beforeEach(() => {
       vi.stubGlobal("fetch", memory.fetch)
+    })
+
+    it("should be written under transit/, never at the address of an attached file", async () => {
+      const id = await apart("claire", "entre.csv")
+      expect(has(id)).toEqual({ joined: false, apart: true })
+    })
+
+    it("should still be read, kept without copy and consumed at its first address when it came in before", async () => {
+      const { db, identity } = as("claire")
+      const [kept, consumed] = [await former("claire", "avant.csv"), await former("claire", "avant-consomme.csv")]
+      const nodeId = await page("ventes/garde_avant")
+      const copy = vi.spyOn(memory, "copy")
+
+      const engine = await readCallerBytes(db, identity, kept)
+      const answer = await (await session("claire")).keep({ file: kept, path: "ventes/garde_avant", base_revision: 1 })
+      await expireTransitFile(db, identity, consumed)
+      const copies = copy.mock.calls.length
+      vi.restoreAllMocks()
+
+      expect(answer.isError, answer.text).toBe(false)
+      expect({ bytes: engine.bytes, node: (await rowOf(kept))?.node_id, kept: has(kept), consumed: has(consumed), copies }).toEqual({
+        bytes: BYTES,
+        node: nodeId,
+        kept: { joined: true, apart: false },
+        consumed: { joined: false, apart: false },
+        copies: 0,
+      })
     })
 
     it("should be read at its address, by read and by the engine, then leave with its object once consumed", async () => {

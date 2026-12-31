@@ -17,7 +17,7 @@ import { catalogFunctions, findFunction } from "../../packages/plateforme/server
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme/server/files/memory"
-import { objectKey } from "../../packages/plateforme/server/files/store"
+import { objectKey, transitKey } from "../../packages/plateforme/server/files/store"
 import { fileReadUrl } from "../../packages/plateforme/server/files/address"
 import { readCallerBytes } from "../../packages/plateforme/server/files/caller-file"
 import { TRANSIT_HOURS } from "../../packages/plateforme/server/files/transit"
@@ -232,6 +232,6 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     )
     expect({ code: error?.code, message: error?.message }).toEqual({ code: "internal", message: "File storage unreachable. Retry later." })
     expect(await rows()).toEqual(before)
-    expect([...memory.objects.keys()].filter((key) => key.startsWith(`${o.org.id}/`) && !before.some((row) => key === objectKey(o.org.id, row.id)))).toEqual([])
+    expect([...memory.objects.keys()].filter((key) => key.includes(`${o.org.id}/`) && !before.some((row) => key === objectKey(o.org.id, row.id) || key === transitKey(o.org.id, row.id)))).toEqual([])
   })
 })
