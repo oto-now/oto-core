@@ -48,6 +48,9 @@ const PROPRES: MessagesDuGeste = {
  */
 export const SANS_SIEGE = "Aucun siège ne vous est attribué pour ce service dans cette organisation. Demandez-en un à un administrateur."
 
+/** Le même refus pour qui attribue les sièges, là où ils sont sous ses yeux. */
+export const siegeAPrendre = (outil: string) => `Aucun siège ne vous est attribué pour ce service. Attribuez-vous-en un dans « Sièges ${outil} », sur cette fiche.`
+
 /** La phrase de `seat_required`, qui nomme les administrateurs du refus quand il les porte. */
 export function siegeRequis(details: ErreurPlateforme["details"]): string {
   const noms = administrateurs(details)

@@ -36,7 +36,7 @@ import { ListeDesConnecteurs } from "./liste-des-connecteurs"
 import { PartageAuRetour } from "./partage-au-retour"
 import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, SANS_SIEGE } from "./refus-des-connecteurs"
 import { ConnecteursPersonnalises } from "./personnalise/connecteurs-personnalises"
-import { MesSieges, SiegesDuConnecteur } from "./sieges-du-connecteur"
+import { MesSieges, siegesAMontrer, SiegesDuConnecteur, type SiegesAdministres } from "./sieges-du-connecteur"
 
 /** Ce que la page lit pour l'écran : les comptes que la personne voit, le catalogue, leurs partages, et à qui partager. */
 export type DonneesDesConnecteurs = {
@@ -183,12 +183,27 @@ function comptesExistants(donnees: DonneesDesConnecteurs, moi: string): CompteEx
 
 type AjoutProps = { donnees: DonneesDesConnecteurs; moi: string; ici: string; vide?: ReactNode }
 
+/** Le nom lisible d'un connecteur à sièges. */
+const outilAuxSieges = (donnees: DonneesDesConnecteurs, connecteur: string) => donnees.connectors.find((candidat) => candidat.connector === connecteur)?.label ?? connecteur
+
+/** Les sièges qu'un administrateur configure, par connecteur ; vide pour un membre. */
+function siegesAdministres(donnees: DonneesDesConnecteurs, moi: string): SiegesAdministres[] {
+  return (donnees.sieges ?? []).flatMap(({ connector, seats, active, adopted }) => {
+    if (!seats || !siegesAMontrer({ sieges: seats, actif: active })) return []
+    return [{ connecteur: connector, outil: outilAuxSieges(donnees, connector), sieges: seats, actif: active, adopte: adopted, personnes: donnees.sujets.personnes, moi }]
+  })
+}
+
+/** Les outils que « Ajouter un connecteur » offre à la personne. */
+const outilsOfferts = (donnees: DonneesDesConnecteurs, moi: string) =>
+  outilsAAjouter(donnees.connectors, donnees.formulaires ?? [], donnees.proprietaires, mesConnecteurs(donnees, moi))
+
 /** « Ajouter un connecteur » : le catalogue de la personne, les équipes qu'elle peut doter, et ce qu'elle a déjà. */
 function Ajout({ donnees, moi, ici, vide }: AjoutProps) {
-  const mes = mesConnecteurs(donnees, moi)
   return (
     <AjoutDUnConnecteur
-      outils={outilsAAjouter(donnees.connectors, donnees.formulaires ?? [], donnees.proprietaires, mes)}
+      outils={outilsOfferts(donnees, moi)}
+      sieges={siegesAdministres(donnees, moi)}
       equipes={donnees.proprietaires.teams}
       comptes={comptesExistants(donnees, moi)}
       organisation={donnees.organisation ?? null}
@@ -294,32 +309,25 @@ function Detail({ donnees, moi, vue, ici }: VueProps) {
       moi={moi}
       ici={ici}
       fermer={adresseDeLaVue(ici, { filtre: vue.filtre, q: vue.q, compte: null })}
+      sieges={siegesAdministres(donnees, moi).find(({ connecteur }) => connecteur === compte.connector)}
       partagerDAbord={vue.partager === true}
     />
   )
 }
 
 /**
- * Les sièges des services payés par l'application : un îlot par connecteur pour qui administre (les sièges lus, `seats`),
- * sauf un plafond à 0 ou un connecteur qui n'est plus actif sans désignation, où il n'y a rien à attribuer ni à retirer ;
- * sinon un seul, qui dit au membre s'il a un siège de chacun. Le service a décidé qui lit quoi.
+ * Les sièges hors de la configuration d'un connecteur : pour qui administre, un îlot par connecteur que la fenêtre d'ajout
+ * n'offre pas (désactivé, jamais adopté, bloqué), les autres se configurent dans leur fiche et leur détail ; pour un
+ * membre, un seul îlot, qui dit s'il a un siège de chacun. Le service a décidé qui lit quoi.
  */
-function Sieges({ donnees }: { donnees: DonneesDesConnecteurs }) {
-  const lus = (donnees.sieges ?? []).map((connecteur) => ({
-    ...connecteur,
-    outil: donnees.connectors.find((candidat) => candidat.connector === connecteur.connector)?.label ?? connecteur.connector,
-  }))
+function Sieges({ donnees, moi }: { donnees: DonneesDesConnecteurs; moi: string }) {
+  const lus = donnees.sieges ?? []
   if (lus.length === 0) return null
-  const personnes = donnees.sujets.personnes
-  if (lus.every((lu) => lu.seats === null)) return <MesSieges sieges={lus} />
-  const administres = lus.flatMap((lu) => (lu.seats && !((lu.seats.max === 0 || !lu.active) && lu.seats.used === 0) ? [{ ...lu, seats: lu.seats }] : []))
-  return (
-    <>
-      {administres.map(({ connector, outil, seats, active, adopted }) => (
-        <SiegesDuConnecteur key={connector} connecteur={connector} outil={outil} sieges={seats} actif={active} adopte={adopted} personnes={personnes} />
-      ))}
-    </>
-  )
+  if (lus.every((lu) => lu.seats === null)) return <MesSieges sieges={lus.map((lu) => ({ ...lu, outil: outilAuxSieges(donnees, lu.connector) }))} />
+  const offerts = new Set(outilsOfferts(donnees, moi).flatMap((outil) => (outil.bloquePar === null && !outil.aAdopter ? [outil.connecteur] : [])))
+  return siegesAdministres(donnees, moi)
+    .filter((sieges) => !sieges.actif || !offerts.has(sieges.connecteur))
+    .map((sieges) => <SiegesDuConnecteur key={sieges.connecteur} {...sieges} />)
 }
 
 /** L'application OAuth de chaque connecteur privé où chacun connecte son compte, même sans aucun compte encore. */
@@ -359,7 +367,7 @@ export function EcranConnecteurs({ resultat, moi, vue, Lien, ici, consentement }
       {lu ? (
         <div className="flex flex-col gap-6">
           <Liste donnees={lu} moi={moi} vue={vue} ici={ici} />
-          <Sieges donnees={lu} />
+          <Sieges donnees={lu} moi={moi} />
           <JamaisPartages donnees={lu} />
           <Applications donnees={lu} />
           {(lu.personnalises ?? []).length > 0 && <ConnecteursPersonnalises connecteurs={lu.personnalises ?? []} />}

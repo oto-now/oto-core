@@ -1,8 +1,8 @@
 "use client"
 
 // Les sièges d'un service payé par l'application (écran Connecteurs, `connecteurs-et-comptes.md` § Sièges désignés) :
-// pour chaque connecteur à sièges dont l'hôte rend un plafond (`orgConnectorSeats`), un îlot pour qui administre
-// l'organisation, l'équipe plateforme sous accès en cours comprise : le plafond, les sièges attribués, les comptes
+// pour qui administre l'organisation, l'équipe plateforme sous accès en cours comprise, là où le connecteur se configure
+// (sa fiche d'ajout et son détail), et en îlot sur l'écran pour un connecteur qui n'a plus de fiche d'ajout : le plafond, les sièges attribués, les comptes
 // connectés, puis les désignations dans leur ordre (qui, depuis quand, au-delà du plafond ou non, compte connecté ou
 // non). L'administrateur attribue un siège à un membre (`POST admin/connector-seats/<connecteur>`, `{ userId }`) et en
 // retire un (`DELETE admin/connector-seats/<connecteur>/<personne>`), après une question qui dit le compte désactivé avec
@@ -14,7 +14,7 @@ import type { ConnectorSeat, ConnectorSeats, OrgConnectorSeats } from "../../../
 import { appelerPlateforme } from "../../api/client"
 import { messageDErreur } from "../../api/messages"
 import { ActionPlateforme } from "../../components/action-plateforme"
-import { Avatar } from "../../ds/react/primitives"
+import { Avatar, Button } from "../../ds/react/primitives"
 import { Row, RowList } from "../../ds/react/row-list"
 import { pluriel } from "../../equipes/libelles"
 import { dateLisible } from "../../format/dates"
@@ -22,6 +22,7 @@ import { useRafraichir } from "../../hote/rafraichir"
 import { ChampDAjoutDAcces, type Candidat } from "../../noeud/champ-d-ajout-d-acces"
 import { Ilot } from "../ilot"
 import { REFUS_DES_SIEGES } from "./refus-des-connecteurs"
+import { Section } from "./section-du-detail"
 
 /** Une personne de l'organisation, à qui attribuer un siège. */
 export type PersonneDuSiege = { id: string; nom: string }
@@ -87,7 +88,8 @@ function LigneDeSiege({ siege, rang, max, connecteur, outil, ancre }: LigneProps
   )
 }
 
-type SiegesProps = {
+/** Les sièges d'un connecteur tels qu'un administrateur les configure. */
+export type SiegesAdministres = {
   connecteur: string
   /** Le nom lisible de l'outil. */
   outil: string
@@ -99,14 +101,18 @@ type SiegesProps = {
   adopte: boolean
   /** Les membres de l'organisation : ceux qui n'ont pas de siège sont proposés. */
   personnes: readonly PersonneDuSiege[]
+  /** Qui regarde : « M'attribuer un siège » tant qu'il n'en a pas. */
+  moi: string
 }
 
+/** Il y a quelque chose à attribuer ou à retirer : ni un plafond à 0 ni un connecteur inactif sans désignation. */
+export const siegesAMontrer = ({ sieges, actif }: Pick<SiegesAdministres, "sieges" | "actif">): boolean => sieges.used > 0 || (actif && sieges.max !== 0)
+
 /**
- * L'îlot des sièges d'un connecteur, pour qui administre l'organisation. Un connecteur désactivé ou jamais adopté, un
- * plafond illisible ou à 0 n'offrent pas d'attribution : la liste et le retrait restent ; l'appelant ne montre pas l'îlot
- * d'un plafond à 0 ni d'un connecteur inactif sans désignation.
+ * Les gestes et la liste des sièges d'un connecteur. Un connecteur désactivé ou jamais adopté, un plafond illisible ou à 0
+ * n'offrent pas d'attribution : la liste et le retrait restent.
  */
-export function SiegesDuConnecteur({ connecteur, outil, sieges, actif, adopte, personnes }: SiegesProps) {
+function CorpsDesSieges({ connecteur, outil, sieges, actif, adopte, personnes, moi }: SiegesAdministres) {
   const { max } = sieges
   const rafraichir = useRafraichir()
   const [enCours, setEnCours] = useState(false)
@@ -114,6 +120,8 @@ export function SiegesDuConnecteur({ connecteur, outil, sieges, actif, adopte, p
   const ancre = `sieges-${connecteur}`
   const designees = new Set(sieges.seats.map((siege) => siege.user.id))
   const candidats: Candidat[] = personnes.filter((personne) => !designees.has(personne.id)).map(({ id, nom }) => ({ kind: "user", id, nom }))
+
+  const moiSansSiege = candidats.find((candidat) => candidat.id === moi)
 
   async function attribuer(candidat: Candidat): Promise<boolean> {
     setEnCours(true)
@@ -129,7 +137,6 @@ export function SiegesDuConnecteur({ connecteur, outil, sieges, actif, adopte, p
   }
 
   return (
-    <Ilot id={ancre} titre={`Sièges ${outil}`} compte={compteDesSieges(sieges)}>
       <div className="flex flex-col gap-3">
         <p className="oto-caption">
           Seules les personnes qui ont un siège peuvent connecter leur compte {outil}, dans l&apos;ordre de leur attribution, jusqu&apos;au plafond de
@@ -153,6 +160,13 @@ export function SiegesDuConnecteur({ connecteur, outil, sieges, actif, adopte, p
         ) : (
           <>
             {sieges.used >= max && <p className="oto-caption">Tous les sièges sont attribués : retirez-en un pour en attribuer un autre.</p>}
+            {moiSansSiege && sieges.used < max && (
+              <div>
+                <Button type="button" variant="secondary" size="sm" disabled={enCours} onClick={() => void attribuer(moiSansSiege)}>
+                  M&apos;attribuer un siège
+                </Button>
+              </div>
+            )}
             <ChampDAjoutDAcces candidats={candidats} ajouter={attribuer} enCours={enCours} mots={MOTS_DU_CHAMP} />
           </>
         )}
@@ -167,6 +181,24 @@ export function SiegesDuConnecteur({ connecteur, outil, sieges, actif, adopte, p
           ))}
         </RowList>
       </div>
+  )
+}
+
+/** Dans la fiche d'ajout et le détail d'un connecteur, avec les autres réglages de ce connecteur. */
+export function SectionDesSieges(props: SiegesAdministres) {
+  return (
+    <Section titre={`Sièges ${props.outil}`} id={`sieges-${props.connecteur}`}>
+      <p className="oto-caption">{compteDesSieges(props.sieges)}</p>
+      <CorpsDesSieges {...props} />
+    </Section>
+  )
+}
+
+/** En îlot sur l'écran, pour un connecteur que la fenêtre d'ajout n'offre pas : ses sièges restent à portée. */
+export function SiegesDuConnecteur(props: SiegesAdministres) {
+  return (
+    <Ilot id={`sieges-${props.connecteur}`} titre={`Sièges ${props.outil}`} compte={compteDesSieges(props.sieges)}>
+      <CorpsDesSieges {...props} />
     </Ilot>
   )
 }

@@ -35,9 +35,11 @@ type ConnexionChezLeTiersProps = {
   annuler: () => void
   /** Le départ chez le tiers commence, ou échoue : la fiche ferme le choix de la façon pendant ce temps. */
   signalerLEnvoi?: (enCours: boolean) => void
+  /** La fiche montre les sièges de l'outil à la personne : le refus « aucun siège » y renvoie. */
+  aSesSieges?: boolean
 }
 
-export function ConnexionChezLeTiers({ outil, ici, sujets, moi, administre, annuler, signalerLEnvoi }: ConnexionChezLeTiersProps) {
+export function ConnexionChezLeTiers({ outil, ici, sujets, moi, administre, annuler, signalerLEnvoi, aSesSieges = false }: ConnexionChezLeTiersProps) {
   const [partage, setPartage] = useState<PartageDeLAjout>(SANS_PARTAGE)
   const [question, setQuestion] = useState<Accord | null>(null)
   const partageChoisi = partage.general !== null || partage.regles.length > 0
@@ -106,6 +108,7 @@ export function ConnexionChezLeTiers({ outil, ici, sujets, moi, administre, annu
             signalerLEnvoi?.(false)
           }}
           variante="primary"
+          siegesIci={aSesSieges ? outil.libelle : undefined}
           dansLePied
         />
       </PiedDeLaFiche>
