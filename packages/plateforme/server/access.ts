@@ -483,12 +483,14 @@ export async function teamReadLevels(db: PlatformDb, identity: Identity, teamId:
  * `teamMemberLevels`) ; vide quand le nœud manque. `trashed` : un nœud à la corbeille se décide aussi, comme vivant (qui
  * lisait le dossier supprimé que l'email de la corbeille nomme). Calcul pur sur les faits lus, sans rien écrire.
  */
-export async function nodeReaders(db: PlatformDb, identity: Identity, nodeId: string, options: { trashed?: boolean } = {}): Promise<Set<string>> {
-  const [chains, callers] = await Promise.all([readNodeChains(db, identity.org.id, [nodeId], options), readMemberCallers(db, identity.org.id)])
-  const read = chains.get(nodeId)
-  if (!read) return new Set()
-  const chain = await completedChain(db, nodeId, read)
-  return new Set(callers.filter((caller) => nodeLevelOf(caller, chain) >= ACCESS_LEVELS.read).map((caller) => caller.userId))
+export const nodeReaders = async (db: PlatformDb, identity: Identity, nodeId: string, options: { trashed?: boolean } = {}): Promise<Set<string>> =>
+  (await nodesReaders(db, identity, [nodeId], options)).get(nodeId) ?? new Set()
+
+/** `nodeReaders` de plusieurs nœuds, sur des faits lus en un lot (les sources d'une page) ; un nœud qui manque n'y est pas. */
+export async function nodesReaders(db: PlatformDb, identity: Identity, nodeIds: readonly string[], options: { trashed?: boolean } = {}): Promise<Map<string, Set<string>>> {
+  const [chains, callers] = await Promise.all([readNodeChains(db, identity.org.id, nodeIds, options), readMemberCallers(db, identity.org.id)])
+  const decided = await Promise.all([...chains].map(async ([id, read]) => [id, await completedChain(db, id, read)] as const))
+  return new Map(decided.map(([id, chain]) => [id, new Set(callers.filter((caller) => nodeLevelOf(caller, chain) >= ACCESS_LEVELS.read).map((caller) => caller.userId))]))
 }
 
 /**

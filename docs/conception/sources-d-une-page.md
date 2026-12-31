@@ -1,6 +1,6 @@
 # Sources d'une page
 
-- **Statut** : validé avec Alexis le 31/12/2026, réalisé en base seulement
+- **Statut** : validé avec Alexis le 31/12/2026, réalisé en base et à l'écriture par `write`
 - **Dernière révision** : 2026-12-31
 
 ## Résumé
@@ -12,7 +12,7 @@ Une source que le lecteur n'a pas le droit de lire ne montre ni titre, ni chemin
 
 Un compte rendu de réunion naît d'une transcription. Son chemin s'écrit aujourd'hui en texte libre, en tête de page : rien ne le distingue d'un autre lien, et on ne retrouve pas ce qui en dépend. La provenance d'un bloc dit qui a écrit et quand, jamais d'après quoi ; l'origine d'un fichier part du fichier ([fichiers et stockage](fichiers-et-stockage.md)). Trois faits du code cadrent la conception :
 
-- Le frontmatter n'est pas gardé : `set_markdown` l'écarte en entier, les imports de `.md` n'en tirent que le titre et le résumé (le genre aussi, à l'import d'une arborescence), et `read` n'en rend aucun.
+- Le frontmatter n'est pas gardé : `set_markdown` n'en lit que `sources:` et écarte le reste, les imports de `.md` n'en tirent que le titre et le résumé (le genre aussi, à l'import d'une arborescence), et `read` n'en rend aucun.
 - Une écriture passe par un brouillon, que toute personne qui écrit la page peut lire et publier.
 - Un lien `[[…]]` garde le chemin écrit et se montre « no target » à qui ne lit pas la cible : ce chemin est déjà dans le corps de la page. Une source n'y est pas : la montrer ainsi la révélerait.
 
@@ -69,9 +69,11 @@ sources:
 ---
 ```
 
-- `set_markdown` lit cette clé, guillemets facultatifs. Un texte réduit à un frontmatter qui porte `sources:`, refusé aujourd'hui, change les sources sans toucher au corps. Les autres opérations et l'éditeur de l'écran laissent les sources telles quelles.
-- **Ce que l'assistant en lit** : les descriptions de `write` et de `read` touchent leur plafond de 1 000 caractères. La clé se dit donc dans le contrat `write.table`, qui dit aujourd'hui de ne tirer d'un frontmatter que le titre et le résumé, dans `node.write_many` et dans l'aide « Pages and blocks ».
+- `set_markdown` lit cette clé, guillemets facultatifs. Un texte réduit à un frontmatter qui porte `sources:` change les sources sans toucher au corps. Les autres opérations et l'éditeur de l'écran laissent les sources telles quelles.
+- **Ce que l'assistant en lit** : les descriptions de `write` et de `read` touchent leur plafond de 1 000 caractères. La clé se dit donc dans le contrat `write.table`, dans `node.write_many` et dans l'aide « Pages and blocks ».
 - **Aucune source ne part par omission.** Une entrée ajoute sa cible à la suite, ou remplace le libellé et la date d'une cible déjà citée ; un libellé égal au nom du jour n'est pas gardé, pour qu'une ligne recopiée de `read` ne fige pas un titre. `"remove [[chemin]]"`, ou la même forme avec un fichier ou une adresse, retire la sienne. Toute source non nommée reste, lisible ou non, et la réponse le dit : `sources: 1 added, 1 updated (was …), 1 removed (…), kept: [[…]], 1 not accessible to you`.
+- **Un en-tête qui porte `sources:` sans se lire est refusé** ; il entrait avant dans le corps, en texte. Une clé qui ne liste pas des sources (`sources: 3`, `- Rapport INSEE 2024`) l'est aussi. Le refus dit de retirer la clé si elle a un autre sens, ou de laisser une ligne vide après `---` si c'est un séparateur. La marque d'ordre des octets d'un fichier (BOM) est ôtée avant la lecture.
+- **Un libellé** perd ses caractères invisibles, comme un texte collé.
 - **Une seule clé `sources:` par appel** : deux `set_markdown` qui en portent une, dans le même `write`, sont refusés.
 - **Une cible que des lecteurs de la page ne lisent pas**, Privée ou non, avertit l'auteur : ils verront qu'une source existe. L'avertissement ne nomme personne et ne dit pas combien ils sont.
 - **Refus, avant toute écriture**, chacun désignant l'entrée par son rang, sans recopier sa valeur :
@@ -140,7 +142,7 @@ Un auteur peut toujours recopier dans le corps ou dans le libellé d'une adresse
 
 ## Écart avec le code
 
-La base est réalisée (`20261231140000`) : la table, ses droits, ses deux fonctions, le cycle du brouillon, la duplication, l'export et l'import d'une organisation. Le reste ne l'est pas : ni la clé, ni les affichages, ni le nombre dit à l'auteur d'une copie, ni les nouvelles phrases de l'historique et de `since_revision`.
+La base est réalisée (`20261231140000`) : la table, ses droits, ses deux fonctions, le cycle du brouillon, la duplication, l'export et l'import d'une organisation. L'écriture par `write` et `node.write_many` l'est aussi : la clé, ses refus, l'avertissement à l'auteur, le masquage au journal et les textes servis. Le reste ne l'est pas : ni les affichages, ni `citation.cited_by`, ni l'import d'un `.md`, ni `node.export_tree`, ni le nombre dit à l'auteur d'une copie, ni les nouvelles phrases de l'historique et de `since_revision`.
 
 ## Questions ouvertes
 

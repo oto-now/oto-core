@@ -10,6 +10,7 @@
 // et `run_id`.
 import { createHash } from "node:crypto"
 import { MASKED, maskSecretArgs } from "../cli/secret-args.mjs"
+import { maskSources } from "../schemas/sources"
 import type { StaffCaller } from "./admin/context"
 import type { Database, Json } from "./database"
 import type { PlatformDb } from "./db"
@@ -98,13 +99,40 @@ export function withoutRequest(tool: string | null, args: unknown): unknown {
 }
 
 /**
- * Les arguments tels que journalisés : valeurs dont le nom indique un secret masquées à tous les niveaux, puis 2 048 caractères sérialisés
+ * Un texte sans les sources de son en-tête (`maskSources`). Des arguments envoyés en texte JSON se masquent de même, une fois
+ * lus : leurs échappements peuvent écrire un en-tête de bien des façons. Illisibles, ils partent en entier s'ils semblent en
+ * porter un ; sans rien à masquer, le texte reste tel qu'il est écrit.
+ */
+function textWithoutSources(text: string): string {
+  if (!/^\s*[[{"]/.test(text)) return maskSources(text, MASKED)
+  try {
+    const value: unknown = JSON.parse(text)
+    const masked = JSON.stringify(withoutSources(value))
+    return masked === JSON.stringify(value) ? text : masked
+  } catch {
+    // Un échappement coupé peut coller une lettre au nom de la clé (`\nsources:`) : aucun caractère n'est exigé devant.
+    const header = text.indexOf("---")
+    return header !== -1 && /sources[\\"']*\s*:/i.test(text.slice(header)) ? MASKED : text
+  }
+}
+
+/** Chaque texte d'une valeur, à tous les niveaux, sans les sources de son en-tête. */
+function withoutSources(value: unknown): unknown {
+  if (typeof value === "string") return textWithoutSources(value)
+  if (Array.isArray(value)) return value.map(withoutSources)
+  if (!isJsonObject(value)) return value
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutSources(item)]))
+}
+
+/**
+ * Les arguments tels que journalisés : valeurs dont le nom indique un secret masquées à tous les niveaux, sources d'une page
+ * écrites en tête d'un texte aussi (une source peut être cachée à qui lit le journal), puis 2 048 caractères sérialisés
  * au plus ; au-delà, `{ _truncated: true, head: <2 048 premiers caractères> }`. Aucune moitié de
  * paire de substitution ne passe (N31) : la sérialisation échappe celles du host, que la relecture
  * rendrait telles quelles.
  */
 export function loggedArgs(args: unknown): Json {
-  const text = JSON.stringify(maskSecretArgs(args)) ?? "null"
+  const text = JSON.stringify(withoutSources(maskSecretArgs(args))) ?? "null"
   if (text.length <= MAX_LOGGED_ARGS_CHARS) return wellFormed(JSON.parse(text))
   return { _truncated: true, head: clip(text, MAX_LOGGED_ARGS_CHARS) }
 }

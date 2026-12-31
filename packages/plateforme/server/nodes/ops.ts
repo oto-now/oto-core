@@ -8,6 +8,7 @@
 import { SECTION_OPS, splitSections, type WriteOpBody } from "../../schemas"
 import { isUnknownBlock } from "../../schemas/blocks-render"
 import { splitFrontmatter } from "../../schemas/frontmatter"
+import { ONE_LIST, readSourceList, type SourceEntry } from "../../schemas/sources"
 import { PlatformError } from "../errors"
 import { cut } from "../journal"
 import { applyBlockOp } from "./block-ops"
@@ -113,16 +114,30 @@ function checkBounds(before: readonly WorkBlock[], after: readonly WorkBlock[], 
   }
 }
 
+/** Les sources qu'un texte porte en tête, retenues pour l'écriture ; vrai s'il en porte. Une seule clé `sources:` par appel. */
+function readSources(state: OpState, lines: readonly string[]): boolean {
+  const list = readSourceList(lines)
+  if (!list) return false
+  const problem = "problem" in list ? list.problem : state.sources ? ONE_LIST : null
+  if (problem !== null) throw new OpProblem("invalid_arguments", `${problem} Nothing was written.`, true)
+  if ("entries" in list) state.sources = list.entries
+  return true
+}
+
 /**
  * `set_markdown` (E11-S18, AC-11) : tout le corps remplacé par le texte, lu comme celui d'une opération (au mode de
  * l'appel) ; un frontmatter YAML de tête n'en est pas (AC-9 : ses lignes deviennent vides, les numéros de ligne d'un
- * refus restent ceux du texte). Les blocs de même forme gardent leur id (N12) ; un bloc d'une version plus récente, que
+ * refus restent ceux du texte), sauf sa clé `sources:`, gardée pour l'écriture ; réduit à un en-tête qui la porte, le texte
+ * laisse le corps tel quel. Les blocs de même forme gardent leur id (N12) ; un bloc d'une version plus récente, que
  * le texte ne peut pas redire, refuse (M67).
  */
 function setMarkdown(state: OpState, op: WriteOpBody): OpOutcome {
-  const lines = (op.text ?? "").replace(/\r\n?/g, "\n").split("\n")
+  // La marque d'ordre des octets d'un fichier, devant `---`, cacherait l'en-tête.
+  const lines = (op.text ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n")
   const front = splitFrontmatter(lines)
+  const cited = readSources(state, lines)
   const text = front ? [...lines.slice(0, front.end).map(() => ""), ...lines.slice(front.end)].join("\n") : lines.join("\n")
+  if (cited && text.trim() === "") return { blocks: state.blocks, touched: { op: op.op, uids: [], describe: () => "left the body as it is" } }
   if (text.trim() === "") throw new OpProblem("invalid_arguments", "text is empty; set_markdown writes the whole body of the page.")
   const newer = state.blocks.find(isUnknownBlock)
   if (newer) {
@@ -146,13 +161,13 @@ function setMarkdown(state: OpState, op: WriteOpBody): OpOutcome {
  * de bloc (`details.revision`, AC37). `tolerant` (E10-S01, AC-a2) : les textes se lisent en mode tolérant, et
  * `keptAsText` compte ce qu'ils ont gardé en texte (0 sans lui). `wholeFile` (E10-S02, AC-f7) : un `.md` déposé par lien,
  * sans borne de section ; celles de la page et du nombre de blocs restent. `opsMax` : les opérations d'un appel, que
- * `write.ts` décide selon la porte (fiche D153) ; `OPS_MAX` sans lui.
+ * `write.ts` décide selon la porte (fiche D153) ; `OPS_MAX` sans lui. `sources` : les entrées de la clé `sources:`, s'il y en a.
  */
 export function applyOps(
   blocks: readonly DocBlock[],
   ops: readonly WriteOpBody[],
   options: { path: string; revision?: number; tolerant?: boolean; wholeFile?: boolean; opsMax?: number; places?: OpState["places"] },
-): { blocks: WorkBlock[]; touched: Touched[]; keptAsText: number } {
+): { blocks: WorkBlock[]; touched: Touched[]; keptAsText: number; sources?: SourceEntry[] } {
   const opsMax = options.opsMax ?? OPS_MAX
   if (ops.length > opsMax) {
     throw new PlatformError("invalid_arguments", `${formatCount(ops.length)} operations; ${formatCount(opsMax)} at most per call: split them over several calls.`)
@@ -180,5 +195,5 @@ export function applyOps(
       throw new PlatformError(error.code, error.bare ? error.message : `${prefixOf(index + 1, op)}${error.message} Nothing was written.`, error.details)
     }
   })
-  return { blocks: state.blocks, touched, keptAsText: state.keptAsText ?? 0 }
+  return { blocks: state.blocks, touched, keptAsText: state.keptAsText ?? 0, ...(state.sources ? { sources: state.sources } : {}) }
 }

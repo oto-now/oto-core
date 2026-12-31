@@ -306,7 +306,7 @@ export const writeNodeSchema = z.object({
     .array(writeOpSchema)
     .optional()
     .describe(
-      "Operations on sections addressed by title, applied in order; the first that fails refuses them all (default: none). Block operations address a block by its reference instead.",
+      "Operations on sections addressed by title, applied in order; the first that fails refuses them all (default: none). Block operations address a block by its reference instead. Sources of a page: read path help.",
     ),
   header: z.record(z.string(), z.unknown()).optional().describe("Header of a table (default: unchanged)."),
   publish: z

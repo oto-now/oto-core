@@ -52,6 +52,30 @@ describe("openedEntry and private connector definitions", () => {
 
 // De petits arguments gardés tels quels : le cas courant de toute ligne de journal (`tests/integration/api-handler.test.ts`).
 describe("loggedArgs (AC16, N5)", () => {
+  // Les cas de l'en-tête sont à `schemas/sources.test.ts` ; ici, où le journal les cherche.
+  it("should mask the sources of a page in every text, before the cut, and in arguments sent as JSON text", () => {
+    const text = (size: number) => `---\ntitle: T\nsources:\n  - "[[cache|${"SECRET".repeat(size)}]]"\n---\n\nCorps`
+    const many = { function: "node.write_many", arguments: { pages: [{ path: "a", ops: [{ op: "set_markdown", text: text(1) }] }] } }
+    expect(loggedArgs(many)).toEqual({ function: "node.write_many", arguments: { pages: [{ path: "a", ops: [{ op: "set_markdown", text: "---\ntitle: T\nsources: [masked]\n---\n\nCorps" }] }] } })
+    // Un import d'écran écrit par `insert_after`, qui laisse l'en-tête : le journal ne le garde pas non plus.
+    expect(JSON.stringify(loggedArgs({ ops: [{ op: "insert_after", text: text(1) }] }))).not.toContain("SECRET")
+    const long = JSON.stringify(loggedArgs({ title: "x".repeat(MAX_LOGGED_ARGS_CHARS - 80), text: text(1_000) }))
+    expect(long).toContain("masked")
+    expect(long).not.toContain("SECRET")
+    const json = JSON.stringify([{ op: "set_markdown", text: text(1) }])
+    // Un blanc devant l'en-tête, une tabulation après, un tiret ou un saut de ligne échappé autrement : le même en-tête.
+    const escaped = (character: string) => String.fromCharCode(92) + "u00" + character.charCodeAt(0).toString(16).padStart(2, "0")
+    const spaced = JSON.stringify([{ op: "set_markdown", text: ` \n${text(1).replace("---", "---\t")}` }])
+    const coded = [json.replace("---", `${escaped("-")}--`), json.replace(JSON.stringify("---\n").slice(1, -1), `---${escaped("\n")}`)]
+    for (const sent of [json, JSON.stringify(json), json.slice(0, -4), spaced, ...coded]) {
+      const line = JSON.stringify(loggedArgs({ ops: sent }))
+      expect(line).toContain("[masked]")
+      expect(line).not.toContain("SECRET")
+    }
+    // Un texte JSON sans en-tête à masquer reste tel qu'il est écrit, comme un corps qui n'en est pas un.
+    for (const kept of ['[ {"op": "append", "text": "Nos sources : A"} ]', "[lien](https://example.com/a) et ses sources : A"]) expect(loggedArgs({ ops: kept })).toEqual({ ops: kept })
+  })
+
   it("should mask secret values whatever the case, with or without - and _", () => {
     const masked = loggedArgs({
       password: "p1",

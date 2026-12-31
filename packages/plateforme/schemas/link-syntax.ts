@@ -126,7 +126,7 @@ function bracketed(text: string): { start: number; end: number }[] {
  * blanchis) ; le libellé est pris dans le même intérieur tel qu'il est écrit (`written`), et compté
  * comme la publication le compte, blanchi et avant d'être rogné.
  */
-function parseLink(inner: string, written: string): FoundLink["link"] {
+export function parseLink(inner: string, written: string): FoundLink["link"] {
   const bar = inner.indexOf("|")
   // `\|` sépare aussi le libellé : dans une cellule de tableau, un `|` nu couperait la cellule, et l'éditeur l'y écrit
   // échappé (92 : la barre oblique inverse).

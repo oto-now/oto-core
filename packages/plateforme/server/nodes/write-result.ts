@@ -13,6 +13,7 @@ import { TOUCHED_BLOCKS_MAX } from "./limits"
 import { NODE_COLUMNS, notAvailable, type NodeRow } from "./lookup"
 import { plural, type OpState, type Touched, type WorkBlock } from "./op-kit"
 import type { PublishResult } from "./publish"
+import { sourcesFragment, type SourcesChange } from "./sources"
 import type { SpaceLine } from "./write-space"
 
 /**
@@ -45,6 +46,8 @@ export type Saved = {
   headerChange?: string
   /** Les constructions gardées en texte par le mode tolérant (E10-S01, AC-a2) ; 0 en mode strict. */
   keptAsText?: number
+  /** Ce que l'écriture change aux sources de la page ; absent quand elle n'en nomme aucune. */
+  sources?: SourcesChange
 }
 
 /**
@@ -146,9 +149,13 @@ function publishedLines(input: ResultInput, published: PublishResult, done: read
       : `Published ${node.path} revision ${published.revision} (${counts})${what}. ${next}`,
     // Seules les conversations qui ont reçu ce Contexte périment (E11-S03, AC-a7), son auteur excepté (E11-S18, AC-14).
     ...(published.rulesChanged ? [contextChangedLine(input.identity.org.prefix, node.path, false)] : []),
-    // Ce que la publication signale (E03-S07 AC2, AC12) : 20 lignes au plus, puis leur nombre restant.
-    ...(published.warnings.length > 0 ? ["Warnings:", boundedList(published.warnings.map((warning) => `- ${warning}`), "\n")] : []),
+    ...warningLines(published.warnings),
   ]
+}
+
+/** Ce que l'écriture ou sa publication signale (E03-S07 AC2, AC12) : 20 lignes au plus, puis leur nombre restant. */
+function warningLines(warnings: readonly string[]): string[] {
+  return warnings.length > 0 ? ["Warnings:", boundedList(warnings.map((warning) => `- ${warning}`), "\n")] : []
 }
 
 /** Les avertissements servis en champs, bornés comme le texte (`boundedList`, 20) : au-delà, leur nombre en plus. */
@@ -170,7 +177,10 @@ function servedWarnings(warnings: readonly string[]): { warnings?: string[]; war
  * et le tampon du brouillon (AC37).
  */
 export function savedResult(input: ResultInput): ToolOutput {
-  const { identity, edit, saved, published } = input
+  const { identity, edit, saved } = input
+  // Les avertissements des sources passent avant ceux de la publication, que leur borne coupe.
+  const cited = saved?.sources?.warnings ?? []
+  const published = input.published && { ...input.published, warnings: [...cited, ...input.published.warnings] }
   const { node } = edit
   const prefix = identity.org.prefix
   const refs = displayRefs(saved?.blocks ?? [])
@@ -184,7 +194,7 @@ export function savedResult(input: ResultInput): ToolOutput {
   // de ce que le brouillon en a reçu.
   const tablePublished = published !== null && node.kind === "table"
   const change = saved?.headerChange && !tablePublished ? [saved.headerChange] : []
-  const fragments = saved ? [...saved.touched.map((touched) => touched.describe(refOf)), ...headerFragments(saved.header), ...change] : []
+  const fragments = saved ? [...saved.touched.map((touched) => touched.describe(refOf)), ...headerFragments(saved.header), ...change, ...(saved.sources ? [sourcesFragment(saved.sources)] : [])] : []
   // Une écriture publiée se dit en une ligne, sans brouillon (E11-S18, AC-4) ; `publish: false` garde les deux.
   if (published) lines.push(...publishedLines(input, published, fragments))
   else {
@@ -192,7 +202,7 @@ export function savedResult(input: ResultInput): ToolOutput {
       const what = fragments.length > 0 ? fragments.join(", ") : "no content yet"
       lines.push(edit.created ? `Draft of ${node.path} created (revision 0): ${what}.` : `Draft of ${node.path} saved on revision ${node.revision}: ${what}.`)
     }
-    lines.push(`Publish it with ${prefix}_write {"path": "${node.path}", "base_revision": ${node.revision}, "publish": true}.`)
+    lines.push(`Publish it with ${prefix}_write {"path": "${node.path}", "base_revision": ${node.revision}, "publish": true}.`, ...warningLines(cited))
   }
   const touched = (saved?.touched ?? []).map((one) => ({
     op: one.op,
@@ -220,12 +230,14 @@ export function savedResult(input: ResultInput): ToolOutput {
         // (liens, conseils d'une procédure), quand il y en a : l'écran les montre après un passage en procédure.
         ...(published.table ? { warnings: published.table.warnings } : servedWarnings(published.warnings)),
       }
-    : { id: node.id, path: node.path, revision: node.revision, status: node.status, has_draft: true, touched, blocks_total: saved?.blocks.length ?? 0, draft_stamp: saved?.stamp ?? null }
+    : { id: node.id, path: node.path, revision: node.revision, status: node.status, has_draft: true, touched, blocks_total: saved?.blocks.length ?? 0, draft_stamp: saved?.stamp ?? null, ...servedWarnings(cited) }
   // Le compte du mode tolérant (E10-S01, AC-a2), pour l'écran seul : en mode strict, les champs de `write` ne changent pas.
   const kept = saved?.keptAsText ? { kept_as_text: saved.keptAsText } : {}
+  const edited = saved?.sources
+  const sources = edited ? { sources: { added: edited.added, updated: edited.updated.length, removed: edited.removed.length, kept: edited.kept.length, not_accessible: edited.notAccessible } } : {}
   // L'espace d'une création, dit en dernière ligne et en champ (décidé avec JB le 02/11) ; `exposed`, à qui un partage
   // hérité l'ouvre au-delà (décidé par Alexis le 14/12/2026), seulement quand il y en a un.
   if (input.space) lines.push(input.space.text)
   const space = input.space ? { space: input.space.space, ...(input.space.exposed.length > 0 ? { exposed: input.space.exposed } : {}) } : {}
-  return { text: lines.join("\n"), data: { ...data, ...kept, ...space }, nextActions: [`${prefix}_read`], target: node.path, teamId: input.teamId }
+  return { text: lines.join("\n"), data: { ...data, ...kept, ...sources, ...space }, nextActions: [`${prefix}_read`], target: node.path, teamId: input.teamId }
 }
