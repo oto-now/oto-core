@@ -371,6 +371,23 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(await admin`select domains from platform.connector_openings where connector = ${changed}`).toEqual([{ domains: ["a.example.invalid"] }])
   }, SETUP_TIMEOUT)
 
+  it("should leave what was to review when dry for the whole pass, even once an earlier gesture settles it, and redo it on the next", async () => {
+    const store = memoryList()
+    const application = await orgApplication()
+    const account = await fx.createAccount(o.org.id, { ownerKind: "org", label: "Dernier" })
+    await fx.admin`update platform.accounts set application_id = ${application}, created_at = ${DAY_AGO} where id = ${account}`
+    lost(store, "account", { id: account })
+    lost(store, "org_application_removed", { id: application }, later(1))
+    const first = await redo(store)
+    expect(kindsOf(first.dry.lines)).toEqual(["org_application_removed"])
+    expect([first.code, first.adopted, reviews(first.lines), await hasApplication(application)]).toEqual([1, false, reviews(first.dry.lines), true])
+    expect(await exists(fx.admin`select 1 from platform.accounts where id = ${account}`)).toBe(false)
+
+    const second = await redo(store)
+    expect(second.dry.lines).toContainEqual(expect.stringContaining("à refaire : org_application_removed"))
+    expect([second.code, second.adopted, await hasApplication(application)]).toEqual([0, true, false])
+  }, SETUP_TIMEOUT)
+
   it("should ask for a forgotten name of origin while the organisation still has names, and be done once it has none", async () => {
     const store = memoryList()
     const org = await fx.buildReferenceOrg(o.people)
