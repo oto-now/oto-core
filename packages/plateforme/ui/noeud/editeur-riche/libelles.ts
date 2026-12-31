@@ -42,6 +42,11 @@ export const EDITEUR_RICHE = {
   cheminRefuse: "Le chemin d'une page ne peut pas être vide.",
   /** La coupe et le collage de blocs que le presse-papiers ne porte pas partout (`blocs-colles.ts`). */
   appelCoupe: "Un appel d'outil a été coupé : il ne se recolle que dans cette page, tant qu'elle reste ouverte.",
+  exterieursRetenus: (nombre: number) =>
+    nombre === 1
+      ? "Une image ou un cadre d'un autre site n'a pas été collé : ce site verrait qui lit la page."
+      : `${nombre} images ou cadres d'autres sites n'ont pas été collés : ces sites verraient qui lit la page.`,
+  collerQuandMeme: "Coller quand même",
   blocsNonColles: (nombre: number) =>
     nombre === 1
       ? "Un bloc n'a pas été collé : il ne se recolle que dans sa page d'origine, tant qu'elle reste ouverte."
