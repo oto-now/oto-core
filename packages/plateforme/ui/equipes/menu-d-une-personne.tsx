@@ -19,7 +19,7 @@ import { AnimatedIcon } from "../ds/react/icon"
 import { DropdownMenu, type MenuItem } from "../ds/react/overlays"
 import { IconButton } from "../ds/react/primitives"
 import { useActionDeLHote, type ActionSurUnMembre } from "./action-de-l-hote"
-import { DialogueDAnnulation, DialogueDEchec, DialogueDeRetrait } from "./dialogues-des-personnes"
+import { DialogueDAnnulation, DialogueDEchec, DialogueDeRetrait, DialogueDeRetrogradation } from "./dialogues-des-personnes"
 import { EchecDuGeste, equipesComposables, itemsDeSesEquipes, useBascule, type EquipeProposee } from "./equipes-d-une-personne"
 import { useGeste } from "./gestes"
 import { refusDuDernierAdministrateur, ROLES } from "./libelles"
@@ -61,12 +61,14 @@ export function MenuDUnMembre({ ligne, moi, nomOrganisation, toutes, actionDeLHo
   const reglage = useGeste()
   const retrait = useGeste()
   const [aRetirer, setARetirer] = useState(false)
+  const [aRetrograder, setARetrograder] = useState(false)
   const [echec, setEchec] = useState("")
   // Jamais sur sa propre ligne : l'hôte règle ailleurs ce qu'on fait de son propre compte.
   const surLui = moi.estAdmin && !ligne.soi ? actionDeLHote : undefined
   const deLHote = useActionDeLHote(surLui, ligne)
   const composables = equipesComposables(toutes, moi)
   const messages = refusDuDernierAdministrateur(nomOrganisation)
+  const bloque = moi.retraitsQuiBloquent?.includes(ligne.id) ?? false
 
   const regler = (role: "admin" | "member") => {
     // Le choix déjà servi ne change rien : aucune requête.
@@ -77,13 +79,21 @@ export function MenuDUnMembre({ ligne, moi, nomOrganisation, toutes, actionDeLHo
     const depart = ligne.soi && saisie.data.role === "member"
     reglage.envoyer({ methode: "PATCH", ressource: `members/${ligne.id}`, corps: saisie.data }, messages, { succes: depart ? apresUnDepart : undefined })
   }
+  const choisirLeRole = (role: "admin" | "member") => {
+    if (bloque && ligne.role === "admin" && role === "member") setARetrograder(true)
+    else regler(role)
+  }
+  const retrograder = () => {
+    setARetrograder(false)
+    regler("member")
+  }
   const retirer = () => {
     setARetirer(false)
     retrait.envoyer({ methode: "DELETE", ressource: `members/${ligne.id}` }, messages, { succes: apresUnDepart, refus: setEchec })
   }
 
   const items: MenuItem[] = [
-    ...(moi.estAdmin ? itemsDeReglages(ligne, regler) : []),
+    ...(moi.estAdmin ? itemsDeReglages(ligne, choisirLeRole) : []),
     ...(composables.length > 0 ? itemsDeSesEquipes(ligne, composables, bascule.basculer, bascule.enCours) : []),
     ...(moi.estAdmin
       ? [
@@ -100,7 +110,8 @@ export function MenuDUnMembre({ ligne, moi, nomOrganisation, toutes, actionDeLHo
         <DropdownMenu align="end" trigger={declencheur(ligne.nom)} items={items} />
         <EchecDuGeste erreur={reglage.erreur || bascule.erreur} />
       </span>
-      <DialogueDeRetrait nom={ligne.nom} soi={ligne.soi} nomOrganisation={nomOrganisation} open={aRetirer} onRenoncer={() => setARetirer(false)} onConfirmer={retirer} />
+      <DialogueDeRetrait nom={ligne.nom} soi={ligne.soi} bloque={bloque} nomOrganisation={nomOrganisation} open={aRetirer} onRenoncer={() => setARetirer(false)} onConfirmer={retirer} />
+      <DialogueDeRetrogradation nom={ligne.nom} nomOrganisation={nomOrganisation} open={aRetrograder} onRenoncer={() => setARetrograder(false)} onConfirmer={retrograder} />
       {deLHote.dialogue}
       <DialogueDEchec titre={`Retirer ${ligne.nom} de ${nomOrganisation}`} message={echec} onFermer={() => setEchec("")} />
     </>

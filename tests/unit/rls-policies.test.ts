@@ -189,6 +189,8 @@ ADDED.push("second_factor_orgs_select_none")
 // Les organisations de l'équipe plateforme et les connecteurs qui lui sont fermés et ses anciens (`20261229101500`) : trois lectures fermées,
 // écrites par l'outillage et la migration seuls.
 ADDED.push("platform_orgs_select_none", "former_platform_staff_select_none", "staff_closed_connectors_select_none")
+// Le blocage posé par une révocation du client (`20261231110000`) : lu de l'équipe plateforme et des administrateurs, écrit par la base seule.
+ADDED.push("platform_access_blocks_select_staff_admin")
 // Les jetons de confirmation déjà pris (`20261229133900`) : une lecture fermée (`false`) ; ses trois fonctions, au rôle du serveur,
 // la touchent seules.
 ADDED.push("confirmation_uses_select_none")
@@ -212,6 +214,7 @@ ADDED.push("provider_authorizations_select_admin", "provider_authorizations_inse
 const PLATFORM_SCOPE = [
   "admin_journal_insert_staff",
   "admin_journal_select_staff_admin",
+  "platform_access_blocks_select_staff_admin",
   "platform_grants_select_staff_admin",
   "platform_staff_select_staff",
 ]
@@ -231,6 +234,7 @@ const ROLE_REQUIRED: Record<string, string> = {
   team_members_delete_admin: "removeTeamMember (server/teams.ts): isOrgAdmin, or a lead of the team removing a member (leadsTeam)",
   org_domains_delete_admin: "removeHost (server/admin/hosts.ts): requireStaffAdmin, isStaff and isOrgAdmin",
   orgs_update_admin: "updateOrg, updateBrand, setFlag, setOpenEntry (server/admin/orgs.ts, brand.ts, flags.ts, open-entry.ts): isOrgAdmin",
+  platform_access_blocks_select_staff_admin: "listPlatformAccess (server/members.ts): requireAccessManager, isOrgAdmin or isStaff",
   platform_grants_insert_staff: "grantAccess (server/admin/grants.ts): requireStaffAdmin, isStaff and isOrgAdmin",
   platform_grants_update_revoke: "revokePlatformAccess (server/members.ts): requireAccessManager, isOrgAdmin or isStaff",
   members_insert_admin: "no service under a session (accept_invitations, join_org, signup_org, seat_org_admin are security definer): isOrgAdmin",

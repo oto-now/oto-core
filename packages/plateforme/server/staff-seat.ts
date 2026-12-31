@@ -17,6 +17,17 @@ export function staffSeatRefusal(org: string): PlatformError {
   )
 }
 
+/** Une révocation du client bloque l'équipe plateforme : ni accès ouvert, ni premier administrateur nommé. */
+export async function refuseWhileBlocked(sql: Tx, identity: Identity): Promise<void> {
+  const [row] = await sql`select 1 from platform.platform_access_blocks where org_id = ${identity.org.id} and lifted_at is null`
+  if (!row) return
+  throw new PlatformError(
+    "forbidden",
+    `An administrator of ${identity.org.slug} ended an access of the platform team: no colleague opens or renews one, nor names an administrator, until an administrator of ${identity.org.slug} allows it again in Équipes & accès. Ask them; do not work around it.`,
+    { reason: "access_blocked" },
+  )
+}
+
 /** Le refus d'inviter ou de promouvoir quelqu'un du client, hors de son premier administrateur. */
 function staffInviteRefusal(org: string): PlatformError {
   return new PlatformError(
@@ -36,6 +47,7 @@ export async function refuseStaffSeat(sql: Tx, identity: Identity, person: { use
     select platform.staff_seat_refused(${identity.org.id}, ${person.userId}, ${person.email}) as seat,
            platform.staff_invite_refused(${identity.org.id}, ${person.email}, ${person.role}) as invite`
   if (row?.seat !== false) throw staffSeatRefusal(identity.org.slug)
+  if (row.invite !== false) await refuseWhileBlocked(sql, identity)
   if (row.invite !== false) throw staffInviteRefusal(identity.org.slug)
 }
 

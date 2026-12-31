@@ -22,7 +22,7 @@ import { memberDirectory, sameEmail, teamRoster, type DirectoryEntry, type Roste
 import { boundedList, inTransaction, PlatformError } from "./errors"
 import type { Identity } from "./identity"
 import { listInvitations, registerInvitation, revokeInvitation } from "./invitations"
-import { listMembers, removeMember, requireAdmin, updateMember } from "./members"
+import { listMembers, listPlatformAccess, removeMember, requireAdmin, updateMember } from "./members"
 import { openInvitation, setPending, type OpenInvitation } from "./pending-members"
 import { addTeamMember, createTeam, removeTeamMember } from "./teams"
 
@@ -274,6 +274,10 @@ async function remove(context: FunctionContext, email: string): Promise<Function
   }
 }
 
+/** Retirer quelqu'un de l'équipe plateforme la bloque (`platform_access_blocks`) : dit avant de confirmer. */
+const BLOCKS_PLATFORM_TEAM =
+  " They are or were of the platform team: once they are removed, that team can open no access here until an administrator allows it again in Équipes & accès."
+
 export const memberRemove = defineFunction({
   name: "member.remove",
   connector: "member",
@@ -295,8 +299,10 @@ export const memberRemove = defineFunction({
     }
     requireAdmin(context.identity, "remove a member")
     const teams = slugsOf(directory.teams, teamIdsOf(directory, found.person.userId))
+    const { decides, addedByStaff } = await listPlatformAccess(context.db, context.identity)
+    const blocks = decides && addedByStaff.some((member) => member.via === "staff" && member.userId === found.person.userId)
     return {
-      text: `Remove ${found.person.name} <${args.member}> from ${context.identity.org.name}: they leave ${teams.length > 0 ? teams.join(", ") : "no team"} and lose every access.`,
+      text: `Remove ${found.person.name} <${args.member}> from ${context.identity.org.name}: they leave ${teams.length > 0 ? teams.join(", ") : "no team"} and lose every access.${blocks ? BLOCKS_PLATFORM_TEAM : ""}`,
       data: { email: args.member, name: found.person.name, status: "active", teams },
     }
   },

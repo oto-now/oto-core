@@ -251,6 +251,42 @@ describe("member gestures (AC6 to AC9)", () => {
     expect(envoi()).toMatchObject({ url: `/api/platform/members/${ADA}`, methode: "DELETE" })
   })
 
+  it("should ask before taking the administrator role from someone of the team, and from no one else", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(reponse(200, { data: { member: {} } })))
+    const [ada, claire] = MEMBRES
+    const membres = { data: [ada, { ...claire, role: "admin" as const }] }
+    const place = { userId: CLAIRE, name: "Claire Morel", email: "claire@demo.test", role: "admin" as const, via: "staff" as const, invitedByName: null, joinedAt: null }
+    const acces = (decides: boolean) => ({ data: { accesses: [], addedByStaff: [place], block: null, decides } })
+    const titre = "Retirer à Claire Morel le rôle d'administrateur ?"
+
+    rendre({ membres, accesPlateforme: acces(true) })
+    choisir("Gérer Claire Morel", "menuitemradio", "Membre")
+    const question = dialogue(titre)
+    expect([...question.getAllByRole("paragraph")].map((phrase) => phrase.textContent)).toEqual([
+      "Claire Morel restera membre de Démo, sans les droits d'administrateur.",
+      "Claire Morel est ou a été de l'équipe Oto : après ce changement, l'équipe Oto ne pourra plus s'ouvrir d'accès depuis oto.now sans votre autorisation.",
+      "Si un accès de Claire Morel est en cours, il se ferme aussi.",
+    ])
+    fireEvent.click(question.getByRole("button", { name: "Annuler" }))
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: titre })).toBeNull())
+    expect(fetchMock).not.toHaveBeenCalled()
+
+    choisir("Gérer Claire Morel", "menuitemradio", "Membre")
+    fireEvent.click(dialogue(titre).getByRole("button", { name: "Retirer le rôle d'administrateur" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    expect(envoi()).toEqual({ url: `/api/platform/members/${CLAIRE}`, methode: "PATCH", corps: { role: "member" } })
+
+    // Une personne hors de l'équipe, quelqu'un de l'équipe qui regarde, et une promotion : aucun ne bloque, aucun ne se confirme.
+    const sansQuestion: Partial<EcranEquipesProps>[] = [{ membres }, { membres, accesPlateforme: acces(false) }, { accesPlateforme: acces(true) }]
+    for (const [rang, props] of sansQuestion.entries()) {
+      cleanup()
+      rendre(props)
+      choisir("Gérer Claire Morel", "menuitemradio", rang === 2 ? "Administrateur" : "Membre")
+      expect(screen.queryByRole("dialog", { name: titre })).toBeNull()
+      await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(rang + 2))
+    }
+  })
+
   it("should say in a second dialog that the last administrator of the organisation stays (AC9)", async () => {
     fetchMock.mockResolvedValue(refus(409, "conflict", "last_admin"))
     rendre()
@@ -849,6 +885,8 @@ describe("platform access gesture (AC18)", () => {
     const acces = {
       accesses: [{ id: "a1", userId: "u1", name: "Paul Staff", email: "paul@editeur.test", grantedAt: "2026-09-01T09:00:00Z", grantedByName: null, expiresAt: null, open: true, revokedAt: null, revokedByName: null, reason: null }],
       addedByStaff: [],
+      block: null,
+      decides: true,
     }
     render(
       <CoquilleOto pleinePage>
@@ -861,7 +899,7 @@ describe("platform access gesture (AC18)", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: "Révoquer l'accès (Paul Staff)" }))
-    expect(screen.getByText("Révoquer l'accès de Paul Staff à Démo ? Cette personne n'y entrera plus par cet accès.")).toBeInTheDocument()
+    expect(screen.getByText("Révoquer l'accès de Paul Staff à Démo ? Cette personne n'y entrera plus par cet accès. L'équipe Oto ne pourra plus s'en ouvrir depuis oto.now sans votre autorisation.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Révoquer l'accès" }))
 
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))

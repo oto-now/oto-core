@@ -13,7 +13,7 @@ import { ActionPlateforme } from "../components/action-plateforme"
 import { Badge } from "../ds/react/primitives"
 import { dateLisible } from "../format/dates"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
-import { motifDAcces } from "./libelles"
+import { motifDAcces, pluriel } from "./libelles"
 import { TableauFixe } from "./tableau-fixe"
 
 /** Le titre du tableau, qui reçoit le focus quand « Révoquer l'accès » part avec la relecture. */
@@ -50,7 +50,7 @@ function etatDe(acces: PlatformAccessView) {
   )
 }
 
-function cellulesDAcces(acces: PlatformAccessView, nomOrganisation: string) {
+function cellulesDAcces(acces: PlatformAccessView, nomOrganisation: string, decide: boolean) {
   const motif = motifDAcces(acces.reason)
   return [
     <span key="personne" className="flex flex-col">
@@ -68,7 +68,7 @@ function cellulesDAcces(acces: PlatformAccessView, nomOrganisation: string) {
         nomAccessible={`Révoquer l'accès (${porteur(acces)})`}
         requete={{ methode: "POST", ressource: `platform-access/${acces.id}/revoke`, corps: {} }}
         confirmation={{
-          question: `Révoquer l'accès de ${porteur(acces)} à ${nomOrganisation} ? Cette personne n'y entrera plus par cet accès.`,
+          question: `Révoquer l'accès de ${porteur(acces)} à ${nomOrganisation} ? Cette personne n'y entrera plus par cet accès.${decide ? " L'équipe Oto ne pourra plus s'en ouvrir depuis oto.now sans votre autorisation." : ""}`,
           libelleConfirmer: "Révoquer l'accès",
         }}
         ancre={ANCRE_DES_ACCES}
@@ -92,7 +92,7 @@ function AjoutesParLeStaff({ membres, nomOrganisation }: { membres: StaffAddedMe
       <h2 id={TITRE_DES_AJOUTS} className="oto-label">
         Membres de l&apos;équipe Oto, ou invités par elle
       </h2>
-      <p className="oto-caption">{`Pour qu'une personne n'entre plus dans ${nomOrganisation}, retirez-la des membres, puis révoquez son accès s'il est en cours.`}</p>
+      <p className="oto-caption">{`Pour qu'une personne n'entre plus dans ${nomOrganisation}, retirez-la des membres : son accès en cours se ferme aussi.`}</p>
       <ul className="oto-row-list" data-rules="">
         {membres.map((membre) => (
           <li key={membre.userId} className="oto-row">{`${membre.name} (${membre.email}) : ${ajout(membre)}`}</li>
@@ -102,15 +102,36 @@ function AjoutesParLeStaff({ membres, nomOrganisation }: { membres: StaffAddedMe
   )
 }
 
+/** Après une révocation du client : ce qui est fermé, ce qui reste ouvert, et le geste qui autorise de nouveau. */
+function Blocage({ block, enCours, decide }: { block: NonNullable<PlatformAccessOverview["block"]>; enCours: number; decide: boolean }) {
+  const reste = enCours === 0 ? "Aucun accès n'est en cours." : `${pluriel(enCours, "accès est encore", "accès sont encore")} en cours : révoquez-${enCours > 1 ? "les" : "le"} pour y mettre fin.`
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <p>{`Depuis le ${dateLisible(block.since) ?? "?"}, l'équipe Oto ne peut plus s'ouvrir d'accès depuis oto.now sans votre autorisation. ${reste}`}</p>
+      {decide && (
+        <ActionPlateforme
+          libelle="Autoriser de nouveau l'équipe Oto"
+          nomAccessible="Autoriser de nouveau l'équipe Oto"
+          requete={{ methode: "POST", ressource: "platform-access/allow", corps: {} }}
+          confirmation={{ question: "Autoriser l'équipe Oto à s'ouvrir de nouveau des accès, de 7 jours et motivés ? Aucun ne s'ouvre maintenant.", libelleConfirmer: "Autoriser" }}
+          ancre={ANCRE_DES_ACCES}
+          taille="sm"
+        />
+      )}
+    </div>
+  )
+}
+
 export function AccesPlateforme({ resultat, nomOrganisation, Lien, ici }: AccesPlateformeProps) {
   if (resultat.error !== undefined) return <ErreurDeLecture message={resultat.error} href={ici} Lien={Lien} />
-  const { accesses, addedByStaff } = resultat.data
+  const { accesses, addedByStaff, block, decides } = resultat.data
   return (
     <div className="flex flex-col gap-6">
       <section className="flex flex-col gap-2">
         <h2 id={ANCRE_DES_ACCES} tabIndex={-1} className="oto-label">
           {`Accès de l'équipe Oto à ${nomOrganisation}`}
         </h2>
+        {block && <Blocage block={block} enCours={accesses.filter((acces) => acces.open).length} decide={decides} />}
         {accesses.length === 0 ? (
           <p>{`Aucun accès de l'équipe Oto n'a été accordé à ${nomOrganisation}.`}</p>
         ) : (
@@ -118,7 +139,7 @@ export function AccesPlateforme({ resultat, nomOrganisation, Lien, ici }: AccesP
             nommePar={ANCRE_DES_ACCES}
             etroit="cards"
             entetes={["Personne", "Accord", "État", "Action"]}
-            lignes={accesses.map((acces) => ({ cle: acces.id, cellules: cellulesDAcces(acces, nomOrganisation) }))}
+            lignes={accesses.map((acces) => ({ cle: acces.id, cellules: cellulesDAcces(acces, nomOrganisation, decides) }))}
           />
         )}
       </section>

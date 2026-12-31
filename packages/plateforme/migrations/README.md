@@ -1169,6 +1169,10 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   nouveau code serve** : sans elle, aucun compte de connecteur ne se lit. Un paquet plus ancien marche avec, sauf
   `org export`, qui refuse une table qu'il ne connaît pas, et tant qu'aucune organisation n'a d'application : il
   renouvellerait ses comptes par celle de l'hôte. 5 s d'attente d'un verrou au plus. Rollback dans le fichier.
+- `20261231110000_platform_revocation_du_client.sql` (non publiée) : une révocation faite par le client bloque toute ouverture
+  d'accès de l'équipe plateforme (`platform_access_blocks`), jusqu'à `allow_platform_access` ; retirer ou rétrograder une
+  personne ferme ses accès. Reprend les révocations d'avant, sauf où un accès a été ouvert depuis. À appliquer avant le
+  paquet, dont l'écran des accès échoue sans elle ; le paquet précédent continue de servir. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 

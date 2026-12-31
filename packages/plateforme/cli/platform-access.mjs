@@ -3,7 +3,7 @@
  * l'outillage de l'hôte, sur une connexion d'administration. `open` rouvre un accès échu : personne ne peut le faire de
  * l'application quand plus aucun collègue n'a d'accès en cours, et ce geste-là ne passe donc que par qui tient la base.
  * `date` donne une échéance aux accès ouverts avant elles : un geste à part de la migration, pour que rien ne se ferme
- * sans être décidé. `own-org` marque une organisation de l'équipe elle-même, où ses membres prennent place. `count` :
+ * sans être décidé. `allow` lève, sur la demande écrite du client, le blocage que sa révocation a posé. `own-org` marque une organisation de l'équipe elle-même, où ses membres prennent place. `count` :
  * l'inventaire, en nombres et en dates, sans nom ni identifiant, en lecture seule.
  * Sans `--yes`, la commande dit ce qu'elle ferait et n'écrit rien ; avec `--yes`, au nom d'un membre de l'équipe
  * (`--by`), elle écrit, et l'inscrit au journal d'administration dans la même transaction. Rien du mot de passe de l'URL
@@ -16,6 +16,15 @@ import { sslOption } from './ssl-option.mjs'
 
 /** Un refus dit à l'opérateur : rien n'est écrit. */
 export class AccessRefusal extends Error {}
+
+/** Le blocage en cours, posé par le client, et s'il a un administrateur étranger à l'équipe plateforme, présente ou passée. */
+async function blockOf(tx, org) {
+  const [block] = await tx`
+    select b.id, to_char(b.blocked_at at time zone 'UTC', 'YYYY-MM-DD') as since,
+           exists (select 1 from platform.members m where m.org_id = b.org_id and m.role = 'admin' and not platform.was_or_is_staff(m.user_id)) as admin
+      from platform.platform_access_blocks b where b.org_id = ${org.id} and b.lifted_at is null for update of b`
+  return block
+}
 
 const line = (staff, op, rest) => ({ user_id: staff, method: 'cli', tool: 'access', op, ...rest })
 
@@ -37,6 +46,8 @@ export async function openAccess(sql, { org: slug, email, reason, by, apply }) {
       select expires_at is null or expires_at > now() as open from platform.platform_grants
        where org_id = ${org.id} and user_id = ${user} and revoked_at is null for update`
     const state = !current ? 'aucun accès en cours' : current.open ? 'accès en cours, remplacé' : 'accès échu, remplacé'
+    const block = await blockOf(tx, org)
+    if (block) throw new AccessRefusal(`un administrateur de ${slug} a mis fin à un accès : lui demander d'autoriser de nouveau l'équipe dans l'application ; sans administrateur chez lui, access allow --request <sa demande écrite>`)
     if (!apply) return `access open : ${slug}, ${state} : rien n'est écrit sans --yes.`
     const staff = await staffOf(tx, by ?? '')
     await tx`update platform.platform_grants set revoked_at = now(), revoked_by = ${staff} where org_id = ${org.id} and user_id = ${user} and revoked_at is null`
@@ -45,6 +56,26 @@ export async function openAccess(sql, { org: slug, email, reason, by, apply }) {
       returning to_char(expires_at at time zone 'UTC', 'YYYY-MM-DD HH24:MI') as until`
     await tx`insert into platform.admin_journal ${tx(line(staff, 'open', { org_id: org.id, target: `org:${slug}`, args: tx.json({ reason: why }) }))}`
     return `access open : ${slug}, ${state} ; ouvert jusqu'au ${opened.until} UTC.`
+  })
+}
+
+/**
+ * Lève le blocage posé par une révocation du client, sur sa demande écrite (`--request` : où la lire). Pour un client sans
+ * administrateur : sinon refusé, c'est à lui de le faire dans l'application. N'ouvre aucun accès.
+ */
+export async function allowAccess(sql, { org: slug, request, by, apply }) {
+  const reference = (request ?? '').trim()
+  if (!reference || reference.length > 500) throw new AccessRefusal('la référence de la demande écrite du client tient en 1 à 500 caractères')
+  return sql.begin(async (tx) => {
+    const org = await orgOf(tx, slug)
+    const block = await blockOf(tx, org)
+    if (!block) return `access allow : ${slug} n'est pas bloquée, rien n'est changé.`
+    if (block.admin) throw new AccessRefusal(`${slug} a un administrateur chez le client : c'est à lui d'autoriser de nouveau l'équipe, dans l'application`)
+    if (!apply) return `access allow : ${slug}, bloquée par le client depuis le ${block.since}, serait débloquée : rien n'est écrit sans --yes.`
+    const staff = await staffOf(tx, by ?? '')
+    await tx`update platform.platform_access_blocks set lifted_at = now(), lifted_by = ${staff}, lifted_request = ${reference} where id = ${block.id}`
+    await tx`insert into platform.admin_journal ${tx(line(staff, 'allow', { org_id: org.id, target: `org:${slug}`, args: tx.json({ request: reference }) }))}`
+    return `access allow : ${slug} débloquée ; aucun accès n'est ouvert.`
   })
 }
 
@@ -86,16 +117,23 @@ export async function leaveStaff(sql, { email, by, apply }) {
   })
 }
 
-/** Marque une organisation comme celle de l'équipe plateforme. */
-export async function markOwnOrg(sql, { org: slug, by, apply }) {
+/**
+ * Marque une organisation comme celle de l'équipe plateforme. Un blocage en cours y est peut-être la décision d'un client : il
+ * se dit, et ne se lève qu'avec `--lift-block`.
+ */
+export async function markOwnOrg(sql, { org: slug, by, apply, 'lift-block': lift = false }) {
   return sql.begin(async (tx) => {
     const org = await orgOf(tx, slug)
-    if (!apply) return `access own-org : ${slug} deviendrait une organisation de l'équipe plateforme : rien n'est écrit sans --yes.`
+    const block = await blockOf(tx, org)
+    const blocked = block && `un blocage y est en cours depuis le ${block.since}, ${block.admin ? "et elle a un administrateur étranger à l'équipe" : "sans administrateur étranger à l'équipe"}`
+    if (!apply) return `access own-org : ${slug} deviendrait une organisation de l'équipe plateforme${blocked ? ` ; ${blocked} : à lever par --lift-block si elle est bien à l'équipe` : ''} : rien n'est écrit sans --yes.`
+    if (blocked && !lift) throw new AccessRefusal(`${slug} : ${blocked} ; --lift-block le lève, seulement si l'organisation est bien à l'équipe`)
     const staff = await staffOf(tx, by ?? '')
     const added = await tx`insert into platform.platform_orgs (org_id) values (${org.id}) on conflict do nothing returning org_id`
     if (!added.length) return `access own-org : ${slug} l'était déjà, rien n'est changé.`
-    await tx`insert into platform.admin_journal ${tx(line(staff, 'own_org', { org_id: org.id, target: `org:${slug}` }))}`
-    return `access own-org : ${slug} est une organisation de l'équipe plateforme.`
+    if (block) await tx`update platform.platform_access_blocks set lifted_at = now(), lifted_by = ${staff}, lifted_request = 'access own-org --lift-block' where id = ${block.id}`
+    await tx`insert into platform.admin_journal ${tx(line(staff, 'own_org', { org_id: org.id, target: `org:${slug}`, args: tx.json({ lifted_block: Boolean(block) }) }))}`
+    return `access own-org : ${slug} est une organisation de l'équipe plateforme${block ? ', son blocage est levé' : ''}.`
   })
 }
 
@@ -123,7 +161,7 @@ export async function countAccesses(sql) {
   return Object.entries(row).map(([name, value]) => `${name.replaceAll('_', ' ')} : ${value ?? 'aucun'}`).join('\n')
 }
 
-const COMMANDS = { open: openAccess, date: dateAccesses, leave: leaveStaff, 'own-org': markOwnOrg, count: countAccesses }
+const COMMANDS = { open: openAccess, allow: allowAccess, date: dateAccesses, leave: leaveStaff, 'own-org': markOwnOrg, count: countAccesses }
 
 /** La commande. Rend le code de sortie : 0 fait ou à faire, 1 refusé ou en échec (message sur `printError`). */
 export async function accessCommand({ dbUrl, subcommand, yes, print, printError, connect = postgres, ...request }) {

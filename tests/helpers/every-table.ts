@@ -25,6 +25,7 @@ export async function seedEveryTable(fx: SqlFixtures, org: SqlReferenceOrg, staf
   await admin`insert into platform.node_aliases (org_id, old_path, node_id) values (${org.org.id}, 'support/offre', ${page})`
   await admin`insert into platform.second_factor_orgs (org_id) values (${org.org.id})`
   await admin`insert into platform.platform_orgs (org_id) values (${org.org.id})`
+  await admin`insert into platform.platform_access_blocks (org_id, blocked_by, origin, lifted_at) values (${org.org.id}, ${claire.id}, 'access', now())`
   await admin`insert into platform.node_shares (org_id, node_id, created_by) values (${org.org.id}, ${page}, ${claire.id})`
   await admin`insert into platform.node_views (org_id, node_id, user_id) values (${org.org.id}, ${page}, ${claire.id})`
   await admin`insert into platform.node_favorites (org_id, user_id, node_id) values (${org.org.id}, ${claire.id}, ${page})`

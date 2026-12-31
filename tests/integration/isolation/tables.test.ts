@@ -27,7 +27,7 @@ const SUITE = "isolation of two organisations, table by table"
  * Portée plateforme (architecture § 4, RLS ; HN-E01S08-3) : toute l'équipe plateforme lit les accès
  * plateforme et le journal admin de toute organisation. `p` y lit donc les lignes de B (HN-E09S05-9).
  */
-const PLATFORM_SCOPE = ["platform_grants", "admin_journal"]
+const PLATFORM_SCOPE = ["platform_grants", "platform_access_blocks", "admin_journal"]
 
 /**
  * Portée plateforme en écriture (architecture § 4 : « staff, ses lignes » ; HN-E09S05-9) : la policy

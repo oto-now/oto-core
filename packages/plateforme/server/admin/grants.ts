@@ -12,6 +12,7 @@ import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { listPlatformAccess, revokePlatformAccess } from "../members"
+import { refuseWhileBlocked } from "../staff-seat"
 import { findStaff, requireStaffAdmin } from "./context"
 
 /** Un accès ouvert, ses dates en texte comme PostgREST les rendait (`to_json`). */
@@ -32,9 +33,12 @@ export async function grantAccess(db: PlatformDb, identity: Identity, input: unk
   requireStaffAdmin(identity, "grant_access")
   const { email, reason } = parsed.data
   const colleague = await findStaff(db, email)
-  const [granted] = await inTransaction(db, "grantAccess: open_platform_access", (sql) => sql<GrantRow[]>`
+  const [granted] = await inTransaction(db, "grantAccess: open_platform_access", async (sql) => {
+    await refuseWhileBlocked(sql, identity)
+    return sql<GrantRow[]>`
     select id, to_json(granted_at) #>> '{}' as granted_at, to_json(expires_at) #>> '{}' as expires_at, renewed
-      from platform.open_platform_access(${identity.org.id}, ${colleague.userId}, ${reason})`)
+      from platform.open_platform_access(${identity.org.id}, ${colleague.userId}, ${reason})`
+  })
   if (!granted) throw new PlatformError("internal", "Internal error.")
   return { id: granted.id, email, grantedAt: granted.granted_at, expiresAt: granted.expires_at, renewed: granted.renewed }
 }

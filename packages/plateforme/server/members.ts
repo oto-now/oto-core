@@ -243,8 +243,8 @@ async function addedByStaff(
  */
 export async function listPlatformAccess(db: PlatformDb, identity: Identity): Promise<PlatformAccessOverview> {
   requireAccessManager(identity, "see the platform accesses")
-  const { grants, people, staffAdded } = await inTransaction(db, "listPlatformAccess", async (sql) => {
-    const [grants, directory] = await Promise.all([
+  const { grants, people, staffAdded, block } = await inTransaction(db, "listPlatformAccess", async (sql) => {
+    const [grants, directory, [block]] = await Promise.all([
       // Les dates comme PostgREST les écrivait (`to_json`) : les écrans et le MCP admin les lisent en texte.
       sql<GrantRow[]>`
         select g.id, g.user_id, g.granted_by, to_json(g.granted_at) #>> '{}' as granted_at,
@@ -255,12 +255,15 @@ export async function listPlatformAccess(db: PlatformDb, identity: Identity): Pr
          where g.org_id = ${identity.org.id}
          order by g.granted_at desc`,
       memberDirectory(db, identity.org.id),
+      sql<{ since: string; by: string | null }[]>`
+        select to_json(b.blocked_at) #>> '{}' as since, b.blocked_by as by from platform.platform_access_blocks b
+         where b.org_id = ${identity.org.id} and b.lifted_at is null`,
     ])
     const people = await platformPeople(sql, identity, directory)
     // `invitations` se lit par l'administrateur, pas par le reste de l'équipe plateforme (architecture
     // § 4) : à un membre du staff sans accès en cours, une liste vide, sans lire la table.
     const staffAdded = isOrgAdmin(identity) ? await addedByStaff(sql, identity, { grants, directory, people }) : []
-    return { grants, people, staffAdded }
+    return { grants, people, staffAdded, block }
   })
   const nameOf = (userId: string | null) => (userId ? (people.get(userId)?.name ?? null) : null)
 
@@ -279,7 +282,25 @@ export async function listPlatformAccess(db: PlatformDb, identity: Identity): Pr
       reason: grant.reason,
     }))
     .sort((a, b) => Number(!a.open) - Number(!b.open))
-  return { accesses, addedByStaff: staffAdded }
+  return {
+    accesses,
+    addedByStaff: staffAdded,
+    block: block ? { since: block.since, byName: nameOf(block.by) } : null,
+    decides: isOrgAdmin(identity) && !identity.isStaff,
+  }
+}
+
+/**
+ * Un administrateur du client autorise de nouveau l'équipe plateforme à ouvrir un accès, après une révocation
+ * (`platform_access_blocks`). Rien ne s'ouvre. Refusé à l'équipe plateforme, présente ou passée (la base juge le passé).
+ */
+export async function allowPlatformAccess(db: PlatformDb, identity: Identity): Promise<Mutation<{ allowed: boolean }>> {
+  requireAdmin(identity, "allow the platform team again")
+  if (identity.isStaff) throw new PlatformError("forbidden", `Only an administrator of ${identity.org.name} who is not of the platform team can allow it again.`, { reason: "access_blocked" })
+  return inTransaction(db, "allowPlatformAccess", async (sql) => {
+    const [row] = await sql<{ allowed: boolean }[]>`select platform.allow_platform_access(${identity.org.id}) as allowed`
+    return { data: { allowed: row?.allowed === true }, target: identity.org.slug, teamId: null }
+  })
 }
 
 /**

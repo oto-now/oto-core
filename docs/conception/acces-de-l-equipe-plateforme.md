@@ -66,8 +66,29 @@ ni pour qui a quitté l'équipe. Un accès sans place ne met personne dans cette
 Dans « Équipes & accès », sous la liste des membres, une section montre à qui administre l'organisation tous les accès de l'équipe
 Oto, en cours et terminés : la personne, qui l'a accordé, le motif, le début et la fin. Il met fin à un accès en cours. Le droit existait
 (`listPlatformAccess`, `revokePlatformAccess`) ; l'écran le sert. Le motif se lit donc par le client. Au-dessous, les membres de
-l'équipe et ceux qu'elle a invités : pour qu'une personne n'entre plus, la retirer des membres, puis révoquer son accès. Un membre qui
+l'équipe et ceux qu'elle a invités : pour qu'une personne n'entre plus, la retirer des membres, ce qui ferme aussi son accès. Un membre qui
 n'administre pas ne voit pas la section. Pas d'onglet à part (décidé par JB le 29/12/2026).
+
+### Une révocation du client tient
+
+- **Ce qui bloque**, fait par quelqu'un qui n'est ni n'a été de l'équipe plateforme : fermer un accès en cours ; retirer une
+  personne de l'équipe, présente ou passée, ou lui ôter le rôle `admin`, accès en cours ou non. Le blocage
+  (`platform_access_blocks`) vaut pour toute l'équipe et toute l'organisation : viser la personne révoquée laisserait un
+  collègue rouvrir pour elle. Une échéance, un renouvellement, une fermeture par l'équipe ou sans auteur ne bloquent rien.
+- **Retirer une personne, ou lui retirer le rôle `admin`, ferme ses accès en cours**, dans la même transaction
+  (`members_close_accesses`) : un accès rend les droits d'administrateur. La
+  confirmation du retrait dit qu'il bloque ; ôter le rôle `admin` à une personne de l'équipe se confirme aussi, et le dit.
+  Tout autre changement de rôle part sans question.
+- **Pendant le blocage**, aucun accès ne s'ouvre ni ne se renouvelle, par aucune voie : la règle est jugée à l'ajout de la
+  ligne (`platform_grants_block`), sous le verrou que prend aussi la révocation. L'équipe n'invite pas non plus de premier
+  administrateur. Les autres accès en cours vont jusqu'à leur fin, et l'écran dit combien il en reste.
+- **Qui lève** : un administrateur du client, dans l'écran (`allow_platform_access`) ; jamais quelqu'un de l'équipe, présent
+  ou passé. Un client sans administrateur le demande par écrit : `oto-platform access allow --request`, avec l'accord du
+  responsable de l'hôte, inscrit au journal d'administration et refusé dès qu'un administrateur du client est en place.
+  `access own-org` ne lève un blocage qu'avec `--lift-block`, et le journal le garde. Aucun passage en force pour une urgence.
+- Une place gardée fait toujours entrer son titulaire, et la connexion d'administration contourne tout : ne jamais écrire que
+  l'équipe « ne peut plus entrer ». Un transfert d'organisation entre deux hôtes n'emporte pas le blocage ; l'archive de
+  l'organisation le dit.
 
 ### Les connecteurs fermés
 

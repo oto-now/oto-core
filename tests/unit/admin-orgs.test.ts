@@ -292,9 +292,14 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
   })
 
   describe("name an administrator (add_admin, 2026-10-14)", () => {
-    /** Sam n'a qu'un accès à acme dans la graine : sa ligne `members` part après le test. */
+    /** Sam n'a qu'un accès à acme dans la graine : sa ligne `members` part après le test, et l'accès que ce retrait ferme revient. */
     function forgetSamMemberOfAcme(): void {
-      undo.push(() => seed.admin`delete from platform.members where org_id = ${admin.orgs.acme.id} and user_id = ${admin.persons.sam.id}`)
+      undo.push(async () => {
+        const [org, sam] = [admin.orgs.acme.id, admin.persons.sam.id]
+        const open = await seed.admin<{ id: string }[]>`select id from platform.platform_grants where org_id = ${org} and user_id = ${sam} and revoked_at is null`
+        await seed.admin`delete from platform.members where org_id = ${org} and user_id = ${sam}`
+        await seed.admin`update platform.platform_grants set revoked_at = null, revoked_by = null where id in ${seed.admin(open.map((row) => row.id))}`
+      })
     }
 
     it("should make the caller a member with the admin role in an organisation of the platform team, refused at a client's", async () => {

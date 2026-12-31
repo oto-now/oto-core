@@ -193,6 +193,8 @@ describe.skipIf(!sqlConfigured || privatePending)(
       // Même limite (HN-E05S03-36) : entré par cet accès, sans ligne `members`, le staff qui le révoque
       // n'est plus de l'organisation quand la porte écrit l'issue ; la ligne « commencé », écrite avant le geste, reste.
       it("should revoke one's own access with 200, the outcome's line refused by the RLS, the started one kept (HN-E05S03-36)", async () => {
+        // Ada a mis fin à un accès dans l'essai d'avant : son blocage part, pour en ouvrir un autre.
+        await admin`delete from platform.platform_access_blocks where org_id = ${o.org.id}`
         const grant = await fx.grantPlatformAccess(o.org.id, staff.id, staff.id)
         tokens.set("sam", (await fx.sessionFor(staff)).accessToken)
         const erreurs = vi.spyOn(console, "error").mockImplementation(() => {})

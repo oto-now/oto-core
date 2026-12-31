@@ -77,7 +77,7 @@ beforeEach(() => {
   vi.mocked(invitationOptions).mockResolvedValue({ roles: ["member", "admin"], teams: [], teamRequired: false })
   vi.mocked(listTeams).mockResolvedValue([])
   vi.mocked(listRuledNodes).mockResolvedValue([])
-  vi.mocked(listPlatformAccess).mockResolvedValue({ accesses: [], addedByStaff: [] })
+  vi.mocked(listPlatformAccess).mockResolvedValue({ accesses: [], addedByStaff: [], block: null, decides: true })
 })
 
 afterEach(() => {

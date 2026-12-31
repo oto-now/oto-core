@@ -284,6 +284,8 @@ describe("EcranEquipes people table (AC4 to AC7, AC-d1)", () => {
           { ...acces, id: "a3", open: false, revokedAt: "2026-12-03T09:00:00Z", revokedByName: "Ada Martin" },
         ],
         addedByStaff: [],
+        block: null,
+        decides: true,
       },
     }
 
@@ -300,13 +302,37 @@ describe("EcranEquipes people table (AC4 to AC7, AC-d1)", () => {
       expect(screen.getAllByRole("button", { name: /^Révoquer l'accès/ })).toHaveLength(1)
     })
 
-    it("should say that an access has no end date, and the two gestures that keep a seated person out, in order", () => {
-      const sansFin = { accesses: [{ ...acces, id: "a1", expiresAt: null }], addedByStaff: [{ userId: "u1", name: "Paul Staff", email: "paul@editeur.test", role: "admin" as const, via: "staff" as const, invitedByName: null, joinedAt: null }] }
+    it("should say that an access has no end date, and how to keep a seated person out", () => {
+      const sansFin = { accesses: [{ ...acces, id: "a1", expiresAt: null }], addedByStaff: [{ userId: "u1", name: "Paul Staff", email: "paul@editeur.test", role: "admin" as const, via: "staff" as const, invitedByName: null, joinedAt: null }], block: null, decides: true }
       rendre({ accesPlateforme: { data: sansFin } })
 
       expect(lignes("Accès de l'équipe Oto à Démo").map(cellules)[0]?.join(" ")).toMatch(/En cours.*sans date de fin/)
-      expect(screen.getByText("Pour qu'une personne n'entre plus dans Démo, retirez-la des membres, puis révoquez son accès s'il est en cours.")).toBeInTheDocument()
+      expect(screen.getByText("Pour qu'une personne n'entre plus dans Démo, retirez-la des membres : son accès en cours se ferme aussi.")).toBeInTheDocument()
       expect(screen.getByText("Paul Staff (paul@editeur.test) : de l'équipe Oto, actuelle ou passée")).toBeInTheDocument()
+    })
+
+    it("should say, before removing someone of the team, that it can open no more access, to the client only", () => {
+      const phrase = "Claire Morel est ou a été de l'équipe Oto : après ce retrait, l'équipe Oto ne pourra plus s'ouvrir d'accès depuis oto.now sans votre autorisation."
+      const equipe = { ...ACCES.data, addedByStaff: [{ userId: CLAIRE, name: "Claire Morel", email: "claire@demo.test", role: "admin" as const, via: "staff" as const, invitedByName: null, joinedAt: null }] }
+      for (const [decides, vu] of [[true, 1], [false, 0]] as const) {
+        rendre({ accesPlateforme: { data: { ...equipe, decides } } })
+        fireEvent.click(screen.getByRole("button", { name: "Gérer Claire Morel" }))
+        fireEvent.click(screen.getByRole("menuitem", { name: "Retirer de Démo" }))
+        expect(screen.queryAllByText(phrase)).toHaveLength(vu)
+        expect(within(screen.getByRole("dialog", { name: "Retirer Claire Morel ?" })).queryAllByText("Si un accès de Claire Morel est en cours, il se ferme aussi.")).toHaveLength(vu)
+        cleanup()
+      }
+    })
+
+    it("should say, once the client ended an access, what stays open and how to allow the team again, to the client only", () => {
+      const block = { since: "2026-12-10T09:00:00Z", byName: "Ada Martin" }
+      rendre({ accesPlateforme: { data: { ...ACCES.data, block } } })
+      expect(screen.getByText("Depuis le 10 décembre 2026, l'équipe Oto ne peut plus s'ouvrir d'accès depuis oto.now sans votre autorisation. 1 accès est encore en cours : révoquez-le pour y mettre fin.")).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Autoriser de nouveau l'équipe Oto" })).toBeInTheDocument()
+      cleanup()
+
+      rendre({ accesPlateforme: { data: { ...ACCES.data, block, decides: false } } })
+      expect(screen.queryByRole("button", { name: "Autoriser de nouveau l'équipe Oto" })).toBeNull()
     })
 
     it("should show nothing of them to a member who does not administer, even when the host passes them", () => {

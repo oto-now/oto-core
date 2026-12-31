@@ -20,9 +20,10 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform org export [--db-url <url>] --org <slug> --out <dossier> --by <email> --public-key <fichier> --contact <adresse> [--reason <motif>] [--request <référence>] [--private-space <email>] [--dry-run] [--without-storage]
         oto-platform org import [--db-url <url>] --in <dossier> --org <slug> --prefix <préfixe> [--name <nom>] [--admin <email> …] [--yes --by <email>] [--without-storage]
         oto-platform access open [--db-url <url>] --org <slug> --email <collègue> --reason <motif> [--yes --by <email>]
+        oto-platform access allow [--db-url <url>] --org <slug> --request <référence> [--yes --by <email>]
         oto-platform access date [--db-url <url>] [--yes --by <email>]
         oto-platform access leave [--db-url <url>] --email <collègue> [--yes --by <email>]
-        oto-platform access own-org [--db-url <url>] --org <slug> [--yes --by <email>]
+        oto-platform access own-org [--db-url <url>] --org <slug> [--lift-block] [--yes --by <email>]
         oto-platform access count [--db-url <url>]
         oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
         oto-platform grants check [--strict]
@@ -249,11 +250,15 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     --by               email d'un membre de l'équipe plateforme (platform_staff) ; exigé avec --yes
     --without-storage  hôte sans stockage ; refusé si l'export porte un fichier joint
 
-  access open|date|leave|own-org|count
+  access open|allow|date|leave|own-org|count
     L'accès de l'équipe plateforme aux organisations (platform_grants). open : rouvre ou renouvelle pour 7 jours l'accès
-    d'un membre de l'équipe (--email), avec son motif (--reason : la demande du client). date : donne 7 jours aux accès
+    d'un membre de l'équipe (--email), avec son motif (--reason : la demande du client) ; refusé
+    quand le client a mis fin à un accès. allow : lève ce refus pour un client sans administrateur, sur sa demande écrite
+    (--request : où la lire) et avec l'accord du responsable de l'hôte, sans ouvrir d'accès ; refusé quand le client a un
+    administrateur, qui le fait dans l'application. date : donne 7 jours aux accès
     ouverts sans échéance. leave : retire quelqu'un de l'équipe, clôt ses accès et liste les places qu'il garde
-    chez des clients et dans les organisations de l'équipe. own-org : marque une organisation comme celle de l'équipe elle-même. count : l'inventaire, en
+    chez des clients et dans les organisations de l'équipe. own-org : marque une organisation comme celle de l'équipe elle-même ; un blocage posé
+    par une révocation y est dit, et ne se lève qu'avec --lift-block. count : l'inventaire, en
     nombres et en dates, sans aucun nom.
     --yes        écrit (sans lui, rien n'est écrit)
     --by         email d'un membre de l'équipe plateforme (platform_staff) ; exigé avec --yes

@@ -143,4 +143,8 @@ export type StaffAddedMemberView = {
 export type PlatformAccessOverview = {
   accesses: PlatformAccessView[]
   addedByStaff: StaffAddedMemberView[]
+  /** Le blocage en cours, posé par une révocation du client : l'équipe plateforme n'ouvre plus d'accès. */
+  block: { since: string; byName: string | null } | null
+  /** Qui lit est administrateur du client : ses révocations bloquent, et lui seul autorise de nouveau. */
+  decides: boolean
 }
