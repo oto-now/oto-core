@@ -7,9 +7,9 @@
  */
 
 /**
- * Ce qu'un contenu suit : l'espace d'une page (`nodes`), directement ou par un de ses blocs ou de ses fils, ou celui
- * d'un compte. Une ligne qui suit un contenu Privé est laissée avec lui.
- * @typedef {'nodes' | 'accounts' | 'blocks' | 'comment_threads'} Followed
+ * Ce qu'un contenu suit : l'espace d'une page (`nodes`), directement ou par un de ses blocs, de ses fils ou de ses
+ * fichiers, ou celui d'un compte. Une ligne qui suit un contenu Privé est laissée avec lui.
+ * @typedef {'nodes' | 'accounts' | 'blocks' | 'comment_threads' | 'files'} Followed
  */
 
 /**
@@ -123,6 +123,13 @@ export const EXPORTED = [
   table('node_aliases', { key: ['org_id', 'old_path'], columns: cols('org_id old_path node_id created_by created_at'), follows: { node_id: 'nodes' }, people: ['created_by'], refs: { org_id: 'orgs', node_id: 'nodes' } }),
   // Un lien part s'il mène à une page exportée, sous l'adresse que l'export donne à cette page (`org-scope.mjs`).
   table('links', { columns: cols('org_id source_node_id source_block_id target_path target_key target_node_id'), excluded: left(WHY.computed, 'id'), follows: { source_node_id: 'nodes', target_node_id: 'nodes' }, refs: { org_id: 'orgs', source_node_id: 'nodes', source_block_id: 'blocks', target_node_id: 'nodes' } }),
+  // Une source part si la page qui cite et sa cible partent ; `position` se recompte sur celles qui partent (`org-scope.mjs`).
+  table('citations', {
+    columns: cols('org_id node_id state position target_node_id target_key target_file_id target_url label dated_on'),
+    excluded: left(WHY.computed, 'id'),
+    follows: { node_id: 'nodes', target_node_id: 'nodes', target_file_id: 'files' },
+    refs: { org_id: 'orgs', node_id: 'nodes', target_node_id: 'nodes', target_file_id: 'files' },
+  }),
   table('comment_threads', { newKey: 'uuid', columns: cols('id org_id node_id block_id quote block_revision status resolved_by resolved_at created_by created_at'), follows: { node_id: 'nodes' }, people: ['resolved_by', 'created_by'], refs: { org_id: 'orgs', node_id: 'nodes', block_id: 'blocks' } }),
   table('comments', { newKey: 'uuid', columns: cols('id org_id thread_id author text mentions created_at edited_at to_assistant via_assistant'), follows: { thread_id: 'comment_threads' }, people: ['author'], refs: { org_id: 'orgs', thread_id: 'comment_threads' } }),
   table('access_rules', { newKey: 'uuid', columns: cols('id org_id node_id account_id subject_team_id subject_user_id level created_by created_at subject_org'), follows: { node_id: 'nodes', account_id: 'accounts' }, people: ['subject_user_id', 'created_by'], refs: { org_id: 'orgs', node_id: 'nodes', account_id: 'accounts', subject_team_id: 'teams' }, load: { skip: ['subject_user_id'] } }),

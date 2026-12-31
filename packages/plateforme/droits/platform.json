@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261231130000_platform_revocation_du_client",
+  "derniere_migration": "20261231140000_platform_sources_d_une_page",
   "roles": [
     "PUBLIC",
     "anon",
@@ -157,6 +157,9 @@
           ]
         }
       }
+    },
+    "platform.citations": {
+      "authenticated": ["SELECT"]
     },
     "platform.comment_assistant_reads": {
       "authenticated": ["SELECT"],
@@ -875,6 +878,7 @@
     "platform.admin_journal_id_seq": {
       "authenticated": ["SELECT", "USAGE"]
     },
+    "platform.citations_id_seq": {},
     "platform.feedback_id_seq": {
       "authenticated": ["SELECT", "USAGE"]
     },
@@ -1045,6 +1049,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.forget_user(uuid)": {},
+    "platform.hidden_citations(uuid,text)": {
+      "authenticated": ["EXECUTE"]
+    },
     "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer)": {
       "platform_server": ["EXECUTE"]
     },
@@ -1307,6 +1314,9 @@
     },
     "platform.seat_org_admin(uuid,uuid,text,text)": {},
     "platform.second_factor_since(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.set_citations(uuid,jsonb,jsonb)": {
       "authenticated": ["EXECUTE"]
     },
     "platform.set_second_factor(uuid,boolean)": {

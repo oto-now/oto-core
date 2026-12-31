@@ -92,7 +92,9 @@ function followed(/** @type {Sql} */ sql, /** @type {string} */ column, /** @typ
   const at = sql`t.${sql(column)}`
   if (kind === 'nodes') return sql`${at} = any(${scope.nodes}::uuid[])`
   if (kind === 'accounts') return sql`${at} = any(${scope.accounts}::uuid[])`
-  return sql`${at} in (select f.id from ${sql(`platform.${kind}`)} f where f.node_id = any(${scope.nodes}::uuid[]))`
+  // Un fichier que sa table laisse (`ONLY`) ne se désigne pas non plus.
+  const only = ONLY[kind]
+  return sql`${at} in (select f.id from ${sql(`platform.${kind}`)} f where f.node_id = any(${scope.nodes}::uuid[]) ${only ? sql`and f.${sql(only.column)} = ${only.value}` : sql``})`
 }
 
 /** Assez de personnes différentes dans chaque total pour qu'aucune ne s'y reconnaisse (`GROUPED`). */
@@ -218,6 +220,8 @@ const JUDGED = {
   journal: journalColumns,
   usage_ledger: (sql) => ({ quantity: settledQuantity(sql) }),
   blocks: (sql) => ({ provenance: provenanceOf(sql, sql`t.provenance`) }),
+  // Un rang sauté dirait qu'une source a été laissée.
+  citations: (sql) => ({ position: sql`(row_number() over (partition by t.node_id, t.state order by t.position))` }),
   node_versions: (sql) => ({ blocks: versionBlocks(sql) }),
 }
 

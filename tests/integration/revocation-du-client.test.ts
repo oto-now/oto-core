@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Une révocation faite par le client tient (`docs/conception/acces-de-l-equipe-plateforme.md` § Une révocation du client
-// tient ; migration 20261231130000), sur une vraie base : elle bloque toute ouverture, par toutes les voies, pour toute
+// tient ; migration 20261231133000), sur une vraie base : elle bloque toute ouverture, par toutes les voies, pour toute
 // l'équipe plateforme ; seul un administrateur du client la lève, ou l'outillage sur sa demande écrite.
 import { randomUUID } from "crypto"
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"

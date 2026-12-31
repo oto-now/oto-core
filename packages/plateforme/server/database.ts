@@ -302,6 +302,77 @@ export type Database = {
           },
         ]
       }
+      citations: {
+        Row: {
+          dated_on: string | null
+          id: number
+          label: string | null
+          node_id: string
+          org_id: string
+          position: number
+          state: string
+          target_file_id: string | null
+          target_key: string | null
+          target_node_id: string | null
+          target_url: string | null
+        }
+        Insert: {
+          dated_on?: string | null
+          id?: never
+          label?: string | null
+          node_id: string
+          org_id: string
+          position: number
+          state: string
+          target_file_id?: string | null
+          target_key?: string | null
+          target_node_id?: string | null
+          target_url?: string | null
+        }
+        Update: {
+          dated_on?: string | null
+          id?: never
+          label?: string | null
+          node_id?: string
+          org_id?: string
+          position?: number
+          state?: string
+          target_file_id?: string | null
+          target_key?: string | null
+          target_node_id?: string | null
+          target_url?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "citations_node_id_fkey"
+            columns: ["node_id"]
+            isOneToOne: false
+            referencedRelation: "nodes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "citations_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "citations_target_file_id_fkey"
+            columns: ["target_file_id"]
+            isOneToOne: false
+            referencedRelation: "files"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "citations_target_node_id_fkey"
+            columns: ["target_node_id"]
+            isOneToOne: false
+            referencedRelation: "nodes"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       comment_assistant_reads: {
         Row: {
           last_comment_at: string
@@ -1797,6 +1868,10 @@ export type Database = {
         Returns: undefined
       }
       forget_user: { Args: { p_user: string }; Returns: undefined }
+      hidden_citations: {
+        Args: { p_node: string; p_state: string }
+        Returns: number
+      }
       hook_before_user_created: { Args: { event: Json }; Returns: Json }
       identity_for_caller: { Args: never; Returns: string }
       is_context_path: {
@@ -1994,6 +2069,10 @@ export type Database = {
           summary: string
           title: string
         }[]
+      }
+      set_citations: {
+        Args: { p_node: string; p_remove: Json; p_set: Json }
+        Returns: string
       }
       signup_org: {
         Args: {

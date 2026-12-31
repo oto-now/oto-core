@@ -38,6 +38,13 @@ export async function seedEveryTable(fx: SqlFixtures, org: SqlReferenceOrg, staf
   const [file] = await admin<{ id: string }[]>`
     insert into platform.files (org_id, node_id, name, mime, size, status, created_by)
     values (${org.org.id}, ${page}, ${marked("offre.pdf")}, 'application/pdf', 3, 'ready', ${claire.id}) returning id`
+  // Ses sources : une page, son fichier et une adresse ; une autre dans son brouillon.
+  await admin`
+    insert into platform.citations (org_id, node_id, state, position, target_node_id, target_file_id, target_url, label, dated_on)
+    values (${org.org.id}, ${page}, 'published', 1, ${org.nodes.faq}, null, null, null, null),
+           (${org.org.id}, ${page}, 'published', 2, null, ${file.id}, null, ${marked("La grille signée")}, '2026-03-04'),
+           (${org.org.id}, ${page}, 'published', 3, null, null, 'https://sources.example.test/tarifs', null, null),
+           (${org.org.id}, ${page}, 'draft', 1, null, null, 'https://sources.example.test/brouillon', null, null)`
   await admin`
     insert into platform.files (org_id, node_id, name, mime, size, status, created_by, expires_at)
     values (${org.org.id}, null, 'transit.csv', 'text/csv', 3, 'ready', ${claire.id}, ${inMinutes(60)})`

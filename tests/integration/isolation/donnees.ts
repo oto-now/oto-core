@@ -332,6 +332,8 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`
     insert into platform.row_origins (block_id, created_at, created_by, revision)
     select id, now(), 'Ancien outil de B', revision from platform.blocks where node_id = ${table} and state = 'published' and type = 'row'`
+  // Une source d'une page de B, son tableau (`20261231140000`) : écrite par `set_citations` et le cycle du brouillon seuls.
+  await admin`insert into platform.citations (org_id, node_id, state, position, target_node_id) values (${b.id}, ${await fx.nodeId(b.id, MARKERS.page.path)}, 'published', 1, ${table})`
   // Un favori de B sur son tableau (`20261229193100`).
   await admin`insert into platform.node_favorites (org_id, user_id, node_id) values (${b.id}, ${people.b.id}, ${table})`
   // Un fil de commentaires de B sur son tableau et son premier commentaire (`20261112090000`).
@@ -368,7 +370,7 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`
     insert into platform.private_connector_applications (private_connector_id, org_id, client_id, client_secret_ciphertext, secret_origin)
     select id, org_id, 'client', 'v2:sealed', ${ERP_BINDING} from platform.private_connectors where org_id = ${b.id}`
-  // L'application OAuth de B chez un tiers, l'ouverture d'un connecteur et une autorisation à révoquer (`20261231090000`),
+  // L'application OAuth de B chez un tiers, l'ouverture d'un connecteur et une autorisation à révoquer (`20261231133000`),
   // dont le nouvel essai a échoué : sans jeton, l'exécutant des travaux d'une autre suite ne la réclame pas.
   await admin`
     insert into platform.org_oauth_applications (org_id, provider, client_id, client_secret_ciphertext, revocation_group, bound_to)

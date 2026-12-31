@@ -124,6 +124,47 @@ describe("a refused answer", () => {
   })
 })
 
+describe("a keep path under another", () => {
+  const wrapped = { data: ["id", "total", "patient"], "data.patient": ["id", "last_name"] }
+  const reversed = { "data.patient": ["id", "last_name"], data: ["id", "total", "patient"] }
+  const answer = { data: { id: "i-1", risk: "high", patient: { id: "p-1", last_name: "Example", birth_date: "1990-05-04" }, total: 120 }, page: 1 }
+
+  it.each([
+    ["written from the outside in", wrapped],
+    ["written from the inside out", reversed],
+  ])("should reduce both objects, %s", async (_name, keep) => {
+    registerConnectors([withOutput({ keep })])
+    const output = await run(getInvoice.name, { id: "i-1" }, answer)
+    expect(output.data).toEqual({ data: { id: "i-1", patient: { id: "p-1", last_name: "Example" }, total: 120 }, page: 1 })
+  })
+
+  it.each([
+    ["written from the outside in", wrapped],
+    ["written from the inside out", reversed],
+  ])("should refuse the answer when the inner object is renamed, %s", async (_name, keep) => {
+    registerConnectors([withOutput({ keep })])
+    const error = await refusal(getInvoice.name, { id: "i-1" }, { data: { id: "i-1", client: { id: "p-1", last_name: "Example" } } })
+    expect(error.message).toContain('whose "data.patient" is missing, so it is withheld (keep_path_missing)')
+  })
+
+  it("should reduce three levels through a list, whatever the order written", async () => {
+    registerConnectors([withOutput({ keep: { "data.invoices.patient": ["id"], data: ["id", "invoices"], "data.invoices": ["id", "patient"] } })])
+    const invoices = [{ id: "i-1", risk: "high", patient: { id: "p-1", last_name: "Example" } }, { id: "i-2", patient: null }]
+    const output = await run(getInvoice.name, { id: "s-1" }, { data: { id: "s-1", owner: { last_name: "Example" }, invoices } })
+    expect(output.data).toEqual({ data: { id: "s-1", invoices: [{ id: "i-1", patient: { id: "p-1" } }, { id: "i-2", patient: null }] } })
+    const error = await refusal(getInvoice.name, { id: "s-1" }, { data: { id: "s-1", invoices: [{ id: "i-1", patient: { id: "p-1" } }, { id: "i-2" }] } })
+    expect(error.message).toContain('"data.invoices.patient" is missing')
+  })
+
+  it.each([
+    ["the object above does not keep the key", { data: ["id"], "data.patient": ["id"] }, '"data.patient" lies under "data", whose list does not hold "patient"'],
+    ["two levels below", { data: ["id"], "data.visit.patient": ["id"] }, '"data.visit.patient" lies under "data", whose list does not hold "visit"'],
+    ["judged against the nearest above", { data: ["patient"], "data.patient": ["id"], "data.patient.address": ["city"] }, '"data.patient.address" lies under "data.patient", whose list does not hold "address"'],
+  ])("should refuse the declaration and name the key to add: %s", (_name, keep, problem) => {
+    expect(refusedWith(withOutput({ keep }))).toBe(`${getInvoice.name}: output.keep ${problem}: add it there (keep_path_overlaps).`)
+  })
+})
+
 describe("the shared refused keep outputs (registerConnectors)", () => {
   it("should name the five refusals of rule 32", () => {
     expect(new Set(keepRefusedOutputs.map((one) => one.refusal))).toEqual(new Set(keepRefusals))

@@ -118,6 +118,18 @@ export const CONTENT_FIELDS = {
     target_key: ['texte', 'Clé de la ligne visée quand le lien désigne une ligne de tableau ; vide sinon.'],
     target_node_id: ['identifiant', 'Page visée (identifiant, voir nodes.jsonl) ; seuls les liens vers une page exportée figurent ici.'],
   },
+  citations: {
+    org_id: ['identifiant', 'Organisation propriétaire (identifiant, voir orgs.jsonl).'],
+    node_id: ['identifiant', 'Page qui cite la source (identifiant, voir nodes.jsonl).'],
+    state: ['texte', 'Version : `published` (publiée) ou `draft` (brouillon en cours, pas encore publié).'],
+    position: ['nombre', 'Rang de la source parmi celles de la page qui figurent ici, à partir de 1.'],
+    target_node_id: ['identifiant', 'Page citée (identifiant, voir nodes.jsonl) ; vide si la source est un fichier ou une adresse. Seules les sources dont la cible est dans cet export figurent ici.'],
+    target_key: ['texte', 'Clé de la ligne citée quand la source désigne une ligne de tableau ; vide sinon.'],
+    target_file_id: ['identifiant', 'Fichier joint cité (identifiant, voir files.jsonl) ; vide si la source est une page ou une adresse.'],
+    target_url: ['texte', 'Adresse web citée ; vide si la source est une page ou un fichier.'],
+    label: ['texte', 'Nom donné à la source sur cette page ; vide si elle porte celui de sa cible.'],
+    dated_on: ['jour', 'Date donnée à la source ; vide si aucune.'],
+  },
   comment_threads: {
     id: ['identifiant', 'Identifiant unique du fil de commentaires.'],
     org_id: ['identifiant', 'Organisation propriétaire (identifiant, voir orgs.jsonl).'],

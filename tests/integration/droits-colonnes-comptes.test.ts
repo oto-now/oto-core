@@ -74,7 +74,7 @@ const UPDATED_BY_SERVER = [
   "terms_agreements",
   // L'empreinte de l'autorisation chez le tiers (`20261229170900`), écrite avec les jetons du consentement.
   "provider_grant",
-  // L'application de l'organisation qui a connecté le compte (`20261231090000`), écrite avec ses jetons.
+  // L'application de l'organisation qui a connecté le compte (`20261231133000`), écrite avec ses jetons.
   "application_id",
   // Renommer et décrire un compte (`updateAccount`, `20261114120000`) : le service décide qui le gère, puis écrit.
   "label",

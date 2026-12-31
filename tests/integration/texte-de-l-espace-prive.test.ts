@@ -1,13 +1,13 @@
 // @vitest-environment node
-// Les résumés d'un espace privé (`20261231120000`) : les textes générés changent, ceux que quelqu'un a réécrits restent,
-// et aucune date ne bouge. Les `update` joués sont ceux du fichier de la migration.
+// Les résumés d'un espace privé (`20261231133000`) : les textes générés changent, ceux que quelqu'un a réécrits restent,
+// et aucune date ne bouge. Les `update` joués sont ceux du fichier de la version.
 import fs from "node:fs"
 import path from "node:path"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
-const VERSION = "20261231120000"
+const VERSION = "20261231133000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SUITE = "generated summaries of a private space"
 const NAME = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE
@@ -16,8 +16,9 @@ const SPACE = { old: "Votre espace privé, visible de vous seul.", now: "Votre e
 const CONTEXT = { old: "Ce que votre assistant lit à chaque conversation ; vous seul le recevez.", now: "Ce que votre assistant lit à chaque conversation." }
 
 function dataUpdates(): string {
-  const text = fs.readFileSync(path.resolve(__dirname, `../../packages/plateforme/migrations/${VERSION}_platform_texte_de_l_espace_prive.sql`), "utf8")
-  return text.slice(text.indexOf("ALTER TABLE platform.nodes DISABLE TRIGGER"), text.indexOf("-- ROLLBACK"))
+  const text = fs.readFileSync(path.resolve(__dirname, `../../packages/plateforme/migrations/${VERSION}_v7_0_0.sql`), "utf8")
+  const start = text.indexOf("ALTER TABLE platform.nodes DISABLE TRIGGER")
+  return text.slice(start, text.indexOf("-- ROLLBACK", start))
 }
 
 describe.skipIf(!sqlConfigured || pending)(NAME, { timeout: 60_000 }, () => {
