@@ -121,7 +121,7 @@ describe("a message forwarded in a draft", () => {
       for (const said of ["Mine", "Subject: Quote", "Theirs"]) expect(page).toContain(said)
       expect(output?.text).toContain("the layout may differ")
     }
-    const { output } = await forward(original(text("text/html", '<p style="color:red">Theirs</p>')))
+    const { output } = await forward(original(text("text/html", '<p style="color:red; ">Theirs</p><p style="">b</p>')))
     expect(output?.text).not.toContain("the layout may differ")
   })
 

@@ -40,7 +40,9 @@ function stayingStyle(style: string): string {
     const name = declaration.slice(0, Math.max(colon, 0)).trim().toLowerCase()
     return /^[a-z-]+$/.test(name) && !MOVING.test(name) && !(name.startsWith("margin") && declaration.includes("-", colon))
   }
-  return style.split(";").filter(stays).join(";")
+  const declarations = style.split(";").filter((one) => one.trim() !== "")
+  const staying = declarations.filter(stays)
+  return staying.length === declarations.length ? style : staying.join(";")
 }
 
 /** Retire d'une page ce qui vaudrait hors de son bloc, et ses commentaires ; dit si quelque chose l'a été. */
