@@ -43,7 +43,7 @@
 //
 // Commentaires (parcours 5.4, AC14) : l'emplacement `menu`, à droite du bloc, porte sa bulle de commentaire ; elle ne
 // rend rien pour un bloc jamais publié.
-import { memo, useId, useState, type DragEvent, type ReactNode } from "react"
+import { memo, useId, useState, type ComponentProps, type DragEvent, type ReactNode } from "react"
 import { ArrowDown } from "@phosphor-icons/react/dist/csr/ArrowDown"
 import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp"
 import { Copy } from "@phosphor-icons/react/dist/csr/Copy"
@@ -228,23 +228,26 @@ function ChampsDuBloc({ rangee, forme, verrouille, liens, menuOuvert, ouvert, su
   )
 }
 
+/** Un titre garde au repos la balise de son niveau, comme à l'écran de lecture (E10-S04, AC-b3) ; reçue en prop, jamais choisie au rendu. */
+function TitreEcrit({ as: Balise, ...reste }: ComponentProps<"h2"> & { as: ReturnType<typeof baliseDuTitre> }) {
+  return <Balise {...reste} />
+}
+
 /** Le champ d'un bloc écrit, dans son élément : un titre reste un titre, nommé par son texte (AC7). */
 function BlocEcrit(props: BlocEcritProps) {
   const gestes = useGestes()
   const id = useId()
   const { rangee, erreur } = props
   const { cle, bloc } = rangee
-  // Un titre garde au repos la balise de son niveau, comme à l'écran de lecture (E10-S04, AC-b3).
-  const Titre = baliseDuTitre(bloc.data.level)
   const champ = <ChampsDuBloc {...props} decritPar={erreur ? id : undefined} />
   return (
     <>
       {bloc.type === "heading" ? (
-        <Titre id={bloc.ref} aria-label={texteLu(texteDe(bloc))} className="oto-titre-repliable">
+        <TitreEcrit as={baliseDuTitre(bloc.data.level)} id={bloc.ref} aria-label={texteLu(texteDe(bloc))} className="oto-titre-repliable">
           {/* Le chevron du titre, avant son champ, comme à la lecture (`plis-lus.tsx`). */}
           <BoutonDuPli ouvert={props.pliOuvert} nom={premiersMots(bloc)} basculer={() => gestes.basculerLePli(cle)} vide={props.pliVide} />
           {champ}
-        </Titre>
+        </TitreEcrit>
       ) : (
         <div id={bloc.ref}>{champ}</div>
       )}

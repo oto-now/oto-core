@@ -16,7 +16,7 @@
 // se filtre (Moi, Mes équipes, Toute l'organisation) : il se rend dans le navigateur, le lien de l'hôte lu dans son
 // contexte (`useHote`) ; une procédure lancée ouvre la procédure, le contenu que la ligne cite, et un petit lien à l'icône
 // de journal, en fin de rangée, sa conversation (deux liens côte à côte, jamais l'un dans l'autre).
-import { Fragment } from "react"
+import { Fragment, useSyncExternalStore } from "react"
 import { ArrowRight } from "@phosphor-icons/react/dist/ssr/ArrowRight"
 import { Notebook } from "@phosphor-icons/react/dist/ssr/Notebook"
 import type { Activity, ActivityPage } from "../../schemas"
@@ -63,6 +63,11 @@ function veilleDe(maintenant: number, aujourdhui: string | undefined): string | 
   }
   return undefined
 }
+
+// L'horloge se relit à chaque rendu, sans abonnement : rien ne se redessine seul à minuit. À l'heure entière, pour rendre la
+// même valeur d'une lecture à l'autre ; le jour de Paris, décalé d'heures entières, ne change qu'avec elle.
+const sansAbonnement = () => () => {}
+const heureEntamee = () => Math.floor(Date.now() / HEURE_MS) * HEURE_MS
 
 type Journee = { titre: string; activites: Activity[] }
 
@@ -171,11 +176,12 @@ function LigneDuFil({ activite, moi, prefixeDesPages, modeleDeConversation }: Om
 }
 
 function FilDActivite({ activites, ...ligne }: FilProps) {
+  const maintenant = useSyncExternalStore(sansAbonnement, heureEntamee, heureEntamee)
   if (activites.error !== undefined) return <ErreurDeLecture message={activites.error} />
   const { activities } = activites.data
   // Pas d'action : « rien ne s'est passé » n'a pas de geste réparateur.
   if (activities.length === 0) return <EmptyState title={ACTIVITES.rien}>{ACTIVITES.rienTexte}</EmptyState>
-  return parJournee(activities, Date.now()).map((journee) => (
+  return parJournee(activities, maintenant).map((journee) => (
     // La première activité d'une journée la désigne : l'identifiant d'une ligne de journal est unique.
     <Fragment key={journee.activites[0].id}>
       <h3 className="oto-num-caption">{journee.titre}</h3>
