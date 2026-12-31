@@ -41,6 +41,7 @@ import { declaredLevels, functionScopesProblem, type AccessLevels } from "./leve
 import { stripProblem } from "./output"
 import { withAgreements } from "./agreement-text"
 import { presentationProblem } from "./presentation-declaration"
+import { checkedOpenings, type OpeningOptions } from "./opening-declaration"
 import { identityProblem, probeProblem } from "./probe-declaration"
 import { functionSendProblem, sendLimitsProblem, withHostSendLimits } from "./send-declaration"
 import { checkedSharingNotices } from "./sharing-notice"
@@ -345,7 +346,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
 }
 
 /** Ce que l'hôte passe à `registerConnectors` en plus de ses définitions. */
-export type ConnectorOptions = HostOptions & {
+export type ConnectorOptions = HostOptions & OpeningOptions & {
   /**
    * L'application OAuth de chaque connecteur `oauth2_user`, par nom de connecteur : l'identifiant et le secret du client
    * que l'hôte a enregistrés chez le tiers, lus par l'hôte (son environnement, son coffre), jamais par le paquet. Sans
@@ -379,7 +380,8 @@ export type ConnectorOptions = HostOptions & {
  * `options.privateOauthApplications` : l'application OAuth de connecteurs privés, par clé interne ;
  * `options.hostCredentials` : le lecteur des champs `holder: host` ; `options.hostedLinks` :
  * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.agreement`, `options.agreementDetails` et `options.sharesKeep` : le texte à accepter avant tout branchement (`agreement-text.ts`) ; `options.sharingNotices` : le rappel à confirmer avant de partager un compte ; `options.providers` : le prestataire montré avant d'ouvrir un connecteur payé par l'hôte ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
- * serveur de l'hôte (`server-only.ts`) ; `options.filePickers` : le sélecteur de fichiers d'un connecteur (`file-picker.ts`) ; `options.backgroundRunner` : le déclencheur des travaux en tâche de fond ; tous
+ * serveur de l'hôte (`server-only.ts`) ; `options.onOpening` et `options.orgApplications` : les connecteurs « sur ouverture »
+ * et ceux qu'une organisation peut connecter par sa propre application (`opening-declaration.ts`) ; `options.filePickers` : le sélecteur de fichiers d'un connecteur (`file-picker.ts`) ; `options.backgroundRunner` : le déclencheur des travaux en tâche de fond ; tous
  * fournis par l'hôte. Au premier refus, `CatalogRegistrationError` et rien n'est déclaré ;
  * sinon la liste remplace toute la déclaration précédente (un rechargement à chaud ne double rien).
  */
@@ -389,16 +391,16 @@ export function registerConnectors(definitions: readonly ConnectorDefinition[], 
   // Le connecteur des consentements à l'API d'un hôte n'est jamais déclaré : son nom est pris.
   const reserved = new Set([...[...others.map((fn) => fn.name), ...contractNames()].map(namespaceOf), HOST_CONSENT_CONNECTOR])
   const seen = new Set<string>()
-  const applications = checkedApplications(definitions, options.oauthApplications)
-  const privateApplications = checkedPrivateApplications(options.privateOauthApplications)
+  const [applications, privateApplications] = [checkedApplications(definitions, options.oauthApplications), checkedPrivateApplications(options.privateOauthApplications)]
   const optionProblem = backgroundRunnerProblem(options.backgroundRunner) ?? consentReturnOriginProblem(options.consentReturnOrigin)
   if (optionProblem) throw new CatalogRegistrationError(optionProblem)
   const { readers, ports, providers, asked } = checkedHostGifts(definitions, options)
   const [reminders, translations] = [checkedSharingNotices(definitions, options.sharingNotices), checkedTranslatedDescriptions(definitions, options.translatedDescriptions)]
   const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null })
   const connectors = withAgreements(withHostSendLimits(definitions, options.sendLimits).map((definition) => ({ ...declared(definition, reserved, seen, gift(definition.name)), sharingNotice: reminders.get(definition.name) ?? null, provider: providers.get(definition.name) ?? null, translatedDescription: translations.get(definition.name) ?? null })), asked, ports.keys())
+  // Les derniers contrôles sont des arguments : ils lèvent avant que rien ne soit remplacé.
+  replaceDeclaredConnectors(withFilePickers(withServerOnly(connectors, options.serverOnly), options.filePickers), options.consentReturnOrigin ?? null, privateApplications, { asked: asked.agreement, opening: checkedOpenings(connectors, options) })
   declareBackgroundRunner(options.backgroundRunner)
-  replaceDeclaredConnectors(withFilePickers(withServerOnly(connectors, options.serverOnly), options.filePickers), options.consentReturnOrigin ?? null, privateApplications, asked.agreement)
 }
 
 /**

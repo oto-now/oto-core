@@ -22,7 +22,7 @@ import { CTX_PATTERN } from "../schemas"
 import type { CatalogFunction } from "../server/catalog/define"
 import { isJsonObject } from "../server/json"
 import { admittedAs, fieldsReason, markedRefusal, refusalMessage, refusalOf, targetNamed, UNREADABLE, WITHHELD } from "../server/journal-refusal"
-import { functionNamed } from "../server/journal-names"
+import { functionNamed, functionUnread } from "../server/journal-names"
 import { asksToRun, runCall, runRead, type CallDeps, type CallTrace } from "../server/calls"
 import { visibleOrgFunctions } from "../server/catalog/org-catalog"
 import { hostUnavailableNotice } from "../server/host-api/index-view"
@@ -232,12 +232,7 @@ async function serve(deps: MemberDeps, call: ToolCall, validated: { ctx: ValidCt
   return service(deps, parsed.data, validated.ctx)
 }
 
-async function runTool(
-  deps: McpServerDeps,
-  functions: readonly CatalogFunction[],
-  name: string,
-  args: Record<string, unknown>,
-): Promise<ToolResult> {
+async function runTool(deps: McpServerDeps, functions: readonly CatalogFunction[], name: string, args: Record<string, unknown>): Promise<ToolResult> {
   // Appartenance d'abord (ADR-004 § 2) ; aucune ligne : la RLS du journal exige d'être membre (N2).
   if (deps.caller.kind === "not_member") return formatError(deps.caller.refusal)
   // Ce qu'un `call` établit avant d'échouer (équipe, compte) reste à sa ligne de journal (E03-S04, AC16).
@@ -258,7 +253,8 @@ async function runTool(
   const named = runsFunction(key, args) ? (key === "call" ? "function" : "path") : undefined
   if (named) entry.target = functionOfArgs(key, args)
   // Jusqu'à ce que l'entrée soit admise, un refus écrit une ligne construite (`journal-refusal.ts`), à toutes les gardes.
-  trace.refusal = refusalOf(misshapen ? {} : args, key ? Object.keys(inputSchemas(deps.org.prefix)[key].shape) : [], named ? functionNamed(args[named]) : null, named)
+  const refusalAt = (target: string | null) => refusalOf(misshapen ? {} : args, key ? Object.keys(inputSchemas(deps.org.prefix)[key].shape) : [], target, named)
+  trace.refusal = refusalAt(named ? functionUnread(args[named]) : null)
   // La demande de la personne ne revient pas non plus par le message d'un refus qui suit.
   const request = key === "context" ? args.phrase : key === "find" ? args.query : undefined
   if (typeof request === "string") trace.personal = [request]
@@ -270,6 +266,7 @@ async function runTool(
     entry.started = await startGesture(member.db, startedCall({ ...entry, ...at }, { refusal: trace.refusal, accountId: trace.accountId, personal: trace.personal }))
   }
   try {
+    if (named) trace.refusal = refusalAt(await functionNamed(member.db, member.identity.org.id, args[named]))
     if (misshapen) throw misshapen
     const pseudonymization = await pseudonymizationFor(member.db, member.identity.org.id)
     gate = pseudonymization.gate

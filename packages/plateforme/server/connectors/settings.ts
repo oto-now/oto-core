@@ -8,6 +8,7 @@
 // paramètre de query d'une fonction (`request.querySettings`) nomme un tel réglage et en prend la valeur.
 import { isIP } from "node:net"
 import { PathSegmentRefused, pathSegment } from "@otomata_tech/connectors/path-segment"
+import type { DeclaredAccess } from "../catalog/connector-source"
 import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorSetting, ConnectorUrlsBySetting } from "./definition"
@@ -306,4 +307,19 @@ export function connectorHeaders(definition: ConnectorDefinition, settings: Acco
     })
   }
   return resolved
+}
+
+/** Les réglages saisis, contrôlés contre la déclaration ; une adresse perd son `/` final. */
+export function checkedSettings(declared: DeclaredAccess, given: Record<string, string | null>): Record<string, string | null> {
+  const settings = declared.definition.settings ?? []
+  const checked: Record<string, string | null> = {}
+  for (const [name, raw] of Object.entries(given)) {
+    const setting = settings.find((candidate) => candidate.name === name)
+    if (!setting) throw new PlatformError("invalid_arguments", `Unknown setting ${name} of ${declared.definition.name}: its settings are ${settings.map((item) => item.name).join(", ") || "none"}.`)
+    const value = raw === null || raw === "" ? null : setting.type === "url" ? raw.replace(/\/+$/, "") : raw
+    const problem = value === null ? null : settingValueProblem(setting, value)
+    if (problem) throw new PlatformError("invalid_arguments", `Setting ${setting.label} ${problem}.`)
+    checked[name] = value
+  }
+  return checked
 }

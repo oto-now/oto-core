@@ -381,7 +381,7 @@ describe.skipIf(!sqlConfigured)(
       expect(kept).toEqual({ moved: 2, ceded: 1, refused: 2 })
     })
 
-    it("should move updated_at on the eight dated tables through set_updated_at, moddatetime found nowhere (AC7)", async () => {
+    it("should move updated_at on the ten dated tables through set_updated_at, moddatetime found nowhere (AC7)", async () => {
       const org = await fx.createOrg()
       const tree = await fx.createTree(org.id)
       const account = await fx.createAccount(org.id, { ownerKind: "org", label: `compte-${hex(3)}` })
@@ -395,6 +395,10 @@ describe.skipIf(!sqlConfigured)(
       await sql`
         insert into platform.private_connector_applications (private_connector_id, org_id, client_id, client_secret_ciphertext, secret_origin)
         select id, org_id, 'client', 'v2:sealed', ${ERP_BINDING} from platform.private_connectors where org_id = ${org.id}`
+      await sql`
+        insert into platform.org_oauth_applications (org_id, provider, client_id, client_secret_ciphertext, revocation_group, bound_to)
+        values (${org.id}, 'tiers', 'client', 'v2:sealed', 'groupe', 'token=https://tiers.example.test/token')`
+      await sql`insert into platform.connector_openings (org_id, connector, application) values (${org.id}, 'mail', 'host')`
       const stamps = async () => {
         const [row] = await sql`select
             (select updated_at from platform.orgs where id = ${org.id}) as orgs,
@@ -404,7 +408,9 @@ describe.skipIf(!sqlConfigured)(
             (select updated_at from platform.blocks where id = ${block} and state = 'draft') as blocks,
             (select updated_at from platform.connector_activations where org_id = ${org.id}) as connector_activations,
             (select updated_at from platform.host_apis where org_id = ${org.id}) as host_apis,
-            (select updated_at from platform.private_connector_applications where org_id = ${org.id}) as private_connector_applications`
+            (select updated_at from platform.private_connector_applications where org_id = ${org.id}) as private_connector_applications,
+            (select updated_at from platform.org_oauth_applications where org_id = ${org.id}) as org_oauth_applications,
+            (select updated_at from platform.connector_openings where org_id = ${org.id}) as connector_openings`
         return row
       }
       const before = await stamps()
@@ -418,6 +424,8 @@ describe.skipIf(!sqlConfigured)(
         sql`update platform.connector_activations set state = 'inactive' where org_id = ${org.id}`,
         sql`update platform.host_apis set refreshed_at = now() where org_id = ${org.id}`,
         sql`update platform.private_connector_applications set client_id = 'autre' where org_id = ${org.id}`,
+        sql`update platform.org_oauth_applications set client_id = 'autre' where org_id = ${org.id}`,
+        sql`update platform.connector_openings set domains = array['acme.example.test'] where org_id = ${org.id}`,
       ])
 
       const after = await stamps()

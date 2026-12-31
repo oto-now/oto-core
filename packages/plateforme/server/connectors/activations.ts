@@ -25,6 +25,7 @@ import { webSessionRequired, type TokenHolder } from "../web-session"
 import { barrierIn, lockActivation, paidByHostKey, type ConnectorBarrier } from "./adoption"
 import { keepDeclaredConnector } from "./declaration"
 import { creatableModes } from "./modes"
+import { hiddenAmong, openingsIn } from "./openings"
 import { keepProviderAuthorization, providerRefusal, requireProviderAdministrator } from "./provider-notice"
 
 /** Une ligne d'activation ; `updated_at` lu par `to_json`, en texte ISO comme PostgREST le rendait (AC-x2). */
@@ -61,20 +62,20 @@ export function requireActivable(connector: string, functions: readonly CatalogF
 /**
  * Les connecteurs ouverts de l'organisation, relus à chaque appel (N9) : chaque connecteur activable déclaré, et chaque
  * connecteur privé servi à l'organisation (sa clé), sauf ceux qu'un administrateur a bloqués (une ligne `inactive`), lus
- * en une requête. Ce que voient `find`, `read`, `call`, les pistes de `context` et le contrôle des procédures (`isActive`).
+ * en une requête ; sans ceux que l'hôte marque « sur ouverture » et que l'équipe plateforme n'a pas ouverts à
+ * l'organisation (`openings.ts`). Ce que voient `find`, `read`, `call`, les pistes de `context` et le contrôle des procédures (`isActive`).
  */
 export async function loadOpenConnectors(db: PlatformDb, orgId: string): Promise<Set<string>> {
-  const rows = await inTransaction(
-    db,
-    "loadOpenConnectors: connector_activations, private_connectors",
-    (sql) => sql<{ connector: string; closed: boolean }[]>`
+  const { rows, hidden } = await inTransaction(db, "loadOpenConnectors: connector_activations, private_connectors", async (sql) => ({
+    hidden: hiddenAmong(await openingsIn(sql, orgId)),
+    rows: await sql<{ connector: string; closed: boolean }[]>`
       select connector, true as closed from platform.connector_activations where org_id = ${orgId} and state = 'inactive'
       union all
       select name, false from platform.private_connectors where org_id = ${orgId} and removed_at is null`,
-  )
+  }))
   const closed = new Set(rows.filter((row) => row.closed).map((row) => row.connector))
   const own = rows.filter((row) => !row.closed).map((row) => row.connector)
-  return new Set([...activableConnectors(catalogFunctions()).keys(), ...own].filter((connector) => !closed.has(connector)))
+  return new Set([...activableConnectors(catalogFunctions()).keys(), ...own].filter((connector) => !closed.has(connector) && !hidden.has(connector)))
 }
 
 /**
@@ -84,17 +85,16 @@ export async function loadOpenConnectors(db: PlatformDb, orgId: string): Promise
  * tout le catalogue ouvert n'y entre jamais.
  */
 export async function loadActiveConnectors(db: PlatformDb, orgId: string): Promise<Set<string>> {
-  const rows = await inTransaction(
-    db,
-    "loadActiveConnectors: connector_activations, accounts",
-    (sql) => sql<{ connector: string }[]>`
+  const { rows, hidden } = await inTransaction(db, "loadActiveConnectors: connector_activations, accounts", async (sql) => ({
+    hidden: hiddenAmong(await openingsIn(sql, orgId)),
+    rows: await sql<{ connector: string }[]>`
       select connector from platform.connector_activations where org_id = ${orgId} and state = 'active'
       union
       select a.connector from platform.accounts a
        where a.org_id = ${orgId}
          and not exists (select 1 from platform.connector_activations c where c.org_id = a.org_id and c.connector = a.connector and c.state = 'inactive')`,
-  )
-  return new Set(rows.map((row) => row.connector))
+  }))
+  return new Set(rows.map((row) => row.connector).filter((connector) => !hidden.has(connector)))
 }
 
 /** La ligne d'activation du connecteur dans l'organisation (clé `org_id, connector`), ou `null`. */

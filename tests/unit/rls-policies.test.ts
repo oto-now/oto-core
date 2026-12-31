@@ -159,6 +159,12 @@ ADDED.push("private_connector_versions_select_member", "private_connector_versio
 // L'application OAuth d'un connecteur privé (`20261222165359`) : son état lu par tout membre, saisie et retirée par un
 // administrateur (`ROLE_REQUIRED`), supprimée aussi avec son connecteur par l'équipe plateforme (`STAFF_ROLE_REQUIRED`).
 ADDED.push("private_connector_applications_select_member", "private_connector_applications_insert_admin", "private_connector_applications_update_admin", "private_connector_applications_delete_admin")
+// L'application OAuth d'une organisation chez un tiers (`20261231090000`) : son état lu par tout membre, saisie et retirée
+// par un administrateur hors de l'équipe plateforme (`ROLE_REQUIRED`) ; l'ouverture d'un connecteur, lue par les membres, écrite par l'équipe plateforme
+// seule (`STAFF_ROLE_REQUIRED`) ; une autorisation à révoquer, lue et inscrite par sa personne.
+ADDED.push("org_oauth_applications_select_member", "org_oauth_applications_insert_admin", "org_oauth_applications_update_admin", "org_oauth_applications_delete_admin")
+ADDED.push("connector_openings_select_member", "connector_openings_insert_staff", "connector_openings_update_staff", "connector_openings_delete_staff")
+ADDED.push("pending_revocations_select_own", "pending_revocations_insert_own")
 // Les équipes d'une invitation (`20261202185231`, personne en attente) : lues, ajoutées et retirées par l'administrateur
 // ou le responsable de l'équipe de la ligne, sur une invitation ouverte de l'organisation (`ROLE_REQUIRED`).
 ADDED.push("invitation_teams_select_admin_lead", "invitation_teams_insert_admin_lead", "invitation_teams_delete_admin_lead")
@@ -253,6 +259,9 @@ const ROLE_REQUIRED: Record<string, string> = {
     "removeConnectorApplication (server/private-connectors/application.ts): isOrgAdmin, or removePrivateConnector (server/private-connectors/service.ts): isStaff",
   provider_authorizations_select_admin: "read by the export only (cli/org-export.mjs), on the administration connection; an administrator of the organisation otherwise",
   provider_authorizations_insert_admin: "activateConnector (server/connectors/activations.ts, keepProviderAuthorization): requireProviderAdministrator, may_open_provider",
+  org_oauth_applications_insert_admin: "setOrgOauthApplication (server/connectors/org-application-admin.ts): requireOrganisationAdministrator, may_open_provider",
+  org_oauth_applications_update_admin: "setOrgOauthApplication (server/connectors/org-application-admin.ts): requireOrganisationAdministrator, may_open_provider",
+  org_oauth_applications_delete_admin: "removeOrgOauthApplication (server/connectors/org-application-admin.ts): requireOrganisationAdministrator, may_open_provider",
   connector_activations_insert_admin: "activateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
   connector_activations_update_admin: "activateConnector, deactivateConnector (server/connectors/activations.ts): checkedConnector, isOrgAdmin",
   feedback_update_admin: "setFeedbackState (server/feedback.ts): handlesFeedback, isOrgAdmin, and isStaff or the feedback_visible flag",
@@ -310,6 +319,10 @@ const STAFF_ROLE_REQUIRED = [
   "private_connector_versions_insert_staff",
   // Son application part avec lui (removePrivateConnector).
   "private_connector_applications_delete_admin",
+  // openConnector, closeConnector (server/connectors/opening-changes.ts) : isStaff, sur une organisation atteinte.
+  "connector_openings_insert_staff",
+  "connector_openings_update_staff",
+  "connector_openings_delete_staff",
 ]
 
 /** Un niveau ou un rôle calculé en base. */

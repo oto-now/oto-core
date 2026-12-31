@@ -48,6 +48,7 @@ import {
 import { namedAccountRules } from "./account-rule-names"
 import { accountsNeverShared } from "./catalog/connector-source"
 import { accountOwner, accountRows, departedAccountRefusal, neverSharedRefusal } from "./connectors/account-rows"
+import { requireLoanDomain } from "./connectors/opening-domains"
 import { checkOpening } from "./connectors/share-checks"
 import type { TermsOrigin } from "./connectors/agreement"
 import { termsBeforeSharing } from "./connectors/agreement-sharing"
@@ -393,7 +394,8 @@ export async function listAccountRules(db: PlatformDb, identity: Identity, accou
  * personnel est refusée (`invalid_arguments`, `details.reason` `owner_subject`) : elle ne changerait rien. Toute règle sur
  * le compte personnel d'une personne partie de l'organisation (`owner_left`) est refusée (`forbidden`), quel que soit le
  * niveau de l'appelant, comme les autres gestes sur ce compte (`managedAccount`) : son administrateur en retire les
- * partages (`removeAccountRule`) ou le supprime. Aucune règle ne se pose ni ne change sur un compte d'un connecteur dont
+ * partages (`removeAccountRule`) ou le supprime. Un compte connecté par l'application OAuth de l'organisation ne se prête
+ * à une personne que dans les domaines de son ouverture (`requireLoanDomain`). Aucune règle ne se pose ni ne change sur un compte d'un connecteur dont
  * les comptes ne se partagent jamais (`forbidden`, `never_shared`) ; une règle ancienne se retire. Un compte personnel dont
  * le connecteur a un rappel (`sharingNotices` de l'hôte) ne s'ouvre davantage qu'avec `confirm: true`, et, sous un texte à
  * accepter (`agreement`), qu'une fois sa version courante acceptée par sa personne (`terms_required`, avec l'adresse de la
@@ -415,6 +417,7 @@ export async function setAccountRule(
     if (account.owner.kind === "user" && subject.kind === "user" && subject.id === account.owner.userId) throw ownerRuleRefusal(account.label)
     if (level === "manage") requireAdmin(identity, "grant the manage level")
     if (subject.kind !== "org") await requireSubject(sql, identity, subject)
+    if (subject.kind === "user") await requireLoanDomain(sql, identity.org.id, account, subject.id)
     if (account.owner.kind === "user") await checkOpening(sql, identity, account, { subject, level, terms, confirmed: parsed.data.confirm === true })
 
     const target = { column: "account_id" as const, id: account.id }

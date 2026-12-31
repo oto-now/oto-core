@@ -178,7 +178,7 @@ export const connectorConsentSchema = z
 export type ConnectorConsentInput = z.input<typeof connectorConsentSchema>
 
 /** Un identifiant ou un secret d'application OAuth collé : bords retirés, ni blanc ni caractère de contrôle au milieu. */
-const pastedCredential = (what: string, max: number) =>
+export const pastedCredential = (what: string, max: number) =>
   z
     .string()
     .trim()

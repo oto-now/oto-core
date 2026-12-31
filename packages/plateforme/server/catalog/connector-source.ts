@@ -66,10 +66,33 @@ export type ConnectorScope = {
   declared(name: string): DeclaredConnector | null
   catalog(): readonly CatalogFunction[]
   secretOrigin(name: string): string | null
+  /** Vrai quand l'organisation se connecte à ce connecteur par sa propre application OAuth ; absent : par celle de l'hôte. */
+  byOrgApplication?(name: string): boolean
 }
+
+/**
+ * Les connecteurs partagés d'un même tiers qu'une organisation peut connecter par sa propre application OAuth
+ * (`opening-declaration.ts`) : `boundTo`, les adresses où part son secret et où chacun consent, les mêmes pour tous ;
+ * `hostGroups`, les groupes de révocation des applications de l'hôte, qu'elle ne peut pas partager.
+ */
+export type OrgApplicationFamily = {
+  readonly provider: string
+  readonly label: string
+  readonly connectors: readonly string[]
+  readonly domainClaim: string
+  readonly boundTo: string
+  readonly hostGroups: ReadonlySet<string>
+  readonly revocationGroup: (clientId: string) => string | null
+}
+
+/** Les connecteurs « sur ouverture », et la famille de chaque connecteur qui en a une. */
+export type OpeningDeclaration = { readonly onOpening: ReadonlySet<string>; readonly families: ReadonlyMap<string, OrgApplicationFamily> }
+
+const NO_OPENING: OpeningDeclaration = { onOpening: new Set(), families: new Map() }
 
 let declared: readonly DeclaredConnector[] = []
 let returnOrigin: string | null = null
+let openings: OpeningDeclaration = NO_OPENING
 let privateApplications: ReadonlyMap<string, PrivateApplication> = new Map()
 let agreement: Agreement | null = null
 
@@ -115,10 +138,16 @@ export function declaredAccess(connector: DeclaredConnector, access: string | nu
 
 /**
  * Remplace toute la source ; seul appelant : `registerConnectors`, la liste entière et l'origine de retour commune
- * (`null` : aucune), les applications des connecteurs privés, par clé, et le texte à accepter, validés.
+ * (`null` : aucune), les applications des connecteurs privés, par clé, le texte à accepter et l'ouverture, validés.
  */
-export function replaceDeclaredConnectors(connectors: readonly DeclaredConnector[], consentReturn: string | null, applications: ReadonlyMap<string, PrivateApplication>, asked: Agreement | null): void {
+export function replaceDeclaredConnectors(
+  connectors: readonly DeclaredConnector[],
+  consentReturn: string | null,
+  applications: ReadonlyMap<string, PrivateApplication>,
+  { asked, opening }: { asked: Agreement | null; opening: OpeningDeclaration },
+): void {
   declared = [...connectors]
+  openings = opening
   returnOrigin = consentReturn
   privateApplications = applications
   agreement = asked
@@ -136,6 +165,21 @@ export function hostAgreement(): Agreement | null {
 export function hostPrivateApplication(served: { key: string; origin: string }): OAuthApplication | null {
   const given = privateApplications.get(served.key)
   return given !== undefined && given.boundTo === served.origin ? { clientId: given.clientId, clientSecret: given.clientSecret } : null
+}
+
+/** Les connecteurs « sur ouverture » de l'hôte et ses familles. */
+export function declaredOpenings(): OpeningDeclaration {
+  return openings
+}
+
+/** La famille d'un connecteur qu'une organisation peut connecter par sa propre application, ou `null`. */
+export function applicationFamily(connector: string): OrgApplicationFamily | null {
+  return openings.families.get(connector) ?? null
+}
+
+/** La famille de ce tiers, ou `null`. */
+export function familyOfProvider(provider: string): OrgApplicationFamily | null {
+  return [...openings.families.values()].find((family) => family.provider === provider) ?? null
 }
 
 /**

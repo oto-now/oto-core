@@ -7,6 +7,7 @@
 // registre reste synchrone et sans base.
 import { PREFIX } from "@otomata_tech/connectors/custom-api"
 import { loadOpenConnectors } from "../connectors/activations"
+import { openedFunctions } from "../connectors/openings"
 import type { PlatformDb } from "../db"
 import { functionCatalog } from "../find"
 import { hostCatalogLines, visibleHostFunctions } from "../host-api/index-view"
@@ -20,9 +21,12 @@ import { contractNames } from "./contracts"
 import type { CatalogFunction } from "./define"
 import { assistantFunctions, isActive, staffFunctions } from "./registry"
 
-/** Le catalogue de l'instance pour une personne : ses fonctions réservées à l'équipe plateforme n'y sont que pour elle. */
-function instanceFunctions(identity: Identity): CatalogFunction[] {
-  return identity.isStaff ? [...assistantFunctions(), ...staffFunctions()] : assistantFunctions()
+/**
+ * Le catalogue de l'instance pour une personne : ses fonctions réservées à l'équipe plateforme n'y sont que pour elle, et
+ * celles d'un connecteur « sur ouverture », que s'il est ouvert à son organisation.
+ */
+function instanceFunctions(db: PlatformDb, identity: Identity): Promise<CatalogFunction[]> {
+  return openedFunctions(db, identity.org.id, identity.isStaff ? [...assistantFunctions(), ...staffFunctions()] : assistantFunctions())
 }
 
 /**
@@ -31,7 +35,7 @@ function instanceFunctions(identity: Identity): CatalogFunction[] {
  * refuse le document) : elle n'est pas lue. Avec `names`, le catalogue où chercher ces seuls noms.
  */
 export async function orgAssistantFunctions(db: PlatformDb, identity: Identity, names?: readonly string[]): Promise<CatalogFunction[]> {
-  const own = instanceFunctions(identity)
+  const own = await instanceFunctions(db, identity)
   const served = oidcMode() ? [...own, ...(await hostApiFunctions(db, identity))] : own
   // Pour des noms donnés (`call`, `read`, une procédure) : une fonction privée est servie sous le préfixe réservé, d'autres
   // noms ne les lisent pas.
@@ -58,7 +62,7 @@ export async function visibleOrgFunctions(db: PlatformDb, identity: Identity, vi
   const readHost = visibility.kind === "visible" || (visibility.kind === "unavailable" && served.length > 0)
   const hostFunctions = readHost ? await hostApiFunctions(db, identity) : []
   const host = visibility.kind === "visible" ? visibleHostFunctions(hostFunctions, visibility) : []
-  const instance = instanceFunctions(identity)
+  const instance = await instanceFunctions(db, identity)
   return { instance: [...instance, ...privateCatalogFunctions(served, [...instance, ...hostFunctions])], host, visibility }
 }
 
