@@ -1,0 +1,2 @@
+### Hosts
+- `output.keep` accepts a path under another (`data`, then `data.patient`): the inner object is reduced within what the outer one keeps, whatever the order written. The nearest outer path must list the key that leads to it, or `registerConnectors` refuses the declaration (`keep_path_overlaps`) and names the key to add. An earlier package refuses any nested path: raise the `@otomata_tech/connectors` pin that brings one together with this package.

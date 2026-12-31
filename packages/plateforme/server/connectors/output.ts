@@ -47,6 +47,13 @@ function reduced(value: unknown, keys: readonly string[], kept: Kept): unknown {
 const KEEP_REFUSALS = { keep_not_an_object: "is not an object", keep_path_missing: "is missing" } as const
 
 /**
+ * Les chemins de `keep`, du plus court au plus long : l'objet du dessus est réduit avant celui qu'il embarque, et l'ordre
+ * d'écriture de la table ne change ni la sortie ni le refus.
+ */
+const outermostFirst = (keep: Readonly<Record<string, readonly string[]>>) =>
+  Object.entries(keep).sort(([a], [b]) => a.split(".").length - b.split(".").length || (a < b ? -1 : 1))
+
+/**
  * Un enregistrement taillé par `output` (un élément de `items`, ou la réponse entière) : chaque chemin de `strip`
  * retiré, puis l'objet à chaque chemin de `keep` réduit, puis seules les clés de premier niveau de `projection` gardées ;
  * la réponse du tiers n'est pas modifiée. Un objet de `keep` absent ou d'une autre forme refuse l'appel, sans jamais
@@ -55,7 +62,7 @@ const KEEP_REFUSALS = { keep_not_an_object: "is not an object", keep_path_missin
 export function shaped(record: unknown, { connector, fn, api }: Pick<PreparedFunction, "connector" | "fn" | "api">): unknown {
   const { strip, keep, keepOptional, projection } = fn.output ?? {}
   const stripped = (strip ?? []).reduce((value, path) => without(value, path.split(".")), record)
-  const kept = Object.entries(keep ?? {}).reduce((value, [path, keys]) => {
+  const kept = outermostFirst(keep ?? {}).reduce((value, [path, keys]) => {
     const refuse: Kept["refuse"] = (code) => {
       console.error(`[platform] connector ${connector.name}: ${fn.name} answer refused at output.keep ${path} (${code})`)
       throw lostAnswer(api, `sent an answer whose ${JSON.stringify(path)} ${KEEP_REFUSALS[code]}, so it is withheld (${code})`, undefined, "Calling again will not help: the description of this function no longer matches the service.")
@@ -100,8 +107,8 @@ function stripProblem(fn: ConnectorFunctionDefinition): string | null {
 /**
  * Le problème d'`output.keep`, comme la règle 32 de la fabrique, dans son ordre et avec ses codes, ceux des cas communs :
  * une table non vide d'un chemin à une liste non vide et sans doublon, comme le schéma ; chaque chemin bien formé
- * (`keep_path_malformed`), ni sous un autre chemin de `keep`, ni égal à un chemin de `strip` ou sous l'un d'eux
- * (`keep_path_overlaps`) ; chaque clé gardée non vide et sans point (`keep_key_malformed`) ; chaque chemin de
+ * (`keep_path_malformed`), ni sous un autre chemin de `keep` dont le plus proche ne garde pas la clé qui y mène (admis
+ * sinon : il réduit encore, jamais il n'élargit), ni égal à un chemin de `strip` ou sous l'un d'eux (`keep_path_overlaps`) ; chaque clé gardée non vide et sans point (`keep_key_malformed`) ; chaque chemin de
  * `keepOptional`, un chemin de `keep` (`keep_optional_unknown`), de premier niveau et avec `projection`, qui seule retient
  * un objet facultatif renommé par le tiers et ne va pas plus loin (`keep_optional_unprojected`) ; `null` : aucun.
  */
@@ -119,8 +126,12 @@ function keepProblem(fn: ConnectorFunctionDefinition): string | null {
   const malformed = paths.find((path) => !wellFormed(path))
   if (malformed !== undefined) return `${at(malformed)} is malformed: keys separated by dots, each non-empty (keep_path_malformed).`
   for (const path of paths) {
-    const above = paths.find((other) => path.startsWith(`${other}.`)) ?? (fn.output?.strip ?? []).find((other) => path === other || path.startsWith(`${other}.`))
-    if (above !== undefined) return `${at(path)} is or lies under ${JSON.stringify(above)}, which is already reduced or removed (keep_path_overlaps).`
+    const above = paths.filter((other) => path.startsWith(`${other}.`)).sort((a, b) => b.length - a.length)[0]
+    const towards = above === undefined ? undefined : path.slice(above.length + 1).split(".")[0]
+    if (towards !== undefined && !(table[above] as unknown[]).includes(towards))
+      return `${at(path)} lies under ${JSON.stringify(above)}, whose list does not hold ${JSON.stringify(towards)}: add it there (keep_path_overlaps).`
+    const removed = (fn.output?.strip ?? []).find((other) => path === other || path.startsWith(`${other}.`))
+    if (removed !== undefined) return `${at(path)} is or lies under ${JSON.stringify(removed)}, which is already removed (keep_path_overlaps).`
   }
   for (const [path, keys] of Object.entries(table)) {
     const bad = (isDistinctList(keys) ? keys : []).find((key) => typeof key !== "string" || key === "" || key.includes("."))
