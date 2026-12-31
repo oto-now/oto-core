@@ -422,7 +422,7 @@ export type ConnectorPagination = {
 export type ConnectorOutput = {
   readonly items?: string
   readonly strip?: readonly string[]
-  /** Clés gardées d'un objet embarqué, par le chemin de l'objet, après `strip` et avant `projection` ; absent, il fait échouer l'appel. */
+  /** Clés gardées d'un objet embarqué, par le chemin de l'objet, après `strip` et avant `projection` ; absent, il fait échouer l'appel. Un chemin sous un autre réduit ce que le plus proche garde, qui doit garder la clé qui y mène. */
   readonly keep?: Readonly<Record<string, readonly string[]>>
   /** Les chemins de `keep` dont l'objet peut manquer, de premier niveau ; exige `projection`. */
   readonly keepOptional?: readonly string[]
