@@ -57,6 +57,9 @@ export const ADMIN_OPS = {
     "departed_accounts",
     "delete_account",
     "unshared_accounts",
+    "openings",
+    "open_connector",
+    "close_connector",
   ],
   admin_journal: ["help", "conversations", "conversation", "admin_log"],
   admin_feedback: ["help", "list", "set_state"],
@@ -164,13 +167,16 @@ export const ADMIN_INPUTS = {
       .optional()
       .describe("Private connector definition, as JSON text: a Custom API connector.yaml, {connector, functions}, name and namespace custom_… (save_private_connector)"),
     cursor: z.string().optional().describe("next_cursor returned by the previous page: of a definition (private_connector), or of the catalogue, with the same filter (catalogue)"),
-    confirm: confirm("deactivate, disable_account, refresh_host_api, save_private_connector, restore_private_connector, remove_private_connector, remove_seat, delete_account, add_account_rule when it returns a notice"),
+    confirm: confirm("deactivate, disable_account, refresh_host_api, save_private_connector, restore_private_connector, remove_private_connector, remove_seat, delete_account, add_account_rule when it returns a notice, open_connector, close_connector"),
     // Ajoutés en dernier, le schéma servi n'évoluant que par ajout : le catalogue entier dépasse le plafond d'un résultat.
     filter: z
       .string()
       .optional()
       .describe("Text to look for in a connector's name, label, tool domain (e.g. pennylane.com) or description, case and accents ignored (catalogue)"),
     person: z.string().optional().describe("A member of the organisation, by email or user id (assign_seat, remove_seat)"),
+    application: z.enum(["host", "org"]).optional().describe("OAuth application people connect through: host, this application's; org, the organisation's own (open_connector)"),
+    domains: z.string().optional().describe("Domains of the people of the organisation, separated by commas, e.g. acme.com, acme.fr (open_connector, required with application org)"),
+    revoke: z.boolean().optional().describe("Also withdraw at the provider the authorizations its accounts hold (close_connector)"),
   }),
   admin_journal: z.object({
     ctx,

@@ -23,7 +23,7 @@ function sealV1(base64Key: string, account: string, value: string): string {
   return ["v1", iv.toString("base64url"), cipher.getAuthTag().toString("base64url"), sealed.toString("base64url")].join(":")
 }
 
-type Rows = { accounts: object[]; jobs: object[]; applications?: object[]; sends?: object[] }
+type Rows = { accounts: object[]; jobs: object[]; applications?: object[]; sends?: object[]; orgApplications?: object[]; revocations?: object[] }
 
 /** Un client postgres.js simulé : les comptes, les travaux, les applications OAuth des connecteurs privés ; chaque mise à jour rend une ligne, sauf celles de `stale`. */
 function fakeClient(rows: Rows, stale: string[] = []) {
@@ -36,6 +36,8 @@ function fakeClient(rows: Rows, stale: string[] = []) {
       if (text.includes("from platform.jobs")) return rows.jobs
       if (text.includes("from platform.private_connector_applications")) return rows.applications ?? []
       if (text.includes("from platform.connector_sends")) return rows.sends ?? []
+      if (text.includes("from platform.org_oauth_applications")) return rows.orgApplications ?? []
+      if (text.includes("from platform.pending_revocations")) return rows.revocations ?? []
       const id = String(values[1])
       return stale.includes(id) ? [] : [{ id }]
     },
@@ -130,6 +132,26 @@ describe("oto-platform accounts reseal", () => {
     expect(decryptSendText(randomUUID(), "target_ciphertext", target, now)).toBeNull()
     expect(decryptSendText(send, "message_ciphertext", target, now)).toBeNull()
     logged.mockRestore()
+  })
+
+  it("should reseal the OAuth application of an organisation and the token of an authorization to withdraw", async () => {
+    const [before, after] = [key(), key()]
+    const [old, now] = [{ PLATFORM_VAULT_KEY: before }, { PLATFORM_VAULT_KEY: after }]
+    const [application, revocation, clientSecret, token] = [randomUUID(), randomUUID(), secret(), secret()]
+    const rows = {
+      accounts: [],
+      jobs: [],
+      orgApplications: [{ id: application, client_secret_ciphertext: encryptApplicationSecret(application, clientSecret, old) }],
+      revocations: [{ id: revocation, token_ciphertext: encryptToken(revocation, token, old) }],
+    }
+
+    const done = await run({ env: { ...now, PLATFORM_VAULT_KEY_PREVIOUS: before }, rows, yes: true })
+    expect([done.code, done.printed]).toEqual([0, "accounts reseal : 2 rechiffré(s) ; 0 déjà sous la clé courante ; 0 laissé(s)."])
+    const [sealed, held] = done.writes
+    expect(sealed.text).toContain("platform.org_oauth_applications set client_secret_ciphertext")
+    expect(held.text).toContain("platform.pending_revocations set token_ciphertext")
+    expect(decryptApplicationSecret(application, String(sealed.values[0]), now)).toBe(clientSecret)
+    expect(decryptToken(revocation, String(held.values[0]), now)).toBe(token)
   })
 
   it("should leave and name what neither key opens and a v1 secret under the previous key, exit 1; refuse a malformed previous key", async () => {

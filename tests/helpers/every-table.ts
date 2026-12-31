@@ -102,6 +102,14 @@ export async function seedEveryTable(fx: SqlFixtures, org: SqlReferenceOrg, staf
   await admin`
     insert into platform.private_connector_applications (private_connector_id, org_id, client_id, client_secret_ciphertext, secret_origin)
     select id, org_id, 'client', 'v2:sealed', ${ERP_BINDING} from platform.private_connectors where org_id = ${org.org.id}`
+  // L'application OAuth de l'organisation, l'ouverture d'un connecteur, et une autorisation dont la révocation a échoué.
+  await admin`
+    insert into platform.org_oauth_applications (org_id, provider, client_id, client_secret_ciphertext, revocation_group, bound_to)
+    values (${org.org.id}, 'tiers', 'client', 'v2:sealed', 'groupe', 'token=https://tiers.example.test/token')`
+  await admin`insert into platform.connector_openings (org_id, connector, application, domains) values (${org.org.id}, 'mail', 'org', array['acme.example.test'])`
+  await admin`
+    insert into platform.pending_revocations (id, org_id, user_id, connector, provider_grant, failed_at)
+    values (gen_random_uuid(), ${org.org.id}, ${claire.id}, 'mail', ${sha()}, now())`
   await admin`insert into platform.pseudonym_orgs (org_id, salt, witness) values (${org.org.id}, ${randomBytes(12).toString("hex")}, 'abcd')`
   await admin`insert into platform.member_exclusions (org_id, user_id) values (${org.org.id}, ${(await fx.createUser()).id})`
   // À une équipe : le déclencheur de `20261202185231` en écrit la ligne de `invitation_teams`.

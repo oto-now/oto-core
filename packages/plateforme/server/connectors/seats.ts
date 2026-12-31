@@ -32,6 +32,7 @@ import { billableAccount, hostSeatsMaxIn, orgLimits, orgLimitsRegistered, requir
 import { requireAdmin, unknownMember } from "../members"
 import { withRunnerSession, type Tx } from "../sql"
 import { keepDeclaredConnector } from "./declaration"
+import { hiddenAmong, loadOpenings } from "./openings"
 import { holdsSeatIn } from "./seat-guard"
 
 type SeatRow = { user_id: string; assigned_by: string | null; assigned_at: string }
@@ -122,9 +123,11 @@ export async function connectorDesignations(db: PlatformDb, identity: Identity, 
  */
 export async function orgConnectorSeats(db: PlatformDb, identity: Identity): Promise<OrgConnectorSeats[]> {
   if (!orgLimitsRegistered()) return []
-  const declared = declaredConnectors().flatMap(({ definition: { name } }) => (seatsConnector(name) ? [name] : []))
-  if (declared.length === 0) return []
   const orgId = identity.org.id
+  const seated = declaredConnectors().flatMap(({ definition: { name } }) => (seatsConnector(name) ? [name] : []))
+  if (seated.length === 0) return []
+  const hidden = hiddenAmong(await loadOpenings(db, orgId))
+  const declared = seated.filter((name) => !hidden.has(name))
   const admin = isOrgAdmin(identity)
   const found = await inTransaction(db, "orgConnectorSeats: connector_activations", (sql) => sql<{ connector: string; active: boolean; adopted: boolean }[]>`
     select c.connector, coalesce(a.state = 'active', false) as active, a.state is not null as adopted

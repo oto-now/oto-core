@@ -22,6 +22,7 @@ import { accountRuleOf, noRuleFor, readAccountSubject, rulesOutput, ruleSetText 
 import { activableData, catalogue } from "./catalogue"
 import { ACCOUNT_HOMONYMS, DEPARTED_ACCOUNT_OPS, ruleAccount } from "./departed-accounts"
 import { HOST_API_OPS } from "./host-api"
+import { OPENING_OPS } from "./openings"
 import { PRIVATE_CONNECTOR_OPS } from "./private-connector"
 import { SEAT_OPS } from "./seats"
 import { namedAccount, notABan, UNSHARED_ACCOUNT_OPS, type NamedAccount } from "./unshared-accounts"
@@ -336,4 +337,6 @@ export const CONNECTOR_OPS: OpTable = {
   ...DEPARTED_ACCOUNT_OPS,
   // Les comptes jamais partagés des autres, ajoutés en dernier pour la même raison.
   ...UNSHARED_ACCOUNT_OPS,
+  // L'ouverture d'un connecteur à l'organisation, ajoutée en dernier pour la même raison.
+  ...OPENING_OPS,
 }

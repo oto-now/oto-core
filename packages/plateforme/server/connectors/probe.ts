@@ -13,7 +13,7 @@ import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { accountAccess, requestedAccess } from "./accesses"
-import { checkedSettings, liveCredential, missingField, testedOnAccountOnly } from "./account-secret"
+import { liveCredential, missingField, testedOnAccountOnly } from "./account-secret"
 import { accountOwner } from "./account-rows"
 import { lastProbeOf, managedAccount } from "./accounts"
 import { requireActivable } from "./activations"
@@ -23,7 +23,7 @@ import type { ConnectorProbeBalance } from "./definition"
 import { executeDescribed, nonEmpty, settleMark, valueAt } from "./engine"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
 import { accountMode } from "./modes"
-import { accountSettings } from "./settings"
+import { accountSettings, checkedSettings } from "./settings"
 
 export type { AccountHealth, ProbedBalance }
 

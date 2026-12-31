@@ -86,6 +86,7 @@ export async function consentAccessFor(imported: ImportedHost): Promise<ConsentA
     name: null,
     auth: await hostConsentFlow(imported),
     application,
+    organisation: null,
     origin: null,
     // `fetch` lu à l'appel : l'émetteur de l'instance est une adresse de sa configuration, jamais une saisie.
     fetcher: () => (address, init) => fetch(address, init),

@@ -9,7 +9,8 @@ export type SendsList = { lines: string[]; unreadable: number }
 
 /** Ce que l'export d'une organisation demande au serveur du paquet, dans un processus qui déclare les connecteurs de l'hôte. */
 export type HostedSends = {
-  connectors(): HostedConnector[]
+  /** Ceux qui sont ouverts à cette organisation, lus sur la transaction de l'export : les autres ne se nomment pas. */
+  connectors(sql: Sql, org: string): Promise<HostedConnector[]>
   /** La liste des envois d'une personne, lue sur la transaction de l'export ; `null` : aucune liste pour elle. */
   read(sql: Sql, who: { org: string; person: string }): Promise<SendsList | null>
 }

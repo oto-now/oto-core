@@ -79,7 +79,7 @@ export const EXPORTED = [
     columns: cols('id org_id connector owner_kind owner_team_id owner_user_id label status mode created_at updated_at settings status_reason description access created_by'),
     excluded: {
       ...left(WHY.secret, 'secret_ciphertext secret_fields secret_updated_at secret_origin token_ciphertext token_expires_at token_obtained_at'),
-      ...left(WHY.third, 'granted_scopes linked_id linked_at provider_grant'),
+      ...left(WHY.third, 'granted_scopes linked_id linked_at provider_grant application_id'),
       ...left(WHY.technical, 'health'),
       ...left(WHY.agreement, 'terms_version terms_accepted_at terms_agreements shares_unconfirmed_at'),
     },
@@ -197,6 +197,9 @@ export const LEFT = {
   admin_journal: 'les gestes de l’équipe qui exploite le service, que la base ne montre qu’à elle',
   connector_consents: 'jetons à usage unique, dix minutes',
   hosted_link_requests: 'jetons à usage unique, une heure',
+  connector_openings: 'l’ouverture d’un connecteur est écrite par l’équipe de l’instance, à refaire sur la nouvelle',
+  org_oauth_applications: 'une application OAuth tient aux adresses de l’instance et à son secret, à saisir de nouveau',
+  pending_revocations: 'des autorisations chez un service tiers, que l’instance d’origine révoque elle-même',
   connector_sends: 'les envois faits depuis un compte personnel, que seules les personnes concernées peuvent lire',
   terms_agreements: 'la preuve des accords donnés avant de relier un compte ou une clé : elle contient l’adresse de la personne et son identifiant, le texte accepté, les cases cochées, la langue et les dates. L’éditeur du service la garde comme preuve, pendant la durée indiquée dans sa politique de confidentialité ; la personne peut en demander une copie',
   account_share_proofs: 'la trace des partages d’un compte supprimé, que l’équipe qui exploite le service garde avec l’accord de sa personne',

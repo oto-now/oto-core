@@ -74,6 +74,12 @@ export function applicationMissing(label: string): PlatformError {
  */
 export const lacksApplication = (access: DeclaredAccess): boolean => access.auth.kind === "user_consent" && access.application === null
 
+/**
+ * Vrai quand on se connecte à ce connecteur par l'application OAuth de l'hôte : ni un connecteur privé, ni un connecteur
+ * partagé que l'organisation connecte par la sienne, dont l'état se lit en base.
+ */
+export const byHostApplication = (scope: ConnectorScope, connector: string): boolean => scope.secretOrigin(connector) === null && scope.byOrgApplication?.(connector) !== true
+
 /** Les accès par lesquels quelqu'un peut se connecter : tous, sauf ceux d'un connecteur partagé sans leur application. */
 export const openAccesses = (declared: DeclaredConnector, shared: boolean): DeclaredAccess[] => declared.accesses.filter((access) => !shared || !lacksApplication(access))
 

@@ -24,34 +24,38 @@ export const doomedAccounts = (sql, doomed) => ('orgId' in doomed ? sql`a.org_id
 /** Un compte qui tient encore une autorisation : son empreinte, et un secret ou un jeton. */
 const live = (row) => row.provider_grant !== null && row.holds
 
+/** Le filtre des autorisations à révoquer de ceux qui partent, sur `platform.pending_revocations r`. */
+export const doomedRevocations = (sql, doomed) => ('orgId' in doomed ? sql`r.org_id = ${doomed.orgId}` : sql`r.user_id = ${doomed.personId}`)
+
+/** Vrai quand l'autorisation `grant` est tenue par ce qui reste : un compte, ou une autorisation à révoquer, qui compte comme un compte. */
+export const heldByOthers = (sql, doomed, grant) => sql`(
+  exists (select 1 from platform.accounts a
+           where a.provider_grant = ${grant} and (${doomedAccounts(sql, doomed)}) is not true
+             and (a.secret_ciphertext is not null or a.token_ciphertext is not null))
+  or exists (select 1 from platform.pending_revocations r
+              where r.provider_grant = ${grant} and r.token_ciphertext is not null and (${doomedRevocations(sql, doomed)}) is not true))`
+
+/** Combien d'autorisations tiennent ceux qui partent, et combien d'entre elles ce qui reste tient encore. */
 const heldBy = async (sql, doomed) => {
   const [row] = await sql`
-    select count(distinct a.provider_grant)::int as held from platform.accounts a
-     where ${doomedAccounts(sql, doomed)} and (a.secret_ciphertext is not null or a.token_ciphertext is not null)`
-  return row.held
-}
-
-/** Parmi elles, celles qu'un compte qui reste tient encore. */
-const keptBy = async (sql, doomed) => {
-  const [row] = await sql`
-    select count(distinct o.provider_grant)::int as kept from platform.accounts o
-     where o.id in (select a.id from platform.accounts a where ${doomedAccounts(sql, doomed)})
-       and (o.secret_ciphertext is not null or o.token_ciphertext is not null)
-       and exists (
-         select 1 from platform.accounts a
-          where a.provider_grant = o.provider_grant and (${doomedAccounts(sql, doomed)}) is not true
-            and (a.secret_ciphertext is not null or a.token_ciphertext is not null))`
-  return row.kept
+    with doomed as (
+      select a.provider_grant from platform.accounts a
+       where ${doomedAccounts(sql, doomed)} and a.provider_grant is not null and (a.secret_ciphertext is not null or a.token_ciphertext is not null)
+      union
+      select r.provider_grant from platform.pending_revocations r where ${doomedRevocations(sql, doomed)} and r.token_ciphertext is not null
+    )
+    select count(*)::int as held, count(*) filter (where ${heldByOthers(sql, doomed, sql`o.provider_grant`)})::int as kept from doomed o`
+  return row
 }
 
 /** La commande seule : elle compte et ne révoque rien. @type {Authorizations} */
 export const WITHOUT_CONNECTORS = {
   async survey(sql, doomed) {
-    const held = await heldBy(sql, doomed)
+    const { held } = await heldBy(sql, doomed)
     return { held, blocked: held, reasons: held > 0 ? ["cette commande ne connaît pas les connecteurs de l'hôte : passer par deleteOrganization (/operator), dans un processus qui les déclare"] : [], unmarked: null }
   },
   async revoke(sql, doomed) {
-    const [held, kept] = [await heldBy(sql, doomed), await keptBy(sql, doomed)]
+    const { held, kept } = await heldBy(sql, doomed)
     return { confirmed: 0, kept, left: held - kept }
   },
 }
@@ -125,7 +129,7 @@ export async function tracedOnFailure(sql, line, trace, run) {
 }
 
 /**
- * Supprime les comptes condamnés, dans la transaction de la suppression. Rend pourquoi l'annuler, ou `null` : un compte
+ * Supprime les comptes condamnés et leurs autorisations à révoquer, dans la transaction de la suppression. Rend pourquoi l'annuler, ou `null` : un compte
  * reconnecté depuis la révocation tiendrait une autorisation que personne n'a révoquée.
  * @param {import('postgres').TransactionSql} tx
  * @param {Doomed} doomed
@@ -135,5 +139,7 @@ export async function deleteAccounts(tx, doomed, accepted) {
   const rows = await tx`
     delete from platform.accounts a where ${doomedAccounts(tx, doomed)}
     returning a.provider_grant, (a.secret_ciphertext is not null or a.token_ciphertext is not null) as holds`
-  return !accepted && rows.some(live) ? 'un compte a été reconnecté pendant la commande, rien n\'est supprimé en base : relancez-la' : null
+  const pending = await tx`
+    delete from platform.pending_revocations r where ${doomedRevocations(tx, doomed)} returning r.provider_grant, r.token_ciphertext is not null as holds`
+  return !accepted && [...rows, ...pending].some(live) ? 'un compte a été reconnecté pendant la commande, rien n\'est supprimé en base : relancez-la' : null
 }
