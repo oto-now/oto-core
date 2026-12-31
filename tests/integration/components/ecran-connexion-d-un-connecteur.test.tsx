@@ -225,6 +225,15 @@ describe("EcranConnexionDUnConnecteur, the text to accept before leaving for the
     expect(relier).toBeDisabled()
   })
 
+  it("should show the host's note of a linked account between the text and the checks", () => {
+    const note = "Comptes ordinaires seulement."
+    render(<EcranConnexionDUnConnecteur outil="reseau" resultat={etape({ ...TEXTE, details: { note } })} reessayer={ICI} />)
+    const montree = screen.getByText(note)
+    expect(screen.getAllByRole("checkbox")).toHaveLength(TEXTE.checks.length)
+    expect(montree.compareDocumentPosition(screen.getAllByRole("checkbox")[0]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.queryByText("Ce qui est lu")).toBeNull()
+  })
+
   it("should take the agreement of an account already connected in place, saying it keeps serving, and leave for no third party", async () => {
     const assign = vi.fn()
     vi.stubGlobal("location", { ...window.location, assign })

@@ -241,7 +241,7 @@ Proposé le 29/12/2026, en attente de décision. L'hôte déclare un seul texte,
 
 - `agreement: { version, title, text, checks: [{ id, label }], button }`, chaque mot en `fr` et `en`. `{service}`, le nom du connecteur, se lit dans le titre ou le texte ; `{terms}`, l'adresse des conditions du service, une fois dans le texte. Un autre repère, un texte incomplet ou une version avec `+` lève `CatalogRegistrationError` au démarrage.
 - `textWithoutTerms` et `checksWithoutTerms`, pour un service sans conditions connues ; toujours exigés, parce qu'une organisation peut servir un connecteur privé dans ce cas ([connecteurs privés](connecteurs-prives.md) § Texte à accepter).
-- `agreementDetails: { <connecteur>: { reads, changes, purpose, recipients, privacyUrl } }`, facultatif, pour un connecteur `oauth2_user` seul, dans la langue des écrans de l'hôte ; `changes: null` dit que rien n'est modifié.
+- `agreementDetails: { <connecteur>: { reads, changes, purpose, recipients, privacyUrl } }`, facultatif, pour un connecteur `oauth2_user`, dans la langue des écrans de l'hôte ; `changes: null` dit que rien n'est modifié. Pour un connecteur à `accountIdentity`, `{ <connecteur>: { note } }` : une phrase de 500 caractères au plus, montrée entre le texte et les cases. Dans les deux cas la personne l'accepte avec le texte : l'empreinte la couvre, et la changer redemande l'accord de ce connecteur seul.
 - `sharesKeep: { <connecteur>: [<fonction>] }`, facultatif (« Compte rattaché partagé », plus bas). Il ne se lit pas dans le texte et n'entre pas dans la preuve.
 - Sans `agreement`, rien n'est demandé, sauf `hostedLinks`, qui l'exige : l'application ne démarre pas sans lui. `agreementDetails` et `sharesKeep` l'exigent aussi.
 

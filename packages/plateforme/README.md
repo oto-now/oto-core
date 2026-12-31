@@ -876,8 +876,12 @@ registerConnectors(definitions, {
     textWithoutTerms: { fr: "…", en: "…" },
     checksWithoutTerms: [{ id: "read", label: { fr: "…", en: "…" } }],
   },
-  // Facultatif, connecteur `oauth2_user` seul : ce qui s'ajoute au texte, dans la langue de vos écrans.
-  agreementDetails: { calendrier: { reads: "…", changes: null, purpose: "…", recipients: "…", privacyUrl: "https://…" } },
+  // Facultatif : ce qui s'ajoute au texte, dans la langue de vos écrans. Connecteur `oauth2_user` : les cinq précisions ;
+  // connecteur à `accountIdentity` : une note, au-dessus des cases.
+  agreementDetails: {
+    calendrier: { reads: "…", changes: null, purpose: "…", recipients: "…", privacyUrl: "https://…" },
+    messagerie: { note: "…" },
+  },
 })
 ```
 

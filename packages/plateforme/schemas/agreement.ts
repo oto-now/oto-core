@@ -17,10 +17,13 @@ export const agreementAcceptanceSchema = z
 export type AgreementAcceptance = z.input<typeof agreementAcceptanceSchema>
 
 /**
- * Ce que l'hôte ajoute au texte pour un connecteur à consentement (`agreementDetails`), dans la langue de ses écrans : ce qui
- * est lu, ce qui est modifié (`null` : rien), pourquoi, à qui les données vont, et la politique de confidentialité.
+ * Ce que l'hôte ajoute au texte (`agreementDetails`), dans la langue de ses écrans. Pour un connecteur à consentement : ce qui
+ * est lu, ce qui est modifié (`null` : rien), pourquoi, à qui les données vont, et la politique de confidentialité. Pour un
+ * connecteur à compte rattaché : une note, au-dessus des cases.
  */
-export type AgreementDetails = { reads: string; changes: string | null; purpose: string; recipients: string; privacyUrl: string }
+export type ConsentDetails = { reads: string; changes: string | null; purpose: string; recipients: string; privacyUrl: string }
+export type LinkedAccountDetails = { note: string }
+export type AgreementDetails = ConsentDetails | LinkedAccountDetails
 
 /**
  * Le texte à accepter avant un branchement, dans la langue de la personne ; `locale` : la langue de ces mots, que l'accord
