@@ -319,18 +319,19 @@ for (const f of fiches) {
 const registryPath = join(CONV, 'component-registry.md')
 const componentsDir = join(ROOT, 'src/components')
 if (existsSync(registryPath) && existsSync(componentsDir)) {
-  const registry = read(registryPath)
+  // L'index ne porte aucune ligne : elles vivent dans un fichier par face, `component-registry/<face>.md`.
+  const registry = walk(CONV).filter((p) => p.includes('/conventions/component-registry')).map(read).join('\n')
   const listed = new Set([...registry.matchAll(/`(src\/[\w./-]+\.tsx?)`/g)].map((m) => m[1]))
   const actual = walk(componentsDir)
     .filter((p) => p.endsWith('.tsx'))
     .map((p) => p.slice(ROOT.length + 1))
 
   for (const f of actual) {
-    if (!listed.has(f)) err(`component-registry.md : ${f} existe mais n'y figure pas (règle absolue n°3 — vérifier le registry avant de créer).`)
+    if (!listed.has(f)) err(`component-registry/ : ${f} existe mais n'y figure pas (règle absolue n°3 — vérifier le registry avant de créer).`)
   }
   for (const f of listed) {
     if (f.startsWith('src/components/') && !existsSync(join(ROOT, f))) {
-      err(`component-registry.md : référence ${f} qui n'existe plus.`)
+      err(`component-registry/ : référence ${f} qui n'existe plus.`)
     }
   }
 }
