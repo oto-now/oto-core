@@ -81,12 +81,12 @@ export type HostCredentialReader = (context: HostCredentialContext) => Record<st
 /**
  * Un réglage non secret d'un compte, saisi par qui le connecte et gardé en clair : `choice`, une valeur d'une liste
  * fermée (`default` à défaut) ; `text`, un texte qui satisfait `pattern` (expression ancrée) ; `url`, une adresse
- * `https://` libre. Un réglage n'est cité que par une adresse (`baseUrl`, `baseUrls`, `tokenUrl`, `tokenUrls`).
+ * `https://` libre, ou bornée par `host`, l'expression ancrée que l'hôte entier satisfait (`setting-host.ts`). Un réglage n'est cité que par une adresse (`baseUrl`, `baseUrls`, `tokenUrl`, `tokenUrls`).
  */
 export type ConnectorSetting =
   | { readonly name: string; readonly label: string; readonly type: "choice"; readonly choices: readonly string[]; readonly default?: string }
   | { readonly name: string; readonly label: string; readonly type: "text"; readonly pattern: string }
-  | { readonly name: string; readonly label: string; readonly type: "url" }
+  | { readonly name: string; readonly label: string; readonly type: "url"; readonly host?: string }
 
 /** Une adresse par valeur d'un réglage `choice`. */
 export type ConnectorUrlsBySetting = { readonly setting: string; readonly values: { readonly [choice: string]: string } }
@@ -141,10 +141,12 @@ export type ConnectorServiceAccountScopes =
  * `https` fixe (le service d'identité commun d'un fournisseur), lue en `GET` avec le jeton d'accès, et `scopes`, les
  * droits qu'elle exige, que le consentement demande aussi. `subject` : dans la même réponse, le chemin de l'identifiant
  * stable du compte chez le tiers (`sub`), jamais son adresse, qui peut changer de compte ; exigé avec `revoke`.
+ * `organization` : le chemin de l'identifiant de l'organisation du tiers où la personne a consenti, exigé quand l'adresse de
+ * connexion vient de l'application de l'organisation (`consent-address.ts`), et refusé sinon.
  */
 export type ConnectorConsentIdentity = { readonly subject?: string } & (
-  | { readonly function: string; readonly path: string; readonly url?: never; readonly scopes?: never }
-  | { readonly url: string; readonly path: string; readonly scopes: readonly string[]; readonly function?: never }
+  | { readonly function: string; readonly path: string; readonly url?: never; readonly scopes?: never; readonly organization?: never }
+  | { readonly url: string; readonly path: string; readonly scopes: readonly string[]; readonly organization?: string; readonly function?: never }
 )
 
 /**
@@ -156,7 +158,8 @@ export type ConnectorRevocation = { readonly url: string; readonly token: "refre
 /**
  * Le consentement d'une personne (code d'autorisation, OAuth 2.0), de la forme que rend la fabrique. L'application OAuth
  * (identifiant et secret du client) n'est ni ici ni dans `credential` (vide) : l'hôte la fournit à `registerConnectors`.
- * `fromToken` : champs de la réponse de jeton gardés avec le compte.
+ * `fromToken` : le champ de la réponse de jeton qui porte l'adresse de l'API, en tête de `baseUrl` ; il doit nommer l'hôte de
+ * l'adresse de connexion (`consent-address.ts`).
  */
 export type ConnectorOAuthUser = {
   readonly kind: "oauth2_user"

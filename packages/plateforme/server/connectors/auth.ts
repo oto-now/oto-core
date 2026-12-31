@@ -155,9 +155,10 @@ export const unlockedExclusive =
 /**
  * L'application OAuth d'un consentement, telle que le moteur l'envoie : celle de l'hôte, ou celle que l'organisation a
  * saisie pour un connecteur privé, avec ce qu'il faut faire quand le tiers la refuse (`remedy` ; absent : l'hôte la
- * corrige).
+ * corrige). `address` : l'adresse de connexion saisie avec elle, d'où viennent alors toutes les adresses du parcours
+ * (`consent-address.ts`) ; absente, elles sont fixes.
  */
-export type ConsentApplication = OAuthApplication & { readonly remedy?: string }
+export type ConsentApplication = OAuthApplication & { readonly remedy?: string; readonly address?: string }
 
 /**
  * Le consentement d'un compte `oauth2_user`, ouvert pour un appel : l'application OAuth, relue sous le verrou des échanges

@@ -14,16 +14,17 @@ import { chosenApplication, lockApplication } from "./org-application"
 
 /**
  * Ce que le départ d'un consentement a retenu : la liaison servie et le client envoyé pour un connecteur privé,
- * l'application et son client pour celle d'une organisation ; tout nul pour celle de l'hôte.
+ * l'application, son client et l'adresse saisie avec elle pour celle d'une organisation ; tout nul pour celle de l'hôte.
  */
-export type StartedWith = { origin: string | null; clientId: string | null; applicationId: string | null }
+export type StartedWith = { origin: string | null; clientId: string | null; applicationId: string | null; address: string | null }
 
 /**
  * Un consentement par l'application de l'organisation : son identifiant, les domaines attendus de qui consent
- * (`identity-token.ts`), et `still`, qui dit, dans la transaction qui range le compte, si c'est encore elle ; elle ne se
- * remplace ni ne se retire plus ensuite avant la fin de cette transaction.
+ * (`identity-token.ts` ; `claim` nul : son organisation chez le tiers, `provider-organization.ts`), et `still`, qui dit, dans la
+ * transaction qui range le compte, si c'est encore elle, à la même adresse ; elle ne se remplace ni ne se retire plus ensuite
+ * avant la fin de cette transaction.
  */
-export type OrganisationConsent = { id: string; expected: { claim: string; allowed: readonly string[] }; still: (sql: Tx) => Promise<boolean> }
+export type OrganisationConsent = { id: string; expected: { claim: string | null; allowed: readonly string[] }; still: (sql: Tx) => Promise<boolean> }
 
 export type ApplicationOfConsent = { application: ConsentApplication; organisation: OrganisationConsent | null }
 
@@ -45,7 +46,7 @@ async function privateApplication(where: ConnectWhere, served: { key: string; or
 
 /**
  * L'application d'un connecteur partagé : celle que dit l'ouverture de l'organisation, sinon celle de l'hôte. Au retour,
- * une application passée de l'hôte à l'organisation ou l'inverse, remplacée, ou d'un autre client : `application_changed`.
+ * une application passée de l'hôte à l'organisation ou l'inverse, remplacée, d'un autre client ou d'une autre adresse : `application_changed`.
  * Celle de l'organisation, absente ou à ressaisir : `not_enabled`, les administrateurs nommés, jamais celle de l'hôte.
  */
 async function sharedApplication(where: ConnectWhere, connector: string, declared: DeclaredAccess, started: StartedWith | null): Promise<ApplicationOfConsent> {
@@ -61,14 +62,15 @@ async function sharedApplication(where: ConnectWhere, connector: string, declare
   if (typeof chosen === "string") throw await applicationUnavailable(where, connector, label)
   if (!chosen) throw applicationMissing(label)
   const { application, id, domains } = chosen
-  if (started && (started.applicationId !== id || (id !== null && started.clientId !== application.clientId))) {
+  const same = (one: { clientId: string | null; address?: string | null }) => one.clientId === application.clientId && (one.address ?? null) === (application.address ?? null)
+  if (started && (started.applicationId !== id || (id !== null && !same(started)))) {
     throw changedSince(`The OAuth application of ${label}`, "application_changed")
   }
   if (id === null || !domains) return { application, organisation: null }
   const still = async (sql: Tx) => {
     await lockApplication(sql, orgId, family.provider, "shared")
     const now = await read(sql)
-    return typeof now === "object" && now?.id === id && now.application.clientId === application.clientId
+    return typeof now === "object" && now?.id === id && same(now.application)
   }
   return { application, organisation: { id, expected: domains, still } }
 }

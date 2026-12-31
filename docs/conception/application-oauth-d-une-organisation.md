@@ -1,7 +1,7 @@
 # L'application OAuth d'une organisation, sur un connecteur partagé
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-30
+- **Dernière révision** : 2026-12-31
 
 ## Résumé
 
@@ -46,6 +46,19 @@ Chaque connecteur d'une famille a un seul accès `oauth2_user`, déclare `revoke
 - Le groupe de révocation n'est jamais saisi. Un identifiant qui n'a pas la forme du tiers est refusé, un identifiant du projet de l'hôte aussi : l'identifiant d'un client est public, et les deux groupes se confondraient.
 - Le secret seul se remplace à tout moment. Un autre client, ou le retrait, est refusé tant qu'un compte ou une autorisation à révoquer en dépend ; le refus donne leur nombre, sans les nommer. Un verrou partagé avec le rangement des comptes tient ce nombre juste.
 
+### L'adresse de connexion
+
+Chez certains tiers, chaque organisation a son propre hôte (Salesforce : son My Domain). L'adresse de connexion appartient alors à l'application, pas au compte : un administrateur la saisit avec l'identifiant et le secret (`address`). Une seule par organisation : sa production ou un bac à sable, pas les deux. L'agent ne la donne ni ne la voit.
+
+- **Ce que dit la description** : un seul réglage, `url`, dont `host` est le motif de l'hôte entier ; les adresses d'autorisation, de jeton, d'identité et de révocation commencent toutes par lui, et `baseUrl` par lui ou par le champ de `fromToken`. L'identité dit `subject` et `organization`. Toute autre forme est refusée à la déclaration (`consent-address.ts`).
+- **Ce que l'hôte déclare** : le connecteur est « sur ouverture » et dans une famille, sans application de l'hôte pour lui, sans `domainClaim` ni `revocationGroup`, que le paquet calcule (le client et l'adresse). Il s'ouvre avec `org` seulement, ses domaines exigés : la règle de prêt est la même.
+- **Les adresses admises** : `https://` et un hôte en ASCII minuscule que le motif satisfait en entier ; ni identifiants, ni port, ni chemin, ni query, ni fragment (`setting-host.ts`). Pour Salesforce, `<nom>.my.salesforce.com` ou `<nom>.<partition>.my.salesforce.com`, la partition parmi `sandbox`, `develop`, `scratch`, `demo`, `patch`, `free` et `trailblaze` ; ni `login.salesforce.com` ni `test.salesforce.com`. La base tient la même règle par une contrainte : un autre tiers demande une migration. Un refus nomme la règle, jamais la valeur reçue.
+- **Un seul hôte** : l'autorisation, le code, le secret, les jetons, l'identité, la révocation et les appels vont à l'adresse de l'application, relue avec son secret, par le transport gardé, sans suivre de redirection.
+- **L'adresse rendue avec un jeton** (`instance_url`) doit être le même hôte entier, une barre oblique finale près, à l'échange du code et à chaque renouvellement. Elle se compare, elle ne se suit pas. Une autre, ou aucune : à la connexion, rien n'est rangé (`forbidden`, `provider_host`) ; au renouvellement, l'appel s'arrête sans envoyer le jeton, et le compte passe « à reconnecter ».
+- **L'organisation du tiers** (`organization_id`) est retenue sur l'application au premier compte rangé (`provider-organization.ts`). Ensuite, un compte d'une autre, ou qui n'en dit aucune, est refusé (`forbidden`, `provider_organization`). Elle s'efface avec l'application, ou quand son adresse change.
+- **Le secret ne suit pas l'adresse** : `bound_to` la porte. La changer demande de ressaisir l'identifiant et le secret, et se refuse tant qu'un compte ou une autorisation à révoquer en dépend (`application_in_use`), comme un changement de client. Le départ d'une connexion la retient ; changée au retour, rien ne part (`application_changed`). La liaison gardée se compare à un seul endroit (`org-application-binding.ts`).
+- **Une connexion refusée** laisse une autorisation chez le tiers : le refus et l'écran disent qu'elle peut y rester active, et que la personne la retire dans les réglages de son compte. Salesforce ne documente pas d'adresse fixe de cette page : la description n'en donne pas.
+
 ### Connecter, appeler, déconnecter
 
 - **Départ** : l'ouverture dit quelle application sert. `org` sans application prête : `not_enabled` (`application_missing`, `application_stale`), les administrateurs nommés. **Jamais de repli sur celle de l'hôte.**
@@ -89,6 +102,8 @@ Lu le 28/12/2026 dans la documentation de Google (OAuth 2.0 ; aide de Google Clo
 - **Fermé par défaut, ouvert par la plateforme** : écartée, l'ouverture par l'administrateur de l'organisation. Il choisirait lui-même les domaines que le tiers nous demande de garantir.
 - **Une application par tiers** : écartée, une par connecteur. Plusieurs copies du même secret pourraient se contredire, et le tiers révoque le projet d'un coup.
 - **Le compte retient son application** : écartée, celle que dit l'ouverture aujourd'hui. Changer l'ouverture casserait tous les comptes.
+- **L'adresse de connexion sur l'application** : écartée, une adresse par compte. Le secret est à l'organisation, l'adresse où il part aussi.
+- **L'absence de `instance_url` au renouvellement refusée** : le tiers la documente dans chaque réponse de renouvellement, sans la dire facultative. Écartée, la tolérance : l'hôte ne serait plus vérifié.
 - **Clés étrangères sur (`org_id`, `id`), sans cascade** : la base refuse de lier un compte à l'application d'une autre organisation, et de retirer une application dont un compte dépend. Une demande de consentement, qui vaut dix minutes et ne tient rien, part avec l'application.
 - **L'ancienne autorisation inscrite avant d'être demandée** : écartée, la demande au tiers dans la transaction du retour. Une panne y perdrait soit la connexion neuve, soit le moyen de révoquer l'ancienne.
 - **Le domaine de la personne jugé à l'usage** : écarté, le seul contrôle au prêt. Un prêt fait avant, ou à toute l'organisation, passerait.
@@ -103,6 +118,7 @@ Lu le 28/12/2026 dans la documentation de Google (OAuth 2.0 ; aide de Google Clo
 
 - Aucun écran : l'application se saisit par les services exportés de `/server` (`orgOauthApplications`, `setOrgOauthApplication`, `removeOrgOauthApplication`).
 - Prévenir la personne d'une révocation abandonnée demande l'écran : le service et la ligne de journal existent, rien ne l'affiche.
+- L'écran de l'hôte qui saisit l'application dit lui-même qu'une adresse vaut pour toute l'organisation : `orgOauthApplications` en rend le libellé, le motif et la valeur (`login`).
 - Le nouvel essai passe par `runJobs`. Un hôte qui ne l'appelle pas (`backgroundRunner`) fait le premier essai, à la reconnexion, et aucun autre : l'autorisation reste inscrite, et retient l'application.
 
 ## Revenir à une version antérieure
@@ -119,3 +135,4 @@ La version d'avant ne connaît pas l'application d'une organisation : elle renou
 - 2026-12-28 : première rédaction, avec l'ouverture, l'application d'une organisation et la règle de prêt (migration `20261231090000`).
 - 2026-12-28 : une reconnexion par une autre application révoque l'ancienne autorisation, aussitôt ou plus tard ; refermer un connecteur peut révoquer ses comptes.
 - 2026-12-30 : pas de révocation par l'équipe plateforme pour un connecteur qui lui est fermé ; pas de sélecteur de fichiers pour un compte de l'application de l'organisation ; l'application saisie par un administrateur hors de l'équipe plateforme.
+- 2026-12-31 : l'adresse de connexion saisie avec l'application, chez un tiers où chaque organisation a son hôte (migration `20261231125000`).

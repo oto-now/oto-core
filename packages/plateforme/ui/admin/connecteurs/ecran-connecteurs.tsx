@@ -145,6 +145,9 @@ const ECHECS_DU_CONSENTEMENT: Readonly<Record<string, string>> = {
   ...APPLICATION_EN_ATTENTE,
   application_changed: "L'application OAuth de cet outil a été remplacée pendant la connexion ; rien n'a été rangé. Recommencez.",
   definition_changed: "Une adresse de cet outil a changé pendant la connexion ; rien n'a été rangé. Recommencez.",
+  // L'application d'une organisation chez un tiers où chacune a son adresse : le tiers a pu garder l'autorisation donnée.
+  provider_host: "Cet outil n'a pas répondu pour l'adresse saisie par votre organisation ; rien n'a été rangé. L'autorisation que vous venez de donner peut y rester active : retirez-la dans les réglages de votre compte, puis demandez à un administrateur de vérifier l'adresse.",
+  provider_organization: "Ce compte n'est pas de l'organisation à laquelle la vôtre est connectée dans cet outil ; rien n'a été rangé. L'autorisation que vous venez de donner peut y rester active : retirez-la dans les réglages de votre compte, puis recommencez avec un compte de la bonne organisation.",
 }
 
 /**

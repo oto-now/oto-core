@@ -27,6 +27,7 @@ import { messageProblem } from "./message-declaration"
 import { bodyArguments, bodyTableProblem, bodyTableShaped } from "./body-table"
 import { HOST_CONSENT_CONNECTOR, type ConnectorDefinition, type ConnectorFunctionDefinition, type ConnectorView, type OAuthApplication } from "./definition"
 import { catalogFunction, functionApi, identityAddress, refusalLines } from "./catalog-function"
+import { baseAddressOf } from "./login-base-address"
 import { cursorArgument } from "./pagination-declaration"
 import { confirmReadsProblem } from "./confirm-read"
 import { expectationProblem } from "./expectations"
@@ -49,7 +50,7 @@ import { checkedTranslatedDescriptions } from "./translated-description"
 import { withServerOnly } from "./server-only"
 import { ownSessionProblem } from "./session-login"
 import { signalProblem } from "./signal-declaration"
-import { baseAddress, headersProblem, querySettingsProblem, settingProblem } from "./settings"
+import { headersProblem, querySettingsProblem, settingProblem } from "./settings"
 
 /** La contrainte de `platform.connectors.name`. */
 const CONNECTOR_NAME = /^[a-z][a-z0-9_]{0,39}$/
@@ -288,8 +289,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   const kinds = prepared.map(({ auth }) => auth.kind)
   const together = keylessAccessesProblem(definition.name, kinds) ?? ownSessionProblem(definition.name, kinds, given.guarded === true) ?? levelsProblem(definition, prepared) ?? firstAccessProblem(prepared, ({ access }) => neverSharedProblem(access.view)) ?? sendLimitsProblem(definition)
   if (together) throw new CatalogRegistrationError(together)
-  const address = baseAddress(definition)
-  if (!address) throw new CatalogRegistrationError(`${definition.name}: needs baseUrl or baseUrls, not both.`)
+  const address = baseAddressOf(definition, prepared, given.guarded === true)
   const addressFault = baseAddressProblem(definition, address) ?? headersProblem(definition)
   if (addressFault) throw new CatalogRegistrationError(addressFault)
   seen.add(definition.name)
