@@ -596,7 +596,7 @@ export type ConnectorAccountForm = {
   fields: { name: string; label: string; secret: boolean }[]
   settings: (
     | { name: string; label: string; type: "choice"; choices: string[]; default?: string }
-    | { name: string; label: string; type: "text"; pattern: string }
+    | { name: string; label: string; type: "text"; pattern: string; /** Lu auprès du service avec la clé : montré, jamais saisi. */ read?: true }
     | { name: string; label: string; type: "url" }
   )[]
 }

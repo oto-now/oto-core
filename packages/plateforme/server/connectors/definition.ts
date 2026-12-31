@@ -79,13 +79,26 @@ export type HostCredentialContext = { readonly org: { readonly id: string; reado
 export type HostCredentialReader = (context: HostCredentialContext) => Record<string, string> | null
 
 /**
+ * Où l'hôte lit un réglage `text` avec la clé, quand elle est saisie (`setting-read.ts`) : une adresse fixe, le corps d'un
+ * `POST` (nom côté API → champ du compte), ce que la réponse doit dire pour que la clé soit bonne (chemin → valeur exacte), et
+ * le chemin de la valeur.
+ */
+export type ConnectorSettingRead = {
+  readonly method: "GET" | "POST"
+  readonly url: string
+  readonly body?: { readonly [apiName: string]: string }
+  readonly require?: { readonly [path: string]: string | boolean }
+  readonly path: string
+}
+
+/**
  * Un réglage non secret d'un compte, saisi par qui le connecte et gardé en clair : `choice`, une valeur d'une liste
  * fermée (`default` à défaut) ; `text`, un texte qui satisfait `pattern` (expression ancrée) ; `url`, une adresse
- * `https://` libre, ou bornée par `host`, l'expression ancrée que l'hôte entier satisfait (`setting-host.ts`). Un réglage n'est cité que par une adresse (`baseUrl`, `baseUrls`, `tokenUrl`, `tokenUrls`).
+ * `https://` libre, ou bornée par `host`, l'expression ancrée que l'hôte entier satisfait (`setting-host.ts`). Un `text` à `readFrom` ne se saisit pas : l'hôte le lit avec la clé. Un réglage n'est cité que par une adresse (`baseUrl`, `baseUrls`, `tokenUrl`, `tokenUrls`).
  */
 export type ConnectorSetting =
   | { readonly name: string; readonly label: string; readonly type: "choice"; readonly choices: readonly string[]; readonly default?: string }
-  | { readonly name: string; readonly label: string; readonly type: "text"; readonly pattern: string }
+  | { readonly name: string; readonly label: string; readonly type: "text"; readonly pattern: string; readonly readFrom?: ConnectorSettingRead }
   | { readonly name: string; readonly label: string; readonly type: "url"; readonly host?: string }
 
 /** Une adresse par valeur d'un réglage `choice`. */

@@ -34,8 +34,18 @@ export const REFUS_FAUTE_D_ACCORD: MessagesDuGeste = {
   owner_terms_required: ACCORD_DE_SA_PERSONNE,
 }
 
-const PROPRES: MessagesDuGeste = {
+/** Ce que la saisie d'une clé dit de ses refus : l'accord manquant, et un réglage que le service devait donner avec elle. */
+export const REFUS_DE_LA_CLE: MessagesDuGeste = {
   ...REFUS_FAUTE_D_ACCORD,
+  setting_key_refused: "Le service a refusé cette clé. Rien n'a été enregistré.",
+  setting_unavailable: "Le service n'a pas pu vérifier cette clé. Rien n'a été enregistré. Réessayez plus tard.",
+  setting_unreadable: "Le service n'a pas dit à quelle société cette clé appartient. Rien n'a été enregistré.",
+  setting_other_value:
+    "Cette clé est celle d'une autre société que ce connecteur. Rien n'a changé. Ajoutez un autre connecteur pour elle ; si la première clé était la mauvaise, supprimez celui-ci et recommencez.",
+}
+
+const PROPRES: MessagesDuGeste = {
+  ...REFUS_DE_LA_CLE,
   owner_kind: "Cet outil n'admet pas ce propriétaire.",
   not_disabled: "Ce connecteur est déjà actif. Rechargez la page.",
   no_probe: "Pas de test automatique pour cet outil.",
