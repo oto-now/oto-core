@@ -409,10 +409,14 @@ export type ConnectorPagination = {
 export type ConnectorOutput = {
   readonly items?: string
   readonly strip?: readonly string[]
+  /** Clés gardées d'un objet embarqué, par le chemin de l'objet, après `strip` et avant `projection` ; absent, il fait échouer l'appel. */
+  readonly keep?: Readonly<Record<string, readonly string[]>>
+  /** Les chemins de `keep` dont l'objet peut manquer. */
+  readonly keepOptional?: readonly string[]
   readonly projection?: readonly string[]
   /** La forme d'un enregistrement, que la fabrique écrit ; ignorée par le moteur. */
   readonly schema?: ConnectorJsonSchema
-  /** Le fichier que rend la fonction, exclusif des quatre autres clés ; toute autre clé est refusée à la déclaration. */
+  /** Le fichier que rend la fonction, exclusif des autres clés ; toute autre clé est refusée à la déclaration. */
   readonly file?: ConnectorFileOutput
 }
 

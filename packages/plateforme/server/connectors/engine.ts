@@ -3,7 +3,7 @@
 // requête composée (en-têtes du connecteur, résolus sur les réglages du compte, puis constantes et arguments de la fonction, authentification en dernier ;
 // chemin aux `{param}` contrôlés et encodés (`path-argument.ts`) ; query, listes selon `queryArrays` ; corps JSON quelle que soit la méthode, en table
 // emboîtée ou non ; `encode: json`) ; pagination suivie quand l'agent passe `all_pages` ; contrôles de la réponse
-// (`expect`) ; sortie taillée (`output`, chemins de `strip` compris, `output.ts`) et texte du résultat composé ici ;
+// (`expect`) ; sortie taillée (`output`, chemins de `strip` et de `keep` compris, `output.ts`) et texte du résultat composé ici ;
 // table d'erreurs de la fonction (`error-table.ts`) ; adresse résolue sur les réglages du compte et sur son identité
 // chez le tiers (`linkedId`, compte rattaché) ; corps multipart d'une fonction qui envoie un fichier en transit de l'appelant
 // (`multipart.ts`), consommé après un appel réussi ; fichier rendu par la fonction (`output.file`, `file-output.ts`), rangé
@@ -392,7 +392,7 @@ function markWriteFailed(mark: AccountMarker, effect: "mark_failed" | "lift_fail
 function itemsOf(prepared: PreparedFunction, answers: readonly unknown[], path: string): unknown[] {
   return answers.flatMap((answer) => {
     const list = valueAt(answer, path)
-    if (Array.isArray(list)) return list.map((item) => shaped(item, prepared.fn))
+    if (Array.isArray(list)) return list.map((item) => shaped(item, prepared))
     console.error(`[platform] connector ${prepared.connector.name}: ${prepared.fn.name} answer without its list ${path}`)
     throw lostAnswer(prepared.api, "sent an unexpected answer")
   })
@@ -421,7 +421,7 @@ export async function runDescribed(prepared: PreparedFunction, call: DescribedCa
       data: { items, next_cursor: next, pages: answers.length },
     }
   }
-  const value = shaped(answers[0], fn)
+  const value = shaped(answers[0], prepared)
   if (value === null) return { text: `${servedName(fn)}: done; ${connector.label} returned no content.${more.map((line) => `\n${line}`).join("")}`, data: {} }
   return { text: [`${servedName(fn)}:`, JSON.stringify(value), ...more].join("\n"), data: { ...(isJsonObject(value) ? value : { value }), ...(forwarded.length > 0 ? { forwarded } : {}) } }
 }

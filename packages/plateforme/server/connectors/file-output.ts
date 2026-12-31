@@ -26,10 +26,10 @@ import { namesClosedPage } from "./session-login"
 import { asUtf8, fallbackEncodingProblem } from "./text-encoding"
 import { inDoubt, withDoubt } from "./write-doubt"
 
-const OUTPUT_KEYS = ["items", "strip", "projection", "schema", "file"]
+const OUTPUT_KEYS = ["items", "strip", "keep", "keepOptional", "projection", "schema", "file"]
 const FILE_KEYS = ["from", "within", "path", "auth", "origin", "types", "name", "maxBytes", "fallbackEncoding"]
 const NAME_KEYS = ["header", "path", "template"]
-const SHAPING_KEYS = ["items", "strip", "projection", "schema"]
+const SHAPING_KEYS = ["items", "strip", "keep", "keepOptional", "projection", "schema"]
 const FROMS = ["body", "url", "base64", "base64url", "json", "text"]
 /** Le type d'un fichier `from: json`, fixe : `types` n'est pas déclaré. */
 const JSON_TYPES: Readonly<Record<string, readonly string[]>> = { json: [FILE_TYPES.json] }

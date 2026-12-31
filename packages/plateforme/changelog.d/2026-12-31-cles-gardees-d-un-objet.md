@@ -1,0 +1,2 @@
+### Hosts
+- Described connectors run `output.keep`: an embedded object keeps only the listed keys, after `strip` and before `projection`. A call whose answer lacks that object, or holds another value in its place, is refused (`upstream_error`, `keep_path_missing` or `keep_not_an_object`) unless `output.keepOptional` names its path. `registerConnectors` checks both keys. An earlier package refuses a description that declares `keep`: raise the `@otomata_tech/connectors` pin that brings one together with this package.
