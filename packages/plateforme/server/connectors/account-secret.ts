@@ -36,6 +36,7 @@ import { reconnectRefuser, reconnectSaid } from "./consent-accounts"
 import { loginSettings } from "./consent-address"
 import { changedSince } from "./consent-application"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
+import { fieldsOf, keptElsewhere, keyGoesElsewhere } from "./key-destination"
 import { linkedIdOf } from "./linked-id"
 import { forgetAfterEntry, requireUnmarkedSession } from "./session-login"
 import { readWithKey } from "./account-setting-read"
@@ -44,7 +45,7 @@ import { heldApplicationOf, type HeldApplication } from "./account-application"
 import { outsideDomains } from "./opening-domains"
 import { hiddenAmong, loadOpenings } from "./openings"
 import { tokenStore, type OpenedSecret } from "./token-store"
-import { decryptCredential, encryptCredential, type OpenedCredential } from "./vault"
+import { decryptCredential, encryptCredential } from "./vault"
 
 /** Ce que l'appel lit d'un compte résolu pour l'ouvrir ; `access` : celui qu'il retient, pour un connecteur à plusieurs. */
 export type CallAccount = { id: string; label: string; access?: string; mode: AccountMode; owner: AccountOwner }
@@ -78,19 +79,14 @@ function declaredOf(connector: string, scope: ConnectorScope): DeclaredConnector
   return declared
 }
 
-/** Les champs d'un secret ouvert ; un secret v1 (un seul champ) se range sous le dernier champ qu'exige l'authentification. */
-function fieldsOf(declared: DeclaredAccess, opened: OpenedCredential): Record<string, string> {
-  if ("fields" in opened) return opened.fields
-  return { [requiredFields(declared.auth).at(-1) ?? declared.definition.credential[0].name]: opened.single }
-}
-
 /** Une valeur saisie, et non un effacement (`null` ou vide : `mergeCredential`). */
 const isPosed = (value: string | null) => value !== null && value !== ""
 
 /**
  * Pose le secret et les réglages d'un compte réel : réservé à qui le gère (niveau 3, comme `disableAccount`), décidé
  * avant l'écriture. La saisie fusionne avec ce qui est posé : un champ ou un réglage absent est gardé, `null` ou vide
- * l'efface. Champs et réglages sont contrôlés contre la déclaration du connecteur ; les champs sont chiffrés ensemble,
+ * l'efface. Un réglage qui change l'origine où part la clé (`key-destination.ts`) la redemande : un champ secret posé et non
+ * ressaisi refuse la saisie (`key_for_new_address`), rien n'est écrit. Champs et réglages sont contrôlés contre la déclaration du connecteur ; les champs sont chiffrés ensemble,
  * et le jeton d'un échange est effacé (il découlait de l'ancienne saisie). Une saisie concurrente entre la lecture et
  * l'écriture est refusée (`stale_revision`). Le dernier test du compte (`lastProbe`) s'efface : il portait sur l'ancienne
  * saisie ; un jeton renouvelé (consentement, échange) n'y touche pas. Pour une connexion par session, la marque de l'ancien mot
@@ -136,7 +132,11 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
   const current = await secretRow(db, "setAccountSecret", id)
   // Un secret posé pour une autre origine ne part jamais vers la nouvelle : il ne se fusionne pas.
   const sameOrigin = origin === null || current?.secret_origin === origin
-  const previous = current?.secret && sameOrigin ? fieldsOf(declared, decryptCredential(id, current.secret)) : {}
+  const posedBefore = current?.secret && sameOrigin ? fieldsOf(declared, decryptCredential(id, current.secret)) : {}
+  const before = current?.settings ?? {}
+  const after = mergeCredential(before, settings)
+  // De même des réglages d'un connecteur déclaré : la clé vaut pour l'origine où elle a été posée.
+  const previous = keyGoesElsewhere(declared, before, after) ? keptElsewhere(declared, posedBefore, secret) : posedBefore
   const fields = mergeCredential(previous, secret)
   const read = posed.secret && missingField(declared, Object.keys(fields)) === null ? await readWithKey(db, identity, { declared, account: row, fields }) : null
   const ciphertext = Object.keys(fields).length > 0 ? encryptCredential(id, fields) : null
@@ -147,7 +147,7 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
     await admit(sql)
     const written = await sql`
       update platform.accounts
-         set secret_ciphertext = ${ciphertext}, secret_fields = ${Object.keys(fields).sort()}::text[], settings = ${sql.json({ ...mergeCredential(current?.settings ?? {}, settings), ...(await read?.(sql)) })},
+         set secret_ciphertext = ${ciphertext}, secret_fields = ${Object.keys(fields).sort()}::text[], settings = ${sql.json({ ...after, ...(await read?.(sql)) })},
              secret_updated_at = now(), secret_origin = ${origin}, token_ciphertext = null, token_expires_at = null,
              token_obtained_at = null,
              status = case when not ${sameOrigin} and status = 'error' then 'active' else status end,
