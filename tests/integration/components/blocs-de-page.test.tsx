@@ -1,4 +1,5 @@
 import type { ReactNode } from "react"
+import { renderToString } from "react-dom/server"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { BlockView } from "@otomata_tech/oto_platform/schemas"
@@ -274,5 +275,22 @@ describe("BlocsRepliables — folds of a read page", () => {
     cleanup()
     const relu = rendreLaPage().container.querySelector("details.oto-depliant")
     await waitFor(() => expect(relu).toHaveAttribute("open"))
+  })
+
+  it("should hydrate the server's rendering, every section open, before folding the one this browser kept folded", async () => {
+    window.localStorage.setItem("oto-plis", `${id(20)}=0`)
+    const servie = (
+      <Reader>
+        <BlocsRepliables blocs={page()} rendre={(un) => <RenduDUnBloc bloc={un} Lien={LienDeTest} hrefDuChemin={(chemin) => `/n/${chemin}`} />} />
+      </Reader>
+    )
+    const container = document.createElement("div")
+    document.body.append(container)
+    container.innerHTML = renderToString(servie)
+    expect(within(container).getByRole("button", { name: "Replier la section — Annexes" })).toHaveAttribute("aria-expanded", "true")
+    const ecart = vi.fn()
+    render(servie, { container, hydrate: true, onRecoverableError: ecart })
+    await waitFor(() => expect(screen.getByText("Détail des annexes")).not.toBeVisible())
+    expect(ecart).not.toHaveBeenCalled()
   })
 })

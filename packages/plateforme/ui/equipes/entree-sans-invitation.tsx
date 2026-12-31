@@ -6,7 +6,7 @@
 // Envoyé à `PATCH /api/platform/admin/open-entry` après le schéma partagé avec l'API (`openEntrySchema`) : au moins
 // un domaine pour ouvrir. Dans un ERP monté sur le paquet, l'annuaire est celui de l'ERP : sans ce réglage, chaque
 // compte devrait être réinvité par email. L'îlot remet ses champs à l'état servi quand une relecture le change.
-import { useEffect, useId, useState, type FormEvent } from "react"
+import { useId, useState, type FormEvent } from "react"
 import { OPEN_ENTRY_DOMAINS_MAX, openEntrySchema, type OpenEntry } from "../../schemas"
 import { appelerPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
@@ -55,13 +55,14 @@ export function EntreeSansInvitation({ reglage, nomOrganisation }: EntreeSansInv
   // Par valeurs : `reglage` change d'identité à chaque rendu de l'écran.
   const ouverteServie = reglage.enabled
   const domainesServis = reglage.email_domains.join(",")
-  useEffect(() => {
-    const domaines = domainesServis === "" ? [] : domainesServis.split(",")
-    setServi({ enabled: ouverteServie, email_domains: domaines })
+  const [vu, setVu] = useState({ ouverteServie, domainesServis })
+  if (ouverteServie !== vu.ouverteServie || domainesServis !== vu.domainesServis) {
+    setVu({ ouverteServie, domainesServis })
+    setServi(reglage)
     setOuverte(ouverteServie)
-    setSaisie(domaines.join(", "))
+    setSaisie(reglage.email_domains.join(", "))
     setErreur(null)
-  }, [ouverteServie, domainesServis])
+  }
 
   const modifie = ouverte !== servi.enabled || !memesDomaines(saisie, servi.email_domains)
 

@@ -5,7 +5,8 @@
 // le geste de la personne survit au rechargement. Chaque entrée dit l'état choisi (`<id>=1` ouvert, `<id>=0` replié),
 // les 500 dernières gardées : la liste ne grandit pas sans fin. Chaque geste relit la liste avant de l'écrire, plusieurs
 // plis d'une page l'écrivant chacun. L'état se lit après le montage : le rendu du serveur et l'hydratation s'accordent.
-import { useCallback, useEffect, useState, type RefObject } from "react"
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type RefObject } from "react"
+import { etatDuNavigateur } from "../components/etat-du-navigateur"
 import { ecrireLaListe, lireLaListe } from "../components/liste-gardee"
 
 const CLE_DE_STOCKAGE = "oto-plis"
@@ -27,19 +28,19 @@ export function garderLePli(id: string, ouvert: boolean): void {
  * (pas encore écrit) n'est pas gardé.
  */
 export function usePliGarde(id: string | undefined, defaut: boolean): [boolean, (ouvert: boolean) => void] {
-  const [ouvert, setOuvert] = useState(defaut)
-  useEffect(() => {
-    const garde = id === undefined ? undefined : plisGardes().get(id)
-    if (garde !== undefined) setOuvert(garde)
-  }, [id])
+  const pli = useMemo(() => etatDuNavigateur<boolean | undefined>(() => (id === undefined ? undefined : plisGardes().get(id)), undefined), [id])
+  const garde = useSyncExternalStore(pli.abonner, pli.valeur, pli.servi)
+  // Un bloc qui change d'`id` sur place (écrit pour la première fois) garde l'état montré, sauf si le sien est gardé.
+  const [montre, setMontre] = useState(defaut)
+  if (garde !== undefined && garde !== montre) setMontre(garde)
   const changer = useCallback(
     (suivant: boolean) => {
-      setOuvert(suivant)
+      pli.changer(() => suivant)
       if (id !== undefined) garderLePli(id, suivant)
     },
-    [id],
+    [id, pli],
   )
-  return [ouvert, changer]
+  return [garde ?? montre, changer]
 }
 
 /** L'élément que vise l'ancre `#…` de l'adresse ; `null` sans ancre, ou pour une ancre mal encodée (`%` seul). */

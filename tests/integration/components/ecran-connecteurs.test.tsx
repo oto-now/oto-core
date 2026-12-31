@@ -11,6 +11,7 @@ import {
   type DonneesDesConnecteurs,
   type EcranConnecteursProps,
 } from "@otomata_tech/oto_platform/ui"
+import { PiedDeLaFiche } from "../../../packages/plateforme/ui/admin/connecteurs/pied-de-la-fiche"
 import { coucheDuDessus, simulerLesDialogues } from "../../helpers/dialogue"
 import { choisirDansLaListe, libellesDesChoix } from "../../helpers/liste-de-choix"
 
@@ -917,6 +918,28 @@ describe("EcranConnecteurs, adding a connector", () => {
     const fenetre = ouvrirLaFenetre()
     fireEvent.change(fenetre.getByRole("searchbox", { name: "Rechercher un outil" }), { target: { value: "introuvable" } })
     expect(fenetre.getByRole("status")).toHaveTextContent("Aucun outil ne correspond à « introuvable ».Un outil manque ? Dites-le à un administrateur de l'organisation.")
+  })
+
+  it("should carry the buttons of the sheet in the fixed foot of the window, whatever the way the tool connects", () => {
+    rendre({ connectors: [CRM, MS] })
+    const fenetre = ouvrirLaFenetre()
+    for (const [outil, bouton] of [["Crm Pro", "Ajouter le connecteur"], ["Microsoft 365", "Connecter mon compte Microsoft 365"]]) {
+      fireEvent.click(carte(fenetre, outil))
+      expect(fenetre.getByRole("button", { name: bouton }).closest("footer")).toHaveClass("oto-dialog-foot")
+      fireEvent.click(fenetre.getByRole("button", { name: "Tous les outils" }))
+      expect(fenetre.queryByRole("button", { name: bouton })).toBeNull()
+    }
+  })
+
+  it("should keep the buttons of the sheet under it out of the window", () => {
+    render(
+      <section aria-label="Fiche">
+        <PiedDeLaFiche>
+          <button type="button">Ajouter</button>
+        </PiedDeLaFiche>
+      </section>,
+    )
+    expect(within(screen.getByRole("region", { name: "Fiche" })).getByRole("button", { name: "Ajouter" })).toBeInTheDocument()
   })
 
   it("should let a member add a key connector: the key tested once complete, then the account, its key, its description and its test, the key never shown again", async () => {

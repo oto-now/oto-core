@@ -2,6 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server"
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { BlockView } from "@otomata_tech/oto_platform/schemas"
+import { ListeDesChoix } from "../../../packages/plateforme/ui/noeud/editeur/choix-de-bloc"
 import { ListeACiter } from "../../../packages/plateforme/ui/noeud/editeur/citer"
 import type { CiblesDesLiens } from "../../../packages/plateforme/ui/noeud/en-ligne"
 import { TitreModifiable } from "../../../packages/plateforme/ui/noeud/en-tete-modifiable"
@@ -430,7 +431,24 @@ describe("EditeurDeBlocs, menu de la poignée (E05-S10, AC-a2, AC-a5)", () => {
     expect(window.localStorage.getItem("oto-plis")).toBe(`${annexes.id}=0`)
     expect(menuDu("Annexes").queryByRole("menuitemcheckbox")).toBeNull()
     expect(api.envoyes).toEqual([])
+    // Rouvert, l'éditeur retrouve la section repliée ; un bloc ajouté dessous l'ouvre.
+    cleanup()
+    monter({ blocs: [annexes, detail, suite] })
+    expect(rangee(detail.id)).not.toBeVisible()
+    expect(rangee(suite.id)).toBeVisible()
+    ajouterUnTexteApres("Annexes")
+    await waitFor(() => expect(rangee(detail.id)).toBeVisible())
+    expect(champ("Modifier ce texte — bloc vide")).toBeVisible()
     window.localStorage.clear()
+  })
+
+  it("should mount the status region of « / » empty, its sentence coming after the mount", () => {
+    const liste = <ListeDesChoix id="choix" retenus={[]} actif={0} prendre={() => {}} />
+    const conteneur = document.createElement("div")
+    conteneur.innerHTML = renderToStaticMarkup(liste)
+    expect(within(conteneur).getByRole("status")).toBeEmptyDOMElement()
+    render(liste)
+    expect(screen.getByRole("status")).toHaveTextContent("Aucun bloc")
   })
 
   it("should show a nested list one item per line, two spaces per level, and send the typing with its children, ordered and start kept (E10-S04, AC-b2)", () => {

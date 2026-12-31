@@ -12,7 +12,7 @@
 // .csv » d'un tableau, par `GET nodes/export` et `GET tables/export` ; le fichier rendu part au navigateur.
 // 1.8.0 : avant la question de « Supprimer », `GET trash/impact` dit qui perd l'accès (un contenu partagé hors de son
 // équipe) ; une lecture refusée ou en panne laisse la question d'avant, le service contrôlant la suppression.
-import { useEffect, useState, type ReactNode } from "react"
+import { useEffect, useRef, useState, type ReactNode } from "react"
 import { Copy } from "@phosphor-icons/react/dist/csr/Copy"
 import { DownloadSimple } from "@phosphor-icons/react/dist/csr/DownloadSimple"
 import { Trash } from "@phosphor-icons/react/dist/csr/Trash"
@@ -105,14 +105,15 @@ export function useGestesDuRail({ prefixe, sousContenus, precedente }: Lecture):
   const [enCours, setEnCours] = useState<string | null>(null)
   const [refus, setRefus] = useState<string | null>(null)
   const [annonce, setAnnonce] = useState("")
-  const [focusVers, setFocusVers] = useState<string | null>(null)
+  const focusVers = useRef<string | null>(null)
 
-  // Après la fermeture du dialogue, qui rend d'abord le focus à son déclencheur, parti avec la ligne.
+  // Après la fermeture du dialogue, qui rend d'abord le focus à son déclencheur, parti avec la ligne. Après chaque rendu :
+  // la demande, écrite avec cette fermeture, ne sert qu'une fois.
   useEffect(() => {
-    if (focusVers === null) return
-    ligneDuRail(prefixe, focusVers)?.focus()
-    setFocusVers(null)
-  }, [focusVers, prefixe])
+    if (focusVers.current === null) return
+    ligneDuRail(prefixe, focusVers.current)?.focus()
+    focusVers.current = null
+  })
 
   function commencer(libelle: string) {
     setRefus(null)
@@ -152,7 +153,7 @@ export function useGestesDuRail({ prefixe, sousContenus, precedente }: Lecture):
       return
     }
     setAnnonce(GESTES_DU_RAIL.supprime(cible.nom))
-    setFocusVers(precedente(cible.chemin))
+    focusVers.current = precedente(cible.chemin)
     // La page ouverte est partie avec lui : son parent s'ouvre (la racine ouvre le Contexte de l'organisation).
     const ouverte = adresse.startsWith(prefixe) ? adresse.slice(prefixe.length) : null
     if (ouverte === cible.chemin || ouverte?.startsWith(`${cible.chemin}/`)) naviguer(`${prefixe}${parentDe(cible.chemin) || RACINE}`)

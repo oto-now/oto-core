@@ -54,10 +54,14 @@ export function useEditeur({ blocs, revisionServie, focusALOuverture = false, re
   const fixes = useRef(fixesDe(modele))
   const ids = useRef(identitesDe(modele))
   const [erreurs, setErreurs] = useState<Readonly<Record<string, string>>>({})
-  const [focus, setFocus] = useState<Focus | null>(() => (focusALOuverture && estLaPageVide(modele) ? { cle: modele[0].cle, curseur: 0 } : null))
+  // Le focus demandé, un objet neuf par demande : chacune n'est posée qu'une fois.
+  const [focus, demanderLeFocus] = useState<Focus | null>(() => (focusALOuverture && estLaPageVide(modele) ? { cle: modele[0].cle, curseur: 0 } : null))
   // Le bloc touché en dernier, dont le champ reste monté (1.1.3) ; un focus à poser dans un champ le monte dès son rendu.
-  const [actif, setActif] = useState<string | null>(() => focus?.cle ?? null)
-  const ouvert = focus !== null && focus.cible !== "rangee" ? focus.cle : actif
+  const [ouvert, setActif] = useState<string | null>(() => focus?.cle ?? null)
+  const setFocus = useCallback((demande: Focus | null) => {
+    demanderLeFocus(demande)
+    if (demande && demande.cible !== "rangee") setActif(demande.cle)
+  }, [])
   const racine = useRef<HTMLDivElement>(null)
   const blocsVus = useRef(blocs)
   const differe = useRef<{ cle: string; minuteur: ReturnType<typeof setTimeout> } | null>(null)
@@ -144,14 +148,9 @@ export function useEditeur({ blocs, revisionServie, focusALOuverture = false, re
   // Avant que le navigateur ne peigne : un bloc déplacé retrouve son focus dans le même tour (AC3).
   useLayoutEffect(() => {
     if (!focus) return
-    setFocus(null)
-    if (focus.cible !== "rangee") setActif(focus.cle)
     const rangee = racine.current?.querySelector(`[data-cle="${focus.cle}"]`)
-    // Une rangée cachée ne prend pas le focus : ses titres s'ouvrent, et le focus se pose au rendu suivant.
-    if (rangee instanceof HTMLElement && rangee.hidden && reveler) {
-      reveler(focus.cle, modeleLu.current)
-      return setFocus(focus)
-    }
+    // Une rangée cachée ne prend pas le focus : ses titres s'ouvrent.
+    if (rangee instanceof HTMLElement && rangee.hidden && reveler) return reveler(focus.cle, modeleLu.current)
     // Le champ de la rangée ; sinon sa poignée (AC4).
     const champ = focus.cible === "rangee" ? null : rangee?.querySelector<HTMLElement>("[data-champ]")
     if (!champ) return void rangee?.querySelector<HTMLButtonElement>('[data-geste="poignee"]')?.focus()

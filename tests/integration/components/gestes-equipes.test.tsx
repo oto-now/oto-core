@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MemberView, NodeRulesView, TeamView } from "@otomata_tech/oto_platform/schemas"
 import { AccesPlateforme, ContexteDeLHote, ContexteDeRafraichissement, CoquilleOto, EcranEquipes, type ActionSurUnMembre, type EcranEquipesProps, type ReponseDeLAction } from "@otomata_tech/oto_platform/ui"
+import { SuppressionDEquipe } from "../../../packages/plateforme/ui/equipes/suppression-d-equipe"
 import { coucheDuDessus, simulerLesDialogues } from "../../helpers/dialogue"
 import { choisirDansLaListe, libellesDesChoix } from "../../helpers/liste-de-choix"
 
@@ -758,6 +759,19 @@ describe("team gestures (AC11 to AC14)", () => {
     )
     expect(envoi()).toMatchObject({ url: `/api/platform/teams/${VENTES}`, methode: "DELETE" })
     expect(rafraichir).not.toHaveBeenCalled()
+  })
+
+  it("should say a failed reading of what goes with the team, then show the loading again and the reading on « Réessayer »", async () => {
+    const lectures = [reponse(500, { error: { code: "internal" } }), reponse(200, { data: RECAPITULATIF_VIDE })]
+    fetchMock.mockImplementation(async () => lectures.shift() ?? reponse(500, { error: { code: "internal" } }))
+    vi.stubGlobal("fetch", fetchMock)
+    render(<SuppressionDEquipe equipe={{ id: VENTES, slug: "ventes", name: "Ventes" }} onFermer={() => {}} apresUnDepart={() => {}} prefixeDesPages="/n/" />)
+    expect(screen.getByRole("status")).toHaveTextContent("Lecture de ce que la suppression emporte…")
+    fireEvent.click(within(await screen.findByRole("alert")).getByRole("button", { name: "Réessayer" }))
+    expect(screen.queryByRole("alert")).toBeNull()
+    expect(screen.getByRole("status")).toHaveTextContent("Lecture de ce que la suppression emporte…")
+    expect(await screen.findByRole("region", { name: "Ce qui part" })).toBeInTheDocument()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
   })
 })
 

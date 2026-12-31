@@ -42,8 +42,13 @@ export function VeilleDeLaPage({ chemin, revision }: VeilleDeLaPageProps) {
   const servie = useRef(revision)
   useEffect(() => {
     servie.current = revision
-    setModifieeAilleurs(false)
   }, [revision])
+  // Servie dans une autre révision, la page est à jour : le bandeau part.
+  const [revisionVue, setRevisionVue] = useState(revision)
+  if (revision !== revisionVue) {
+    setRevisionVue(revision)
+    setModifieeAilleurs(false)
+  }
 
   const verifier = useCallback(async () => {
     const lue = await appelerPlateforme<NodeRevision>({ methode: "GET", ressource: `nodes/revision?path=${encodeURIComponent(chemin)}` })

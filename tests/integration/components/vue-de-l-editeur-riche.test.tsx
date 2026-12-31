@@ -131,4 +131,23 @@ describe("VueDuDocument", () => {
     expect(service.tableaux.filter(({ create }) => create).map(({ create }) => create?.title)).toEqual(["Tarifs"])
     expect(new Set(service.tableaux.map(({ table }) => table)).size).toBe(1)
   })
+
+  it("should put the highlight back on the first content of « @ » when what is typed changes", async () => {
+    const editor = await monter()
+    // jsdom ne place aucun caractère : le coin de la liste est rendu ici.
+    vi.spyOn(editor.view, "coordsAtPos").mockReturnValue({ top: 0, bottom: 0, left: 0, right: 0 })
+    act(() => {
+      editor.view.focus()
+      editor.commands.insertContentAt(editor.state.doc.child(0).nodeSize + 1, "@")
+    })
+    const actif = () => screen.getAllByRole("option").findIndex((option) => option.getAttribute("aria-selected") === "true")
+    await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(1))
+    expect(actif()).toBe(0)
+    fireEvent.keyDown(editor.view.dom, { key: "ArrowDown" })
+    expect(actif()).toBe(1)
+    act(() => void editor.commands.insertContent("e"))
+    act(() => void editor.commands.insertContent("s"))
+    await waitFor(() => expect(screen.getAllByRole("option").length).toBeGreaterThan(1))
+    expect(actif()).toBe(0)
+  })
 })

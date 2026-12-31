@@ -9,6 +9,7 @@
 // dit et mène au partage. Le stockage peut être bloqué : chaque lecture et écriture est gardée.
 import { useEffect, useRef, useState } from "react"
 import type { AccountView } from "../../../schemas"
+import { useEtatDuNavigateur } from "../../components/etat-du-navigateur"
 import { Alert } from "../../ds/react/primitives"
 import { useHote } from "../../hote/navigation"
 import { useRafraichir } from "../../hote/rafraichir"
@@ -97,26 +98,26 @@ type Issue = "rien" | "pose" | "a_faire"
 export function PartageAuRetour({ issue: retour, miens, ici }: PartageAuRetourProps) {
   const rafraichir = useRafraichir()
   const { Lien } = useHote()
-  const [issue, setIssue] = useState<Issue>("rien")
-  const [compte, setCompte] = useState<string | null>(null)
-  const [outil, setOutil] = useState("")
+  // Le partage gardé, repris une seule fois au montage (effacé dans tous les cas), et le connecteur où le poser.
+  const [repris] = useEtatDuNavigateur(() => {
+    const garde = reprendreLePartage()
+    return garde && retour === "connected" ? { garde, cree: connecteurDuRetour(miens, garde) } : null
+  }, null)
+  const [pose, setPose] = useState<Issue>("rien")
   const fait = useRef(false)
   const { rappel, demander } = useRappelDuPartage()
   useEffect(() => {
     // Une seule fois par retour, même si React rejoue l'effet.
-    if (fait.current) return
+    if (!repris?.cree || fait.current) return
     fait.current = true
-    const garde = reprendreLePartage()
-    if (!garde || retour !== "connected") return
-    setOutil(garde.outil)
-    const cree = connecteurDuRetour(miens, garde)
-    if (!cree) return setIssue("a_faire")
-    setCompte(cree.id)
-    void poserLePartage(cree, garde.partage, demander).then(({ echecs, renonces }) => {
-      setIssue(echecs.length > 0 ? "a_faire" : renonces > 0 ? "rien" : "pose")
+    void poserLePartage(repris.cree, repris.garde.partage, demander).then(({ echecs, renonces }) => {
+      setPose(echecs.length > 0 ? "a_faire" : renonces > 0 ? "rien" : "pose")
       rafraichir()
     })
-  }, [retour, miens, rafraichir, demander])
+  }, [repris, rafraichir, demander])
+  const issue: Issue = repris && !repris.cree ? "a_faire" : pose
+  const compte = repris?.cree?.id ?? null
+  const outil = repris?.garde.outil ?? ""
   if (issue === "pose") return <Alert tone="ok" title="Partagé comme vous l'aviez choisi." />
   if (issue === "rien") return <RappelDuPartage rappel={rappel} />
   return (

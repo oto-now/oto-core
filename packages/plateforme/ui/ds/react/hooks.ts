@@ -124,12 +124,13 @@ export function useDismiss(open: boolean, onClose: () => void, refs: RefLue[] = 
 export function useRovingFocus(count: number, { open = true, loop = true, onSelect }: { open?: boolean; loop?: boolean; onSelect?: (index: number) => void } = {}) {
   const [index, setIndex] = useState(-1)
 
-  useEffect(() => {
+  // À la fermeture seule : une ligne surlignée ensuite, avant l'ouverture, le reste.
+  const [etaitOuvert, setEtaitOuvert] = useState(open)
+  if (open !== etaitOuvert) {
+    setEtaitOuvert(open)
     if (!open) setIndex(-1)
-  }, [open])
-  useEffect(() => {
-    if (index >= count) setIndex(count - 1)
-  }, [count, index])
+  }
+  if (index >= count) setIndex(count - 1)
 
   const move = useCallback(
     (delta: number) => {

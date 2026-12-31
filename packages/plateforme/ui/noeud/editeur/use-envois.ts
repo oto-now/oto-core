@@ -191,6 +191,7 @@ export function useEnvois(parametres: Parametres) {
   // La page relue arrive en nouvelles props : le refus en attente se lit alors (AC15).
   useEffect(() => {
     if (!attente || blocs === attente.blocs) return
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- le verdict écrit le modèle, les identités et la file, tenus hors de React : il ne peut pas se rendre
     setAttente(null)
     const verdict = verdictDuRefus(attente.vise, { blocs, revision: revisionServie }, attente.revisionEnvoyee)
     const alerter = (message: string) =>

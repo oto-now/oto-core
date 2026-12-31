@@ -15,7 +15,7 @@
 // barre et le fichier se joint après lui. 1.4.3 : « Intégration » les suit, partout : elle ouvre le dialogue de son adresse.
 //
 // Chaque entrée porte son glyphe devant son libellé, comme Notion, au « + » comme à « / » (`GLYPHES_DES_CHOIX`).
-import { useEffect, useState, type KeyboardEvent } from "react"
+import { useState, type KeyboardEvent } from "react"
 import { Browser } from "@phosphor-icons/react/dist/csr/Browser"
 import { CaretRight } from "@phosphor-icons/react/dist/csr/CaretRight"
 import { Code } from "@phosphor-icons/react/dist/csr/Code"
@@ -33,6 +33,7 @@ import { TextHThree } from "@phosphor-icons/react/dist/csr/TextHThree"
 import { TextHTwo } from "@phosphor-icons/react/dist/csr/TextHTwo"
 import { TextT } from "@phosphor-icons/react/dist/csr/TextT"
 import { normalizeTitle } from "../../../schemas/nodes"
+import { useEtatDuNavigateur } from "../../components/etat-du-navigateur"
 import { fuzzyScore } from "../../ds/react/command-palette"
 import { Icon, type Glyphe } from "../../ds/react/icon"
 import type { MenuItem } from "../../ds/react/overlays"
@@ -186,8 +187,7 @@ function Options({ id, retenus, actif, prendre }: ListeDesChoixProps) {
 /** La liste de « / », sous le champ, que le champ désigne (`aria-activedescendant`) ; « Aucun bloc » quand rien ne correspond. */
 export function ListeDesChoix(props: ListeDesChoixProps) {
   // Une région n'annonce que ce qui change après son montage : elle se monte vide (`accessibility-patterns.md § Régions dynamiques`).
-  const [montee, setMontee] = useState(false)
-  useEffect(() => setMontee(true), [])
+  const [montee] = useEtatDuNavigateur(() => true, false)
   return (
     <div className="oto-pop oto-citer oto-choix-de-bloc">
       <p role="status" className="oto-caption px-2 py-1 empty:hidden">

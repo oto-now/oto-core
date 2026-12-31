@@ -17,14 +17,14 @@ let visibilite: DocumentVisibilityState = "visible"
 const revisionLue = (revision: number) =>
   fetchMock.mockImplementation(async () => new Response(JSON.stringify({ data: { path: "ventes/offre", revision } }), { status: 200, headers: { "content-type": "application/json" } }))
 
-function monter() {
-  return render(
-    <ContexteDeRafraichissement.Provider value={rafraichir}>
-      <textarea aria-label="Bloc" />
-      <VeilleDeLaPage chemin="ventes/offre" revision={3} />
-    </ContexteDeRafraichissement.Provider>,
-  )
-}
+const page = (revision: number) => (
+  <ContexteDeRafraichissement.Provider value={rafraichir}>
+    <textarea aria-label="Bloc" />
+    <VeilleDeLaPage chemin="ventes/offre" revision={revision} />
+  </ContexteDeRafraichissement.Provider>
+)
+
+const monter = () => render(page(3))
 
 /** Une synchronisation d'éditeur riche montée sous la file : elle prend la veille. */
 function Synchronisation({ veilleur }: { veilleur: () => void }) {
@@ -75,6 +75,23 @@ describe("VeilleDeLaPage", () => {
     expect(screen.getByRole("status")).toHaveTextContent("Cette page a été modifiée ailleurs, par un assistant ou une autre personne.")
     fireEvent.click(screen.getByRole("button", { name: "Recharger la page" }))
     expect(rafraichir).toHaveBeenCalledTimes(1)
+  })
+
+  it("should take the banner away once the page is served in its new revision, and offer it again for a later one", async () => {
+    revisionLue(4)
+    const { rerender } = monter()
+    screen.getByRole("textbox", { name: "Bloc" }).focus()
+    await unTour()
+    expect(screen.getByRole("button", { name: "Recharger la page" })).toBeInTheDocument()
+
+    rerender(page(4))
+    expect(screen.getByRole("status")).toBeEmptyDOMElement()
+    await unTour()
+    expect(screen.getByRole("status")).toBeEmptyDOMElement()
+
+    revisionLue(5)
+    await unTour()
+    expect(screen.getByRole("button", { name: "Recharger la page" })).toBeInTheDocument()
   })
 
   it("should read nothing while the tab is hidden, and check at once on coming back", async () => {

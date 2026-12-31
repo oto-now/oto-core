@@ -135,12 +135,17 @@ export function CommandPalette({ open, onClose, commands, placeholder = "Recherc
   const [query, setQuery] = useState("")
   useNativeDialog(ref, open, onClose)
 
+  // La saisie repart de zéro à chaque ouverture, dès le rendu qui l'ouvre.
+  const [etaitOuverte, setEtaitOuverte] = useState(open)
+  if (open !== etaitOuverte) {
+    setEtaitOuverte(open)
+    if (open) setQuery("")
+  }
   useEffect(() => {
     if (!open) return
-    setQuery("")
     onQueryChange?.("")
     setTimeout(() => champ.current?.focus(), 0)
-    // La saisie repart de zéro à chaque ouverture ; `onQueryChange` n'en décide pas.
+    // L'ouverture seule vide la saisie ; `onQueryChange` n'en décide pas.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
