@@ -138,10 +138,11 @@ function ListeDesSections({ sections, arbre, equipes, handle, prefixe, montrer, 
   }, [pliCourant, chemin, unfold])
   // Les chemins visibles, qu'une création n'essaie pas (AC-b3) ; relus avec l'arbre seulement.
   const pris = useMemo(() => new Set(titresParChemin(arbre).keys()), [arbre])
-  const creation = useMenuDeCreation(prefixe, pris, montrer)
   const depliage = useDepliageDuRail(chemin, prefixe)
   const deplacement = useDeplacementDansLeRail({ arbre, equipes, prefixe, ouverts: depliage.ouverts })
   const gestes = useGestesDuRail({ prefixe, sousContenus: deplacement.arbre.sousContenus, precedente: deplacement.arbre.precedente })
+  // Un import fait retire le message d'une copie : deux messages se recouvriraient.
+  const creation = useMenuDeCreation(prefixe, pris, montrer, gestes.oublierLeMessage)
   const genres = useMemo(() => new Map(aplatir(arbre).map((noeud) => [noeud.path, noeud.kind])), [arbre])
   const titres = useMemo(() => titresParChemin(arbre), [arbre])
   const deposer = (chemin: string, fichier: File) => creation.deposer({ nom: titres.get(chemin) ?? chemin, parent: chemin }, fichier)

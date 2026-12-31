@@ -1075,6 +1075,32 @@ describe("RailApplication, duplicating and deleting (E05-S10, b2, AC-b10, AC-b11
     expect(screen.getByRole("button", { name: "Menu" })).toHaveFocus()
   })
 
+  it("should show one message at a time: a later import replaces the one of the copy", async () => {
+    // jsdom ne lit pas un `Blob` en octets, comme dans le test du dialogue d'import.
+    Blob.prototype.arrayBuffer ??= function arrayBuffer(this: Blob) {
+      return new Promise<ArrayBuffer>((resolve) => {
+        const lecteur = new FileReader()
+        lecteur.onload = () => resolve(lecteur.result as ArrayBuffer)
+        lecteur.readAsArrayBuffer(this)
+      })
+    }
+    simulerLAPI({ data: { path: "conseil_copie", from: "conseil", count: 1, sources_hidden: 2 } }, { data: { path: "conseil/note", sources_left: 2 } })
+    const { rerender } = render(railA("/n/conseil"))
+    fireEvent.click(screen.getByRole("button", { name: "Autres actions sur Conseil" }))
+    fireEvent.click(menu().getByRole("menuitem", { name: "Dupliquer" }))
+    await screen.findByText("La copie reprend 2 sources que vous ne lisez pas.")
+
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter dans Conseil" }))
+    fireEvent.click(menu().getByRole("menuitem", { name: "Importer un fichier…" }))
+    fireEvent.change(await screen.findByLabelText(new RegExp(LIBELLES_DE_LA_COQUE.IMPORT.zone)), { target: { files: [new File(["# Note\n\nCorps."], "note.md")] } })
+    fireEvent.click(await screen.findByRole("button", { name: LIBELLES_DE_LA_COQUE.IMPORT.importer }))
+    await waitFor(() => expect(hote.naviguer).toHaveBeenCalledWith("/n/conseil/note"))
+    rerender(railA("/n/conseil/note"))
+
+    expect(screen.getByRole("note")).toHaveTextContent("2 sources du fichier non reprises")
+    expect(screen.queryByText(/La copie reprend/)).toBeNull()
+  })
+
   it("should say a refused duplication in the rail and open nothing", async () => {
     simulerLAPI(REFUS)
     render(railA("/"))

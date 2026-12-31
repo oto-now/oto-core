@@ -158,7 +158,7 @@ export function useArbreAvecLesCreations(arbre: TreeNode[]): { montre: TreeNode[
  * bouton. `pris` : les chemins de l'arbre visible, qu'aucune création n'essaie ; `montrer` : le nœud créé,
  * dans le rail avant la relecture (AC-c2).
  */
-export function useMenuDeCreation(prefixe: string, pris: ReadonlySet<string>, montrer: (noeud: TreeNode) => void): MenuDeCreation {
+export function useMenuDeCreation(prefixe: string, pris: ReadonlySet<string>, montrer: (noeud: TreeNode) => void, apresImport: () => void): MenuDeCreation {
   const { naviguer } = useHote()
   const rafraichir = useRafraichir()
   const [etat, setEtat] = useState<{ enCours: boolean; erreur: string | null }>({ enCours: false, erreur: null })
@@ -198,6 +198,7 @@ export function useMenuDeCreation(prefixe: string, pris: ReadonlySet<string>, mo
 
   function importe(fait: ImportFait) {
     setImportation(null)
+    apresImport()
     const adresse = `${prefixe}${fait.chemin}`
     const laissees = fait.sourcesLaissees ?? 0
     const texte = [...(fait.conserves > 0 ? [IMPORT.conserves(fait.conserves)] : []), ...(laissees > 0 ? [IMPORT.sourcesLaissees(laissees)] : []), ...(fait.enTeteGarde ? [IMPORT.enTeteGarde] : [])].join(", ")

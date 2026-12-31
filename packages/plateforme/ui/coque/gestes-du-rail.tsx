@@ -87,6 +87,8 @@ export type GestesDuRail = {
   itemsPour: (cible: Cible) => MenuItem[]
   /** Le téléchargement seul, pour une ligne qui ne se déplace pas (un Contexte, E10-S01). */
   exportPour: (cible: Cible) => MenuItem[]
+  /** Retire le message d'une copie : un plus récent le remplace, le rail n'en montre qu'un. */
+  oublierLeMessage: () => void
   /** À rendre une fois : la confirmation de la suppression, l'annonce et le refus. */
   retour: ReactNode
 }
@@ -225,6 +227,7 @@ export function useGestesDuRail({ prefixe, sousContenus, precedente }: Lecture):
   )
 
   return {
+    oublierLeMessage: () => setSourcesReprises(0),
     itemsPour: (cible) => [
       { label: GESTES_DU_RAIL.dupliquer, icon: <AnimatedIcon as={Copy} size="xs" />, onSelect: () => void dupliquer(cible) },
       ...exportPour(cible),
