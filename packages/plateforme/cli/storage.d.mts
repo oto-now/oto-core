@@ -18,6 +18,7 @@ export declare function storageConfig(env: Record<string, string | undefined>): 
 export declare function bucketBase(config: StorageConfig): { base: string } | { problem: string }
 export declare function s3Client(config: StorageConfig): AwsClient
 export declare function storageFailure(operation: string, status: number): Error
+export declare function xmlValues(xml: string, name: string): string[]
 export declare function listKeys(client: AwsClient, base: string, prefix: string): Promise<string[]>
 export declare function removeObject(client: AwsClient, base: string, key: string): Promise<void>
 export type CommandStore = {

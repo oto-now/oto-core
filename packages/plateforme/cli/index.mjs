@@ -5,7 +5,8 @@
  * compte réel de connecteur et rechiffrement du coffre après une rotation (connecteurs-et-comptes), purge du journal et des retours au-delà de la rétention de l'hôte
  * (pseudonymisation), purge des fichiers en transit échus (fichiers-et-stockage), email groupé des commentaires
  * (parcours 5.4), lecture du journal des accords (connecteurs-et-comptes), suppression, export et import d'une organisation (administration-et-cellule), contrôle des droits du paquet en base
- * (base-et-portabilite, `grants check`, codes propres : `grants-check.mjs`).
+ * (base-et-portabilite, `grants check`, codes propres : `grants-check.mjs`), dépôt des effacements hors de la base
+ * (base-et-portabilite).
  *
  * `run(argv)` rend le code de sortie : 0 succès, 1 copie ou migration refusée, préparation, build, envoi ou suppression
  * en échec, 2 usage incorrect. Appelée par `bin.mjs` (le `bin` du paquet) et par les scripts `migrations:sync`
@@ -15,6 +16,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { adminDbUrl } from './admin-url.mjs'
+import { ERASURES_COMMANDS, runErasures } from './erasures-command.mjs'
 import { checkMigrations } from './migrations-check.mjs'
 import { sqlFiles, syncMigrations } from './migrations-sync.mjs'
 import { taskDbUrl } from './server-task.mjs'
@@ -86,6 +88,7 @@ const COMMANDS = {
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
   connectors: { activate: ['db-url', 'org', 'by', 'declaration', 'apply'] },
   grants: { check: ['strict'] },
+  erasures: ERASURES_COMMANDS,
 }
 
 // Les tâches planifiées sous le rôle du serveur (`server-task.mjs`) : leur adresse est d'abord PLATFORM_DATABASE_URL.
@@ -201,12 +204,7 @@ export async function run(argv) {
   if (options.command === 'db') {
     // Chargé à la demande : le pilote Postgres ne sert qu'ici, pas à la copie ni au contrôle.
     const { prepareDatabase } = await import('./db-prepare.mjs')
-    return prepareDatabase({
-      dbUrl: options.dbUrl,
-      password: process.env.PLATFORM_APP_PASSWORD,
-      print: (line) => console.log(line),
-      printError: (line) => console.error(line),
-    })
+    return prepareDatabase({ dbUrl: options.dbUrl, password: process.env.PLATFORM_APP_PASSWORD, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'migrations' && options.subcommand === 'apply') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
@@ -324,6 +322,7 @@ export async function run(argv) {
     const { grantsCheckCommand } = await import('./grants-check.mjs')
     return grantsCheckCommand({ dbUrl, strict: options.strict === true, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
+  if (options.command === 'erasures') return runErasures(options)
   if (options.command === 'widgets') {
     const { buildWidgets } = await import('./widgets.mjs')
     return buildWidgets({ views: options.views, out: options.out, print: (line) => console.log(line), printError: (line) => console.error(line) })

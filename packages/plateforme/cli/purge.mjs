@@ -3,9 +3,10 @@
  * dépasse la durée de rétention de l'hôte (`pseudonymisation.md` § Les quatre primitives), et du grand livre de la clé de
  * l'hôte le détail réglé au-delà de sa durée de conservation, en mois après le mois facturé (`connecteurs-et-comptes.md`
  * § Grand livre de la clé de l'hôte, Conservation). Chaque passage efface aussi, sans option, les accords donnés avant un
- * branchement arrivés à leur terme (§ Journal des accords) et les envois depuis un compte hébergé (§ Plafonds d'envoi).
+ * branchement arrivés à leur terme (§ Journal des accords), les envois depuis un compte hébergé (§ Plafonds d'envoi) et les
+ * lignes de la liste des effacements de plus de 120 jours, déposées ou non (`base-et-portabilite.md` § Effacements gardés hors de la base).
  * Tout passe par `platform.purge_retention` (12 mois au moins), pour le journal et les retours puis pour le grand
- * livre, et par `platform.purge_at_term`, chaque appel dans sa transaction (un échec n'annule pas les précédents),
+ * livre, par `platform.purge_at_term` et par `platform.purge_erasures`, chaque appel dans sa transaction (un échec n'annule pas les précédents),
  * sous le rôle du serveur sans personne (`server-task.mjs`) ; sur la connexion du propriétaire, par les fonctions qu'elle appelle (`purge_expired`,
  * `purge_usage`, `purge_terms_agreements`, `purge_connector_sends`), sans plancher. L'hôte la lance de sa tâche
  * planifiée ; les durées sont les
@@ -13,6 +14,7 @@
  * l'URL n'est jamais écrit. TLS hors de la machine locale (`server-task.mjs`).
  */
 import postgres from 'postgres'
+import { droppedLine, dropOldErasures } from './erasures-send.mjs'
 import { mask, urlPassword } from './masking.mjs'
 import { connectTask, taskSession } from './server-task.mjs'
 
@@ -76,6 +78,15 @@ const atTerm = (tx, role) =>
     ? tx`select disconnected, never_connected, sends from platform.purge_at_term()`
     : tx`select t.disconnected, t.never_connected, platform.purge_connector_sends() as sends from platform.purge_terms_agreements() t`
 
+/** `undefined_function` et `invalid_schema_name` : la base n'a pas les migrations de ce paquet. */
+const NOT_MIGRATED = new Set(['42883', '3F000'])
+
+/** L'échec, tel que l'hôte le lit : une base en retard sur le paquet dit quoi faire, pas l'erreur SQL. @param {any} error */
+const failure = (error) =>
+  NOT_MIGRATED.has(error?.code)
+    ? "la base n'a pas toutes les migrations de ce paquet : appliquez-les (« oto-platform migrations apply » ou « supabase db push »), puis relancez. Ce qui est dit purgé plus haut l'est"
+    : (error?.message ?? error)
+
 /**
  * Purge. `role` : le rôle de la connexion (`taskDbUrl`) ; `connect` : le client postgres.js (remplacé par les tests).
  * Rend le code de sortie : 0 purgé ; 1 durée mal écrite, aucune durée, base injoignable ou fonction refusée (message
@@ -113,9 +124,10 @@ export async function purgeCommand({ dbUrl, role = 'server', journalDays, feedba
     const [term] = await session((tx) => atTerm(tx, role))
     print(`journal purge : ${term.disconnected} accord(s) effacé(s), cinq ans après le débranchement ; ${term.never_connected} sans branchement, après 30 jours.`)
     print(`journal purge : ${term.sends} envoi(s) depuis un compte hébergé retiré(s), à leur terme.`)
+    print(`journal purge : ${droppedLine(await session(dropOldErasures))}.`)
     return 0
   } catch (error) {
-    printError(mask(`journal purge : ${error?.message ?? error}`, secrets))
+    printError(mask(`journal purge : ${failure(error)}`, secrets))
     return 1
   } finally {
     await sql.end({ timeout: 5 }).catch((error) => printError(mask(`journal purge : connexion mal fermée : ${error?.message ?? error}`, secrets)))

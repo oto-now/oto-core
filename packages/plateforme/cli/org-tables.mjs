@@ -42,6 +42,9 @@ export const NOT_DELETED = {
   confirmation_uses:
     "les jetons de confirmation déjà pris : des empreintes, un état et des dates, sans personne ni organisation, effacés après une heure",
   terms_texts: "le texte exact des versions acceptées avant un branchement, sans personne ni organisation",
+  erasures:
+    "la liste des effacements, identifiants techniques et dates seuls : elle garde celui de l'organisation supprimée, pour que la restauration d'une sauvegarde ne la fasse pas revenir",
+  erasures_origin: "l'identifiant de la liste des effacements de la base, sans organisation",
   hosted_releases:
     "les identifiants chez le tiers libérés, en attente de suppression chez le tiers par l'hôte : ceux des comptes de l'organisation supprimée y entrent, et y restent jusqu'à leur suppression chez le tiers",
 }

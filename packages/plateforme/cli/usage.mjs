@@ -1,3 +1,5 @@
+import { ERASURES_USAGE } from './erasures-command.mjs'
+
 /**
  * L'aide de `oto-platform` (`-h`, et après un usage incorrect) : chaque commande, ses options et ses codes de sortie.
  * Sortie de `index.mjs`, qui la lit, pour qu'une commande de plus n'y pousse pas l'analyse des arguments au-delà de
@@ -28,10 +30,11 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
         oto-platform connectors activate <nom> [--db-url <url>] --org <slug> --by <email> --declaration <module> [--apply]
         oto-platform grants check [--strict]
+        oto-platform erasures send [--db-url <url>]
 
   Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, transit purge,
   origins forget, agreements read, agreements count, org, access, private-connector purge-version,
-  connectors activate)
+  connectors activate, erasures send)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -311,6 +314,8 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     d'autres rôles compris) ; 2 usage incorrect ou PLATFORM_DATABASE_URL absente ; 3 base plus récente que la
     table (un objet de platform que la table ne nomme pas, ou une migration du paquet après sa dernière, si le
     rôle lit l'historique) : mettre le paquet à jour avant de corriger ; 4 table ou base illisible.
+
+${ERASURES_USAGE}
 
   -h, --help  cette aide
 

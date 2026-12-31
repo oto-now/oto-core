@@ -23,6 +23,7 @@ const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SU
 const TASK_FUNCTIONS = [
   "platform.purge_retention(integer,integer,integer)",
   "platform.purge_at_term()",
+  "platform.purge_erasures()",
   "platform.comment_digest_pending()",
   "platform.comment_digest_members(uuid[],uuid[])",
   "platform.comment_digest_readers(uuid[],uuid[])",
@@ -38,6 +39,7 @@ const TASK_FUNCTIONS = [
 const HARMLESS_CALLS = [
   "select * from platform.purge_retention(null, null, null)",
   "select * from platform.purge_at_term()",
+  "select * from platform.purge_erasures()",
   "select count(*) from platform.comment_digest_pending()",
   "select * from platform.comment_digest_members('{}', '{}')",
   "select * from platform.comment_digest_readers('{}', '{}')",
@@ -188,10 +190,11 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
     await fx.admin.unsafe(JOURNAL_LINE, [o.org.id, "102 years"])
     expect(await purgeCommand({ dbUrl: process.env.PLATFORM_ADMIN_DATABASE_URL ?? "", role: "admin", journalDays: "36500", ...out })).toBe(0)
     expect(await journalOf()).toBe(1)
-    expect(printed).toHaveLength(6)
-    const [ledger, terms, sends] = [printed.filter((_, i) => i % 3 === 0), printed.filter((_, i) => i % 3 === 1), printed.filter((_, i) => i % 3 === 2)]
+    expect(printed).toHaveLength(8)
+    const [ledger, terms, sends, erasures] = [0, 1, 2, 3].map((rank) => printed.filter((_, i) => i % 4 === rank))
     for (const line of terms) expect(line).toMatch(/^journal purge : \d+ accord\(s\) effacé\(s\)/)
     for (const line of sends) expect(line).toMatch(/^journal purge : \d+ envoi\(s\) depuis un compte hébergé/)
+    for (const line of erasures) expect(line).toMatch(/^journal purge : effacements de plus de 120 jours retirés de la base : \d+ déposé/)
     for (const line of ledger) expect(line).toMatch(/^journal purge : [1-9]\d* ligne\(s\) du journal, \d+ du journal de l'équipe plateforme, \d+ retour\(s\) retirés\.$/)
   })
 })

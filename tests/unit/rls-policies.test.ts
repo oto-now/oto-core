@@ -213,6 +213,9 @@ ADDED.push("provider_authorizations_select_admin", "provider_authorizations_inse
 // Les sources d'une page (`20261231140000`) : lues par qui lit la page et la cible (`ROLE_REQUIRED`), jamais écrites par une session
 // (`set_citations` et le cycle du brouillon, `security definer`).
 ADDED.push("citations_select_reader")
+// La liste des effacements (`20261231190000`) : une lecture fermée (`false`), comme la file ci-dessus ; écrite par le
+// déclencheur `record_erasure`, déposée par `oto-platform erasures send` sur la connexion d'administration.
+ADDED.push("erasures_select_none", "erasures_origin_select_none")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [

@@ -61,6 +61,9 @@ describe.skipIf(!ready || privatePending)(privateFolderSuite(ready ? SUITE : `${
         // La lecture fermée des jetons de confirmation déjà pris (`20261229133900`).
         { name: "confirmation_uses_select_none" },
         { name: "connector_activations_delete_admin" },
+        // La lecture fermée de la liste des effacements (`20261231190000`), comme celle du lexique.
+        { name: "erasures_origin_select_none" },
+        { name: "erasures_select_none" },
         // La lecture fermée de la file des objets à retirer du stockage (`20261222165359`), comme celle du lexique.
         { name: "file_removals_select_none" },
         // Les trois tables de l'équipe plateforme (`20261229101500`), qu'aucune session ne lit.
