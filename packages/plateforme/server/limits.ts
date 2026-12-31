@@ -11,6 +11,7 @@ import { ORG_QUOTA_BYTES, orgLimitsSchema, type HostSeatState, type LimitState, 
 import { administrators, isOrgAdmin } from "./access"
 import { declaredConnector, declaredConnectors } from "./catalog/connector-source"
 import { takesHostKey } from "./connectors/host-fields"
+import { hiddenAmong, loadOpenings } from "./connectors/openings"
 import { createAnonPlatformDb, type PlatformDb } from "./db"
 import { memberDirectoryIn } from "./directory"
 import { inTransaction, invalidInput, PlatformError } from "./errors"
@@ -392,7 +393,8 @@ export async function orgLimitsView(db: PlatformDb, identity: Identity): Promise
   if (passesLimits(identity)) return none
   const limits = await orgLimits(identity.org)
   const counted = (["members_max", "teams_max"] as const).some((name) => limits[name] !== undefined)
-  const seated = seatedConnectors(limits, identity.org)
+  const hidden = hiddenAmong(await loadOpenings(db, identity.org.id))
+  const seated = seatedConnectors(limits, identity.org).filter(([connector]) => !hidden.has(connector))
   if (!counted && seated.length === 0) return none
   const orgId = identity.org.id
   const { counts, seats } = await inTransaction(db, "orgLimitsView: counts", async (sql) => ({

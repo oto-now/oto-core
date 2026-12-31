@@ -14,6 +14,7 @@ import { withPrivateAgreement } from "../connectors/agreement-text"
 import { declared } from "../connectors/declaration"
 import type { ConnectorDefinition } from "../connectors/definition"
 import { isKeylessConnector } from "../connectors/keyless"
+import { openedScope } from "../connectors/openings"
 import type { PlatformDb } from "../db"
 import { inTransaction } from "../errors"
 import type { Identity } from "../identity"
@@ -152,9 +153,12 @@ function servedScope(served: readonly ServedPrivateConnector[]): ConnectorScope 
   }
 }
 
-/** La vue de l'organisation de `identity` : les connecteurs de l'instance, puis ses connecteurs privés servis, sous leur clé. */
+/**
+ * La vue de l'organisation de `identity` : les connecteurs de l'instance qui lui sont ouverts (`openedScope`), puis ses
+ * connecteurs privés servis, sous leur clé.
+ */
 export async function orgConnectorScope(db: PlatformDb, identity: Identity): Promise<ConnectorScope> {
-  return servedScope(await servedPrivateConnectors(db, identity))
+  return openedScope(db, identity, servedScope(await servedPrivateConnectors(db, identity)))
 }
 
 /**
@@ -180,18 +184,26 @@ export function privateConnectorKey(served: readonly ServedPrivateConnector[], n
  * l'organisation, là où ils se lisent à côté des connecteurs.
  */
 export async function namedConnector(db: PlatformDb, identity: Identity, name: string, hostNames: readonly string[] = []): Promise<{ connector: string; scope: ConnectorScope }> {
-  if (!name.startsWith(PREFIX)) return { connector: name, scope: instanceScope }
+  if (!name.startsWith(PREFIX)) return { connector: name, scope: await openedScope(db, identity, instanceScope) }
   const served = await servedPrivateConnectors(db, identity)
   const connector = privateConnectorKey(served, name, (other) => declaredConnector(other) !== null || hostNames.includes(other))
-  return { connector, scope: servedScope(served) }
+  return { connector, scope: await openedScope(db, identity, servedScope(served)) }
 }
 
 /**
  * La vue qu'il faut pour ces connecteurs : celle de l'organisation dès que l'un d'eux est une clé de connecteur privé,
- * sinon celle de l'instance (`instanceScope`), sans lecture.
+ * sinon celle de l'instance (`instanceScope`), dont l'ouverture seule se lit, si l'hôte en déclare une.
  */
 export async function connectorScopeFor(db: PlatformDb, identity: Identity, ...names: string[]): Promise<ConnectorScope> {
-  return names.some((name) => PRIVATE_KEY.test(name)) ? orgConnectorScope(db, identity) : instanceScope
+  return names.some((name) => PRIVATE_KEY.test(name)) ? orgConnectorScope(db, identity) : openedScope(db, identity, instanceScope)
+}
+
+/**
+ * La même vue, sans juger de l'ouverture : pour déconnecter un compte et retirer son autorisation, ce qui reste possible
+ * d'un connecteur refermé. Jamais pour un appel ni une connexion.
+ */
+export async function closedOrOpenScope(db: PlatformDb, identity: Identity, name: string): Promise<ConnectorScope> {
+  return PRIVATE_KEY.test(name) ? servedScope(await servedPrivateConnectors(db, identity)) : instanceScope
 }
 
 /**

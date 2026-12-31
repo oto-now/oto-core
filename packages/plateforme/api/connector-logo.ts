@@ -4,6 +4,7 @@
 // tiers. Une lecture : aucune ligne de journal. Sans elle, l'écran Connecteurs n'aurait que l'initiale de chaque outil.
 import { sendableBytes } from "../server/bytes"
 import { connectorLogo } from "../server/connectors/logo"
+import { connectorScopeFor } from "../server/private-connectors/served"
 import type { OrgKey } from "../server/identity"
 import { asPlatformError, authenticationRequired, errorResponse, sessionIdentity, verifiedSession, type SessionOptions } from "./session"
 
@@ -35,9 +36,10 @@ export async function connectorLogoResponse(request: Request, options: LogoRoute
   try {
     const session = await verifiedSession(request, options)
     if (!session) return errorResponse(authenticationRequired(), 401)
-    await sessionIdentity(session, options.host)
+    const identity = await sessionIdentity(session, options.host)
     const name = connectorName(segments[1])
-    const logo = name ? await connectorLogo(name) : null
+    // Un connecteur qui n'est pas ouvert à l'organisation n'a pas de logo pour elle, comme un nom inconnu.
+    const logo = name && (await connectorScopeFor(session.db, identity, name)).declared(name) ? await connectorLogo(name) : null
     if (!logo) return new Response(null, { status: 404, headers: MISSING_HEADERS })
     return new Response(new Blob([sendableBytes(logo.bytes)]), {
       status: 200,

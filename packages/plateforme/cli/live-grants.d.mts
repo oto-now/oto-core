@@ -8,3 +8,5 @@ export type Authorizations = { survey(sql: Sql, doomed: Doomed): Promise<GrantSu
 
 export declare const WITHOUT_CONNECTORS: Authorizations
 export declare function doomedAccounts(sql: Sql | TransactionSql, doomed: Doomed): Fragment
+export declare function doomedRevocations(sql: Sql | TransactionSql, doomed: Doomed): Fragment
+export declare function heldByOthers(sql: Sql | TransactionSql, doomed: Doomed, grant: Fragment): Fragment

@@ -102,8 +102,8 @@ export type ConsentFlow = {
 /** Le consentement d'un connecteur déclaré : son parcours, qui a consenti, et le texte posé avant le jeton dans `Authorization` (`Bearer ` par défaut). */
 export type UserConsentAuth = ConsentFlow & { identity: ConsentIdentity; prefix: string }
 
-/** Les jetons qu'un point de jeton rend : le jeton d'accès, celui de rafraîchissement, l'échéance, les droits accordés. */
-export type ConsentTokens = { accessToken: string; refreshToken: string | null; expiresAt: Date | null; scopes: string[] | null }
+/** Les jetons qu'un point de jeton rend : le jeton d'accès, celui de rafraîchissement, l'échéance, les droits accordés, et le jeton d'identité (OpenID Connect), jamais rangé. */
+export type ConsentTokens = { accessToken: string; refreshToken: string | null; expiresAt: Date | null; scopes: string[] | null; idToken: string | null }
 
 const isPositiveInteger = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value > 0
 
@@ -317,7 +317,7 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
   }
   const { token: accessToken, answer: body } = givenAccessToken(answer.answer, definition.label)
   const refreshToken = givenRefreshToken(body, definition.label)
-  return { accessToken, refreshToken, expiresAt: expiryOf(body, auth.expiresInDefault, Date.now()), scopes: grantedScopes(body, definition.label) }
+  return { accessToken, refreshToken, expiresAt: expiryOf(body, auth.expiresInDefault, Date.now()), scopes: grantedScopes(body, definition.label), idToken: typeof body.id_token === "string" ? body.id_token : null }
 }
 
 /**

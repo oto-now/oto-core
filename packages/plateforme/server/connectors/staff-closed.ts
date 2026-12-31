@@ -10,6 +10,19 @@ import type { Identity } from "../identity"
 /** Le connecteur est-il fermé à l'appelant pour les comptes du client ? */
 export const isClosedToCaller = (identity: Identity, connector: string): boolean => identity.closedConnectors?.includes(connector) ?? false
 
+/**
+ * Refuse à l'équipe plateforme de retirer, avec la fermeture d'un connecteur, les autorisations des comptes d'un connecteur
+ * qui lui est fermé : à leur titulaire, et à l'administrateur de l'organisation pour ceux d'un membre parti.
+ */
+export function requireRevocable(identity: Identity, connector: string): void {
+  if (!isClosedToCaller(identity, connector)) return
+  throw new PlatformError(
+    "forbidden",
+    `The authorizations of the ${connector} accounts of ${identity.org.name} are closed to the platform team: nothing was closed or withdrawn. Close the connector without revoke. Each person can still disconnect their own account, and an administrator of ${identity.org.name} the accounts of former members.`,
+    { reason: "closed_to_platform_team" },
+  )
+}
+
 /** Le refus servi pour tout compte du client d'un connecteur fermé. */
 export function closedToStaff(identity: Identity, connector: string): PlatformError {
   return new PlatformError(

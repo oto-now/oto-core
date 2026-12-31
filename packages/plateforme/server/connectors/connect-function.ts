@@ -6,7 +6,7 @@ import type { ConnectorConnectArgs } from "../../schemas/connectors"
 import type { CallAccount, CallAccountOwner } from "../calls"
 import type { FunctionContext, FunctionOutput } from "../catalog/define"
 import { namedConnector } from "../private-connectors/served"
-import { openAccesses, requestedAccess } from "./accesses"
+import { byHostApplication, openAccesses, requestedAccess } from "./accesses"
 import { connectorAccounts, type ConnectorAccount } from "./accounts"
 import { actionSentence, planConnection, type ConnectionPlan } from "./connect-link"
 import { parseSpace, spaceParam } from "./connect-url"
@@ -54,7 +54,7 @@ export async function runConnectorConnect(context: FunctionContext, args: Connec
   const { connector, scope } = await namedConnector(context.db, context.identity, args.connector)
   // Un connecteur à plusieurs accès ouverts se connecte par l'accès nommé, jamais par un accès choisi à la place de la personne.
   const declared = scope.declared(connector)
-  const open = declared ? openAccesses(declared, scope.secretOrigin(connector) === null) : []
+  const open = declared ? openAccesses(declared, byHostApplication(scope, connector)) : []
   if (declared && !args.access && open.length > 1) requestedAccess(declared, undefined, open)
   const plan = await planConnection(context, { connector, access: args.access, ...(args.space ? { space: parseSpace(args.space) } : {}) })
   const space = spaceParam(plan.space)

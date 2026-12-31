@@ -24,14 +24,15 @@ import { hex } from "../helpers/plateforme"
 import { connectorDoor, type Caller, type ConnectorDoor } from "../helpers/porte-d-un-connecteur"
 import { SQL_SKIP_REASON, sqlConfigured, type SqlUser } from "../helpers/sql"
 
-const VERSION = "20261229170500"
-const pending = (await pendingMigrations()).includes(VERSION)
+const VERSIONS = ["20261229170500", "20261231090000"]
+const missing = await pendingMigrations()
+const pending = VERSIONS.some((version) => missing.includes(version))
 const CONNECTOR = `t${hex(4)}`
 /** Un second connecteur à plafonds, et un connecteur hébergé sans plafond. */
 const OTHER = `u${hex(4)}`
 const PLAIN = `v${hex(4)}`
 const SUITE = "the sends of a person in their archive"
-const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE
+const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason(VERSIONS)})` : SUITE
 const TEXT = `secret text ${hex(6)}`
 const LISTED = (names: string) =>
   `Cette archive contient la liste des envois faits depuis 90 jours avec vos comptes ${names}, par votre assistant ou par celui d’une personne à qui vous les avez partagés, et de ceux que votre assistant a faits avec un compte partagé avec vous : date, compte, action, résultat, destinataire et, si ce n’est pas vous, auteur, sans le texte des messages. Elle ne contient pas les accords que vous avez donnés avant de relier un compte : pour en recevoir une copie, écrivez à contact@example.test.`
@@ -45,8 +46,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   const keys = new Map<string, ReturnType<typeof openpgpKey>>()
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "envois-"))
 
-  /** Les connecteurs déclarés ; `open` : ceux à qui l'hôte donne un port de branchement. */
-  function declare(open: readonly string[]) {
+  /** Les connecteurs déclarés ; `open` : ceux à qui l'hôte donne un port de branchement ; `onOpening` : ceux qui s'ouvrent organisation par organisation. */
+  function declare(open: readonly string[], onOpening: readonly string[] = []) {
     const of = <T>(value: (name: string) => T, names: readonly string[] = open) => Object.fromEntries(names.map((name) => [name, value(name)]))
     const all = [{ ...sharedSendingConnector(CONNECTOR), label: "Alpha Chat" }, { ...sharedSendingConnector(OTHER), label: "Beta Chat" }, { ...hostedConnector(PLAIN), label: "Gamma Chat" }]
     registerConnectors(all, {
@@ -54,6 +55,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       sendLimits: { [CONNECTOR]: { intervalMs: 0 } },
       hostedLinks: of(() => fakeHostedLinks().port),
       agreement: AGREEMENT,
+      onOpening,
     })
   }
   const send = (from: Caller, to: string) =>
@@ -205,6 +207,20 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     declare([])
     const none = await run(null)
     expect([none.code, none.notice.includes("Les accords donnés par vos membres")]).toEqual([0, false])
+  })
+
+  it("should name in the notices a connector that opens organisation by organisation only to one it is open to, and keep its sends due", async () => {
+    declare([CONNECTOR, OTHER, PLAIN], [CONNECTOR, OTHER])
+    expect((await run(null)).notice).toContain(KEPT("Gamma Chat", ""))
+    await door.admin`insert into platform.connector_openings (org_id, connector, application) values (${door.o.org.id}, ${CONNECTOR}, 'host')`
+    try {
+      const { notice, whole } = await run(null)
+      expect([notice.includes(KEPT("Alpha Chat ou Gamma Chat")), whole.includes("Beta Chat")]).toEqual([true, false])
+      await send("lea", "chat-de-lea")
+    } finally {
+      await door.admin`delete from platform.connector_openings where connector = ${CONNECTOR}`
+    }
+    expect(await run("lea")).toMatchObject({ sends: [{ destinataire: "chat-de-lea" }], notice: expect.stringContaining(LISTED("reliés")) })
   })
 
   it("should leave the sends and the agreements out of the organisation's archive, and say what the usage statement names", async () => {

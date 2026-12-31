@@ -9,10 +9,11 @@
 // d'écriture. Sans lui, un compte rattaché ne se
 // connecterait pas. Un refus ne dit jamais combien de comptes porte la clé ni à qui est un compte.
 import { hostedLinkReturnSchema, hostedLinkSchema } from "../../schemas/connectors"
-import { declaredConnector, type DeclaredAccess } from "../catalog/connector-source"
+import type { DeclaredAccess, DeclaredConnector } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
 import { fromDatabaseError, inTransaction, invalidInput, isUniqueViolation, PlatformError } from "../errors"
 import type { Identity, IdentityOrg } from "../identity"
+import { connectorScopeFor } from "../private-connectors/served"
 import type { Tx } from "../sql"
 import { capacityGuard, personalSeating, type PersonalCapacity } from "./account-changes"
 import { accountRows } from "./account-rows"
@@ -45,12 +46,11 @@ export function hostedLinkReturnUrl(origin: string, requestId: string): string {
 
 /**
  * Un connecteur à compte rattaché déclaré (toujours à un seul accès, `accesses.ts`), son accès et son port ; sinon le
- * refus nommé.
+ * refus nommé. `found` : le connecteur dans la vue de l'organisation, `null` s'il n'y est pas ouvert, comme un nom inconnu.
  */
 type HostedConnector = DeclaredAccess & { identityOf: ConnectorAccountIdentity; port: HostedLinkProvider; ask: AgreementAsk }
 
-function hostedConnector(name: string, org: IdentityOrg): HostedConnector {
-  const found = declaredConnector(name)
+function hostedConnector(name: string, found: DeclaredConnector | null, org: IdentityOrg): HostedConnector {
   const identityOf = found?.definition.accountIdentity
   if (!found || !identityOf) throw new PlatformError("invalid_arguments", `Connector ${name} does not connect an account hosted by a third party.`)
   const declared = singleAccess(found)
@@ -67,6 +67,9 @@ function hostedConnector(name: string, org: IdentityOrg): HostedConnector {
   readHostFields(declared, org)
   return { ...declared, identityOf, port: declared.hostedLinks, ask: { name, label: declared.definition.label, agreement: declared.agreement } }
 }
+
+/** Le connecteur de ce nom dans la vue de l'organisation ; `null` : inconnu, ou pas ouvert. */
+const openedConnector = async (db: PlatformDb, identity: Identity, name: string) => (await connectorScopeFor(db, identity, name)).declared(name)
 
 /** Un identifiant chez le tiers admis : la liste blanche de `linked_id` et le motif de la description. */
 function acceptedId(connector: HostedConnector, id: unknown): id is string {
@@ -282,7 +285,7 @@ export async function hostedLinkedElsewhere(db: PlatformDb, identity: Identity, 
 export async function startHostedLink(db: PlatformDb, identity: Identity, input: unknown, options: { origin: string }): Promise<{ url: string }> {
   const parsed = hostedLinkSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
-  const connector = hostedConnector(parsed.data.connector, identity.org)
+  const connector = hostedConnector(parsed.data.connector, await openedConnector(db, identity, parsed.data.connector), identity.org)
   const name = connector.definition.name
   await requireUsableConnector(db, identity, name)
   const { capacity, seatsMax } = await personalSeating(db, identity, name)
@@ -378,11 +381,12 @@ export async function linkHostedAccount(db: PlatformDb, identity: Identity, quer
   const returnTo = pending.return_to ?? CONSENT_DEFAULT_RETURN
   let taken = false
   try {
-    const declaredLabel = declaredConnector(pending.connector)?.definition.label ?? pending.connector
+    const opened = await openedConnector(db, identity, pending.connector)
+    const declaredLabel = opened?.definition.label ?? pending.connector
     if (pending.expires) throw hostedRefusal("expired", declaredLabel)
     await takeHostedReturn(db, parsed.data.request, declaredLabel)
     taken = true
-    const connector = hostedConnector(pending.connector, identity.org)
+    const connector = hostedConnector(pending.connector, opened, identity.org)
     // Un connecteur bloqué entre le départ et le retour : refusé avant tout appel au tiers (`closed`).
     await requireUsableConnector(db, identity, pending.connector)
     const label = connector.definition.label

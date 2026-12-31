@@ -215,6 +215,10 @@ export { orgConnectorApplications } from "./private-connectors/application-view"
 // Les connecteurs privés de l'organisation que l'équipe plateforme crée et versionne à l'écran Connecteurs ; `null` pour
 // toute autre personne, et l'écran ne montre alors rien d'eux.
 export { platformPrivateConnectors } from "./private-connectors/screen"
+// L'application OAuth qu'une organisation a créée chez un tiers pour ses connecteurs partagés (`orgApplications` de
+// `registerConnectors`), qu'un de ses administrateurs lit, enregistre, remplace ou retire, jamais le secret rendu.
+export { unrevokedAuthorizations } from "./connectors/pending-revocations"
+export { orgOauthApplications, removeOrgOauthApplication, setOrgOauthApplication } from "./connectors/org-application-admin"
 export { connectionStep } from "./connectors/connect-page"
 // Ce que montre la page du choix des fichiers d'un connecteur dont l'hôte a donné le sélecteur (`filePickers`) ; ses
 // lectures passent par la porte (`connector-files`).

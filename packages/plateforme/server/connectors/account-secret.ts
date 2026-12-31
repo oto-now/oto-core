@@ -17,7 +17,7 @@ import { inTransaction, invalidInput, isPlatformError, PlatformError } from "../
 import type { Identity } from "../identity"
 import { cut } from "../journal"
 import { isJsonObject } from "../json"
-import { applicationIn, connectorApplicationStates, openConnectorApplication, type BoundConnector } from "../private-connectors/application"
+import { connectorApplicationStates } from "../private-connectors/application"
 import { isConsentBinding } from "../private-connectors/binding"
 import { connectorScopeFor, servedPrivateConnectors } from "../private-connectors/served"
 import type { Tx } from "../sql"
@@ -32,11 +32,14 @@ import { requiredFields, type AccountCredential, type ConsentApplication, type C
 import { accountMode } from "./modes"
 import { accountMarker, keyRefuser, type CredentialUse, type MarkRemedy } from "./account-marker"
 import type { ConnectWhere } from "./connect-link"
-import { applicationUnavailable, reconnectRefuser, reconnectSaid } from "./consent-accounts"
+import { reconnectRefuser, reconnectSaid } from "./consent-accounts"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
 import { linkedIdOf } from "./linked-id"
 import { forgetAfterEntry, requireUnmarkedSession } from "./session-login"
-import { accountSettings, settingValueProblem } from "./settings"
+import { accountSettings, checkedSettings } from "./settings"
+import { heldApplicationOf, type HeldApplication } from "./account-application"
+import { outsideDomains } from "./opening-domains"
+import { hiddenAmong, loadOpenings } from "./openings"
 import { tokenStore, type OpenedSecret } from "./token-store"
 import { decryptCredential, encryptCredential, type OpenedCredential } from "./vault"
 
@@ -45,15 +48,20 @@ export type CallAccount = { id: string; label: string; access?: string; mode: Ac
 
 /**
  * Le chiffré du secret, les réglages, les champs posés, la version de la dernière saisie, l'origine pour laquelle le
- * secret a été posé (`secret_origin`, celui d'un connecteur privé) et la marque d'un compte.
+ * secret a été posé (`secret_origin`, celui d'un connecteur privé), la marque d'un compte, l'application de l'organisation
+ * qui l'a connecté, et si l'adresse vérifiée de l'appelant, celle de sa session, est dans les domaines de l'ouverture
+ * (`in_domains` ; toujours vrai d'un compte connecté par l'application de l'hôte).
  */
-type SecretRow = { secret: string | null; settings: Record<string, string>; secret_fields: string[]; secret_updated_at: string | null; secret_origin: string | null; mark: unknown }
+type SecretRow = { secret: string | null; settings: Record<string, string>; secret_fields: string[]; secret_updated_at: string | null; secret_origin: string | null; mark: unknown; application_id: string | null; in_domains: boolean }
 
 function secretRow(db: PlatformDb, service: string, id: string): Promise<SecretRow | undefined> {
   return inTransaction(db, `${service}: account_secret`, (sql) => sql<SecretRow[]>`
     select platform.account_secret(${id}) as secret, a.settings, a.secret_fields, to_json(a.secret_updated_at) #>> '{}' as secret_updated_at,
-           a.secret_origin, a.health -> 'mark' as mark
-      from platform.accounts a where a.id = ${id}`).then(([row]) => row)
+           a.secret_origin, a.health -> 'mark' as mark, a.application_id,
+           a.application_id is null or platform.email_in_domains(auth.jwt() ->> 'email', o.domains) as in_domains
+      from platform.accounts a
+      left join platform.connector_openings o on o.org_id = a.org_id and o.connector = a.connector
+     where a.id = ${id}`).then(([row]) => row)
 }
 
 
@@ -75,21 +83,6 @@ function fieldsOf(declared: DeclaredAccess, opened: OpenedCredential): Record<st
 
 /** Une valeur saisie, et non un effacement (`null` ou vide : `mergeCredential`). */
 const isPosed = (value: string | null) => value !== null && value !== ""
-
-/** Les réglages saisis, contrôlés contre la déclaration ; une adresse perd son `/` final. */
-export function checkedSettings(declared: DeclaredAccess, given: Record<string, string | null>): Record<string, string | null> {
-  const settings = declared.definition.settings ?? []
-  const checked: Record<string, string | null> = {}
-  for (const [name, raw] of Object.entries(given)) {
-    const setting = settings.find((candidate) => candidate.name === name)
-    if (!setting) throw new PlatformError("invalid_arguments", `Unknown setting ${name} of ${declared.definition.name}: its settings are ${settings.map((item) => item.name).join(", ") || "none"}.`)
-    const value = raw === null || raw === "" ? null : setting.type === "url" ? raw.replace(/\/+$/, "") : raw
-    const problem = value === null ? null : settingValueProblem(setting, value)
-    if (problem) throw new PlatformError("invalid_arguments", `Setting ${setting.label} ${problem}.`)
-    checked[name] = value
-  }
-  return checked
-}
 
 /**
  * Pose le secret et les réglages d'un compte réel : réservé à qui le gère (niveau 3, comme `disableAccount`), décidé
@@ -192,7 +185,8 @@ export function connectorAccountForms(): ConnectorAccountForm[] {
 }
 
 /**
- * Les formulaires de `connectorAccountForms`, et ceux des connecteurs privés servis à l'organisation de `identity`, sous
+ * Les formulaires de `connectorAccountForms`, sans ceux d'un connecteur qui n'est pas ouvert à l'organisation de `identity`
+ * (`openings.ts`), et ceux des connecteurs privés qui lui sont servis, sous
  * leur clé : ce que l'écran Connecteurs d'une organisation montre. Un privé à consentement dit aussi l'état de son
  * application OAuth (`application`) : seule `ready` laisse quelqu'un s'y connecter. `agreement` : le connecteur dont la personne
  * n'a pas encore accepté le texte (`agreementsDue`). Un connecteur privé ne révoque jamais (`consentOf`) : sans `revocable`.
@@ -204,8 +198,10 @@ export async function orgConnectorAccountForms(db: PlatformDb, identity: Identit
     const application = applications.get(key)
     return connectorForms(key, connector).map((form) => ({ ...form, revocable: undefined, ...(application ? { application } : {}) }))
   }
-  const due = await agreementsDue(db, identity, [...declaredConnectors(), ...served.map(({ connector }) => connector)])
-  return [...connectorAccountForms(), ...served.flatMap(formsOf)].map((form) => (due.has(form.connector) ? { ...form, agreement: true as const } : form))
+  const hidden = hiddenAmong(await loadOpenings(db, identity.org.id))
+  const opened = declaredConnectors().filter(({ definition }) => !hidden.has(definition.name))
+  const due = await agreementsDue(db, identity, [...opened, ...served.map(({ connector }) => connector)])
+  return [...connectorAccountForms().filter((form) => !hidden.has(form.connector)), ...served.flatMap(formsOf)].map((form) => (due.has(form.connector) ? { ...form, agreement: true as const } : form))
 }
 
 /** L'échange peut remplacer le jeton de rafraîchissement saisi, et seul un compte garde le neuf : pas de sonde à blanc. */
@@ -241,15 +237,8 @@ export function missingField(declared: DeclaredAccess, present: readonly string[
   return name === undefined ? null : (declared.definition.credential.find((field) => field.name === name)?.label ?? name)
 }
 
-/** Ce qu'un consentement ouvre : le connecteur vu par le moteur, son application, et pour un connecteur privé sa liaison et où dire son refus. */
-type ConsentOpening = { definition: DeclaredAccess["definition"]; application: ConsentApplication | null; bound?: { served: BoundConnector; where: ConnectWhere } }
-
-/** L'application OAuth d'un connecteur privé pour un appel, relue en base et posée pour la liaison servie ; sinon le refus nommé. */
-async function privateApplication({ served, where }: NonNullable<ConsentOpening["bound"]>, label: string): Promise<ConsentApplication> {
-  const application = await openConnectorApplication(where.db, where.identity, served)
-  if (typeof application === "string") throw await applicationUnavailable(where, served.key, label)
-  return application
-}
+/** Ce qu'un consentement ouvre : le connecteur vu par le moteur, l'application de l'hôte, ou celle que tient l'organisation (`held`). */
+type ConsentOpening = { definition: DeclaredAccess["definition"]; application: ConsentApplication | null; held?: HeldApplication }
 
 /** Une application partie ou périmée pendant un échange de jeton : dite sous le verrou, refusée une fois qu'il est rendu. */
 const APPLICATION_LOST = "application_lost"
@@ -262,13 +251,14 @@ const APPLICATION_LOST = "application_lost"
  * consentement qui ne vaut plus passe le compte en `error`, la raison dans `status_reason`, s'il est encore actif (un
  * compte désactivé entre-temps le reste, avec sa raison) et sauf si une reconnexion l'a déjà remplacé ; ses jetons
  * restent, rien ne les purge. Le compte s'ouvre avec sa marque (`remedy` : le compte,
- * s'il est celui de l'appelant, et à qui demander). Pour un connecteur privé (`bound`), l'application est celle de
- * l'organisation, relue sous le verrou juste avant chaque échange : un jeton rangé sous une application neuve ne part
+ * s'il est celui de l'appelant, et à qui demander). Pour un connecteur privé, ou un compte connecté par l'application de
+ * l'organisation (`held`), l'application est la sienne, relue sous le verrou juste avant chaque échange : un jeton rangé sous une application neuve ne part
  * jamais avec l'ancienne, et une application retirée arrête l'échange.
  */
 async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: ConsentOpening, row: SecretRow | undefined): Promise<() => Promise<AccountCredential>> {
-  const { definition, bound } = opening
-  const application = bound ? await privateApplication(bound, definition.label) : opening.application
+  const { definition, held } = opening
+  const application = held ? await inTransaction(db, "consent: OAuth application", held.read, "server") : opening.application
+  if (typeof application === "string") throw await held?.unavailable()
   if (!application) throw applicationMissing(definition.label)
   const { account, own } = remedy
   if (!row?.secret) throw await remedy.refuse(`Account « ${account.label} » is not connected yet.`)
@@ -281,22 +271,22 @@ async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: Consen
       const opened = decryptCredential(id, cipher)
       return "fields" in opened ? opened.fields : {}
     }
-    const secret: OpenedSecret = { fields: fieldsIn(ciphertext), version, origin: bound?.served.origin ?? null }
+    const secret: OpenedSecret = { fields: fieldsIn(ciphertext), version, origin: held?.privateOrigin ?? null }
     // Un secret rouvert sous le verrou des échanges porte le jeton de rafraîchissement qu'un renouvellement concurrent a rangé.
     const reopen = (cipher: string) => {
       const fields = fieldsIn(cipher)
       consent.refreshToken = fields.refresh_token ?? null
       return fields
     }
-    const store = tokenStore(db, { accountId: id, privateOrgId: bound?.where.identity.org.id ?? null }, secret, bound ? { reopen, underLock: (sql) => reread(sql, bound) } : { reopen })
-    const reread = async (sql: Tx, { served, where }: NonNullable<ConsentOpening["bound"]>) => {
-      const found = await applicationIn(sql, where.identity.org.id, served)
+    const store = tokenStore(db, { accountId: id, privateOrgId: held?.privateOrgId ?? null }, secret, held ? { reopen, underLock: (sql) => reread(sql, held) } : { reopen })
+    const reread = async (sql: Tx, { read }: HeldApplication) => {
+      const found = await read(sql)
       if (typeof found === "string") throw new PlatformError("not_enabled", `The OAuth application of ${definition.label} is ${found}.`, { reason: APPLICATION_LOST })
       consent.application = found
     }
     // Le refus nomme les administrateurs, qu'il lit en base : une fois le verrou et sa transaction rendus.
     const lost = async (error: unknown): Promise<never> => {
-      if (bound && isPlatformError(error) && error.details?.reason === APPLICATION_LOST) throw await applicationUnavailable(bound.where, bound.served.key, definition.label)
+      if (held && isPlatformError(error) && error.details?.reason === APPLICATION_LOST) throw await held.unavailable()
       throw error
     }
     const tokens: AccountCredential["tokens"] = { ...store, exclusive: (boundMs, run) => store.exclusive(boundMs, run).catch(lost) }
@@ -365,7 +355,10 @@ export type CredentialSender = { connector: string; origin: string | null; scope
  * ici, rien n'étant envoyé (`requireUnmarkedSession`). Pour un connecteur privé, rien ne part hors de la liaison de la définition
  * qui envoie (`sender.origin`) : elle doit être celle servie (une version enregistrée pendant l'appel : `conflict`, à
  * rappeler), celle du secret du compte (sinon la saisie de sa clé, ou sa reconnexion, `reason: reconnect`), et celle de
- * l'application OAuth (`application_missing`, `application_stale`), contrôlées avant tout déchiffrement.
+ * l'application OAuth (`application_missing`, `application_stale`), contrôlées avant tout déchiffrement. Un compte connecté
+ * par l'application de l'organisation ne sert, quels que soient ses partages, qu'à son titulaire et aux personnes dont
+ * l'adresse vérifiée est dans les domaines de l'ouverture (`forbidden`, `outside_domains`) : jugé ici, par où passent tous
+ * les appels et la sonde, sur la personne au nom de qui l'appel part.
  */
 export async function liveCredential(where: ConnectWhere, account: CallAccount, sender: CredentialSender, use: CredentialUse): Promise<() => Promise<AccountCredential>> {
   const { db, identity } = where
@@ -393,6 +386,7 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   const row = await secretRow(db, "liveCredential", account.id)
   const own = account.owner.kind === "user" && account.owner.userId === identity.user.id
   const consent = declared.auth.kind === "user_consent"
+  if (row && !own && !row.in_domains) throw outsideDomains(account.label)
   // Un consentement et un compte rattaché se reconnectent ; un autre compte sans champ à lui signe avec la clé de
   // l'hôte (`holder: host`).
   const reconnect = consent || declared.definition.accountIdentity !== undefined
@@ -405,8 +399,7 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   }
   if (consent) {
     // Un compte partagé (règle d'accès) sert aussi à d'autres que sa personne : seule elle peut le (re)connecter.
-    const bound = origin === null ? undefined : { served: { key: connector, origin }, where }
-    return consentOpener(db, remedy, { definition: declared.definition, application: declared.application, bound }, row)
+    return consentOpener(db, remedy, { ...declared, held: heldApplicationOf(where, { id: account.id, application: row?.application_id ?? null }, { connector, origin }, declared) }, row)
   }
   if (!row) {
     console.error(`[platform] liveCredential: account ${account.id} resolved but not read back`)

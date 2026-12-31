@@ -10,11 +10,12 @@
 import { catalogFunctions } from "./catalog/registry"
 import { runCall, type CallAccount, type CallInput, type CallOutput, type CallTeam, type CallTrace } from "./calls"
 import { loadOpenConnectors } from "./connectors/activations"
+import { openedFunctions } from "./connectors/openings"
 import type { PlatformDb } from "./db"
 import { isPlatformError } from "./errors"
 import type { Identity } from "./identity"
 import { jsonShapeRefusal } from "./json"
-import { functionNamed } from "./journal-names"
+import { functionNamed, functionUnread } from "./journal-names"
 import { refusalOf } from "./journal-refusal"
 import { clip, failedEntry, MAX_TARGET_CHARS, openedEntry, servedEntry, writeJournal, type JournalEntry } from "./journal"
 import { launched } from "./journal-live"
@@ -93,8 +94,10 @@ export async function callFunction(db: PlatformDb, identity: Identity, input: Fu
     target: clip(input.function.trim(), MAX_TARGET_CHARS),
   }
   const served = { ctx: null, host: null }
-  const trace: CallTrace = { refusal: refusalOf(misshapen ? {} : input, CALL_FIELDS, functionNamed(input.function), "function") }
+  const refusalAt = (target: string | null) => refusalOf(misshapen ? {} : input, CALL_FIELDS, target, "function")
+  const trace: CallTrace = { refusal: refusalAt(functionUnread(input.function)) }
   try {
+    trace.refusal = refusalAt(await functionNamed(db, identity.org.id, input.function))
     if (misshapen) throw misshapen
     const output = await runCall(
       {
@@ -104,8 +107,8 @@ export async function callFunction(db: PlatformDb, identity: Identity, input: Fu
         origin: options.origin,
         accessToken: options.accessToken,
         activeConnectors: () => loadOpenConnectors(db, identity.org.id),
-        // Tout le catalogue : une fonction réservée au serveur (`serverOnly`) ne court que par ici.
-        functions: catalogFunctions(),
+        // Tout le catalogue ouvert à l'organisation : une fonction réservée au serveur (`serverOnly`) ne court que par ici.
+        functions: await openedFunctions(db, identity.org.id, catalogFunctions()),
         trace,
         begin: async () => {
           entry.started = await startGesture(db, startedCall(entry, { refusal: trace.refusal, accountId: trace.accountId, personal: trace.personal }))
