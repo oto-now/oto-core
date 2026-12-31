@@ -65,7 +65,7 @@ function useCarte({ premiere, premierFil }: Depart) {
   const [liste, setListe] = useState<Liste>(() => depart(premiere))
   const [fil, setFil] = useState<Fil>({ portee: "teams", lecture: premierFil })
   // La ligne qui prend le focus après « Voir plus » ou « Réessayer » : la première ajoutée, le bouton pouvant partir.
-  const focusVers = useRef<number | null>(null)
+  const focusVersRef = useRef<number | null>(null)
   // Le numéro de la dernière lecture demandée : la réponse d'une lecture dépassée (un autre filtre choisi entre-temps) se tait.
   const derniere = useRef(0)
 
@@ -80,7 +80,7 @@ function useCarte({ premiere, premierFil }: Depart) {
       setListe({ items: deja, hasMore: false, etat: "erreur", message: messageDErreur(lu.erreur), geste })
       return
     }
-    if (geste !== null && lu.data.items.length > 0) focusVers.current = deja.length
+    if (geste !== null && lu.data.items.length > 0) focusVersRef.current = deja.length
     setListe({ items: [...deja, ...lu.data.items], hasMore: lu.data.hasMore, etat: "pret", message: "", geste: null })
   }
 
@@ -106,7 +106,7 @@ function useCarte({ premiere, premierFil }: Depart) {
     void lire(onglet, cle.portee, liste.items, liste.etat === "erreur" ? "reessayer" : "plus")
   }
 
-  return { cle, liste, fil, choisir, agir, focusVers }
+  return { cle, liste, fil, choisir, agir, focusVersRef }
 }
 
 const ESPACES: Record<Exclude<HomeSpace["kind"], "team">, string> = { org: TOUT_LE_MONDE, user: SECTION_PERSO }
@@ -145,16 +145,16 @@ function libelleDuBouton(liste: Liste): string | null {
   return null
 }
 
-type ContenusProps = { liste: Liste; onglet: HomeTab; prefixeDesPages: string; agir: () => void; focusVers: { current: number | null } }
+type ContenusProps = { liste: Liste; onglet: HomeTab; prefixeDesPages: string; agir: () => void; focusVersRef: { current: number | null } }
 
 /** Le corps d'un onglet de contenus : les lignes, ou le vide, puis le bouton ; le focus va à la première ligne ajoutée. */
-function Contenus({ liste, onglet, prefixeDesPages, agir, focusVers }: ContenusProps) {
+function Contenus({ liste, onglet, prefixeDesPages, agir, focusVersRef }: ContenusProps) {
   const conteneur = useRef<HTMLDivElement>(null)
   // Après chaque rendu : une page ajoutée par un geste donne le focus à sa première ligne, puis l'oublie.
   useLayoutEffect(() => {
-    const rang = focusVers.current
+    const rang = focusVersRef.current
     if (rang === null) return
-    focusVers.current = null
+    focusVersRef.current = null
     conteneur.current?.querySelectorAll<HTMLElement>(".oto-feed-item")[rang]?.focus()
   })
   const libelle = libelleDuBouton(liste)
@@ -202,7 +202,7 @@ type ReprendreProps = Depart & {
 }
 
 export function Reprendre({ premiere, premierFil, moi, hrefDuJournal, modeleDeConversation, prefixeDesPages }: ReprendreProps) {
-  const { cle, liste, fil, choisir, agir, focusVers } = useCarte({ premiere, premierFil })
+  const { cle, liste, fil, choisir, agir, focusVersRef } = useCarte({ premiere, premierFil })
   const filtres = <SegmentedControl options={FILTRES} value={cle.portee} onChange={(valeur) => choisir(cle.onglet, filtreLu(valeur))} label={REPRENDRE.filtres} />
   return (
     <div className="oto-reprendre">
@@ -210,7 +210,7 @@ export function Reprendre({ premiere, premierFil, moi, hrefDuJournal, modeleDeCo
         {cle.onglet === "fil" ? (
           <OngletDuFil fil={fil} moi={moi} hrefDuJournal={hrefDuJournal} modeleDeConversation={modeleDeConversation} prefixeDesPages={prefixeDesPages} />
         ) : (
-          <Contenus liste={liste} onglet={cle.onglet} prefixeDesPages={prefixeDesPages} agir={agir} focusVers={focusVers} />
+          <Contenus liste={liste} onglet={cle.onglet} prefixeDesPages={prefixeDesPages} agir={agir} focusVersRef={focusVersRef} />
         )}
       </Tabs>
       {/* Montées vides, remplies ensuite : une région n'annonce que ce qui change après son montage. */}

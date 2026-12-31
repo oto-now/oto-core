@@ -127,24 +127,24 @@ const imprimable = (evenement: KeyboardEvent) => evenement.key.length === 1 && !
  * (`surEcriture`), et le focus qu'il lui demande (première erreur) va au déclencheur.
  */
 function useEntreeSuivie(valeur: string, surEcriture: (valeur: string) => void, declencheur: RefObject<HTMLButtonElement | null>) {
-  const entree = useRef<HTMLInputElement | null>(null)
+  const entreeRef = useRef<HTMLInputElement | null>(null)
   const courante = useRef(valeur)
   useIsoLayoutEffect(() => {
     courante.current = valeur
   })
   const suivre = useCallback(
     (element: HTMLInputElement | null) => {
-      if (element && entree.current !== element) {
+      if (element && entreeRef.current !== element) {
         suivreLesEcritures(element, (ecrite) => {
           if (ecrite !== courante.current) surEcriture(ecrite)
         })
         element.focus = () => declencheur.current?.focus()
       }
-      entree.current = element
+      entreeRef.current = element
     },
     [surEcriture, declencheur],
   )
-  return { entree, suivre }
+  return { entreeRef, suivre }
 }
 
 export const Select = forwardRef<HTMLDivElement, SelectProps>(function Select(props, ref) {
@@ -163,7 +163,7 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(function Select(pr
   const frappe = useRef({ texte: "", jusqua: 0 })
   const placed = useAnchor(declencheur, flottant, { open: ouvert, side: "bottom", align: "start" })
 
-  const { entree, suivre } = useEntreeSuivie(valeur, setInterne, declencheur)
+  const { entreeRef, suivre } = useEntreeSuivie(valeur, setInterne, declencheur)
 
   const choisie = options.find((option) => option.value === valeur)
   const fermer = useCallback(() => {
@@ -185,7 +185,7 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(function Select(pr
 
   function choisir(rang: number) {
     const option = options[rang]
-    const element = entree.current
+    const element = entreeRef.current
     if (!option || option.disabled || !element) return
     fermer()
     if (option.value === valeur) return
@@ -283,7 +283,7 @@ export const Select = forwardRef<HTMLDivElement, SelectProps>(function Select(pr
         onKeyUp={(evenement) => evenement.key === " " && evenement.preventDefault()}
         onBlur={() => {
           fermer()
-          if (entree.current) onBlur?.({ target: entree.current, type: "blur" })
+          if (entreeRef.current) onBlur?.({ target: entreeRef.current, type: "blur" })
         }}
       >
         <span className="oto-select-value" data-placeholder={choisie ? undefined : ""}>
