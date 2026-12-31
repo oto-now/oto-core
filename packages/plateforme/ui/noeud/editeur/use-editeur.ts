@@ -62,7 +62,7 @@ export function useEditeur({ blocs, revisionServie, focusALOuverture = false, re
   const blocsVus = useRef(blocs)
   const differe = useRef<{ cle: string; minuteur: ReturnType<typeof setTimeout> } | null>(null)
   // Les gestes du dernier rendu : le différé et le départ de la page envoient avec l'état courant, conflit compris.
-  const gestesLus = useRef<{ envoyerLeTexte: (cle: string) => boolean } | null>(null)
+  const gestesLus = useRef<(() => { envoyerLeTexte: (cle: string) => boolean }) | null>(null)
   const appui = useRef<{ cle: string; instant: number } | null>(null)
 
   // Le miroir en `ref` : le corps d'un envoi se calcule à l'envoi, depuis une clôture posée au geste. Stable :
@@ -81,7 +81,7 @@ export function useEditeur({ blocs, revisionServie, focusALOuverture = false, re
     if (differe.current) clearTimeout(differe.current.minuteur)
     const minuteur = setTimeout(() => {
       differe.current = null
-      gestesLus.current?.envoyerLeTexte(cle)
+      gestesLus.current?.().envoyerLeTexte(cle)
     }, DIFFERE_MS)
     differe.current = { cle, minuteur }
   }
@@ -92,7 +92,7 @@ export function useEditeur({ blocs, revisionServie, focusALOuverture = false, re
     if (!enAttente) return
     clearTimeout(enAttente.minuteur)
     differe.current = null
-    gestesLus.current?.envoyerLeTexte(enAttente.cle)
+    gestesLus.current?.().envoyerLeTexte(enAttente.cle)
   }, [])
   useEffect(() => partirAvecLeTexte, [partirAvecLeTexte])
 
@@ -100,12 +100,21 @@ export function useEditeur({ blocs, revisionServie, focusALOuverture = false, re
   const fichiers = useFichiersDeLEditeur()
   // Le focus a quitté la rangée pour de bon : son champ se démonte, le bloc se lit ; un autre bloc touché l'a déjà remplacé.
   const fermerLeChamp = (cle: string) => setActif((courant) => (courant === cle ? null : courant))
-  const actions = actionsDeLEditeur({ modele: modeleLu, changerModele, fixes, setErreur, setFocus, envois, frapper: file.frapper, differer, annulerLeDiffere, appui, fichiers, fermerLeChamp })
-  // Ce qui retient la publication seule, lu à son départ : un conflit, un refus qui attend sa relecture.
-  const retenues = useRef({ conflit: false, attente: false })
+  // Construites au geste, jamais au rendu : elles lisent le modèle et les blocs partis par leurs refs.
+  const actions = () => actionsDeLEditeur({ modele: modeleLu, changerModele, fixes, setErreur, setFocus, envois, frapper: file.frapper, differer, annulerLeDiffere, appui, fichiers, fermerLeChamp })
+  // Ce qui retient la publication seule, une relecture et le départ de la page, lu à ce moment : posé après chaque rendu.
+  const retenues = useRef({ conflit: false, attente: false, modifies: false, neufs: false })
   useLayoutEffect(() => {
     gestesLus.current = actions
-    retenues.current = { conflit: envois.conflit !== null, attente: envois.attente }
+    retenues.current = {
+      conflit: envois.conflit !== null,
+      attente: envois.attente,
+      // Un champ modifié pas encore parti (AC5) : la publication l'attend, et quitter l'onglet demande confirmation.
+      modifies: modele.some((rangee) => aEnvoyer(rangee, fixes.current.get(rangee.cle))),
+      // Un bloc neuf pas encore parti, vide compris, n'est pas dans les blocs servis : une relecture ne l'efface pas ; sauf
+      // le Texte d'une page vide, que les blocs relus remplacent (AC-g1).
+      neufs: !estLaPageVide(modele) && modele.some((rangee) => !fixes.current.has(rangee.cle)),
+    }
   })
 
   // La publication seule (E05-S10, AC-a6) : le texte en attente part avant elle ; un champ refusé la retient.
@@ -120,21 +129,17 @@ export function useEditeur({ blocs, revisionServie, focusALOuverture = false, re
     [participer, partirAvecLeTexte],
   )
 
-  // Un champ modifié pas encore parti (AC5) : la publication l'attend, et quitter l'onglet demande confirmation.
-  const modifies = modele.some((rangee) => aEnvoyer(rangee, fixes.current.get(rangee.cle)))
-  const occupe = file.occupee || envois.conflit !== null || envois.attente || modifies
-  // Un bloc neuf pas encore parti, vide compris, n'est pas dans les blocs servis : une relecture ne l'efface pas ; sauf
-  // le Texte d'une page vide, que les blocs relus remplacent (AC-g1).
-  const neufs = !estLaPageVide(modele) && modele.some((rangee) => !fixes.current.has(rangee.cle))
+  const { occupee } = file
   useEffect(() => {
     if (blocs === blocsVus.current) return
     blocsVus.current = blocs
-    if (occupe || neufs) return
+    const { conflit, attente, modifies, neufs } = retenues.current
+    if (occupee || conflit || attente || modifies || neufs) return
     const suivant = modeleDeLaPage(blocs, modeleLu.current)
     fixes.current = fixesDe(suivant)
     ids.current = identitesDe(suivant)
     changerModele(suivant)
-  }, [blocs, occupe, neufs, changerModele])
+  }, [blocs, occupee, changerModele])
 
   // Avant que le navigateur ne peigne : un bloc déplacé retrouve son focus dans le même tour (AC3).
   useLayoutEffect(() => {
@@ -157,14 +162,14 @@ export function useEditeur({ blocs, revisionServie, focusALOuverture = false, re
     champ.setSelectionRange(position, position)
   }, [focus, reveler])
 
-  const aProteger = modifies || file.occupee
+  // Après chaque rendu : ce qui n'est pas parti se lit dans `retenues`, que pose l'effet de mise en page ci-dessus.
   useEffect(() => {
-    if (!aProteger) return
+    if (!retenues.current.modifies && !occupee) return
     // Recharger ou fermer l'onglet avec un champ modifié ou une écriture en attente : le navigateur demande (AC5).
     const retenir = (evenement: BeforeUnloadEvent) => evenement.preventDefault()
     window.addEventListener("beforeunload", retenir)
     return () => window.removeEventListener("beforeunload", retenir)
-  }, [aProteger])
+  })
 
   // Les blocs du modèle : les refus d'une publication y trouvent la référence d'un bloc fautif (E05-S04, AC7). Le Texte
   // d'une page vide n'est pas du brouillon (HN-E11S05-19) : sans lui, un Contexte vide demande confirmation (AC11).

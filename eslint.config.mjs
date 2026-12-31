@@ -58,7 +58,6 @@ const eslintConfig = [
     // Règles du React Compiler, ajoutées par eslint-plugin-react-hooks 7 : adoptées une à une, une PR par règle.
     // Corriger les constats d'une règle, c'est retirer sa ligne ici ; la dernière emporte le bloc.
     rules: {
-      "react-hooks/refs": "off",
       "react-hooks/set-state-in-effect": "off",
     },
   },

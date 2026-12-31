@@ -100,6 +100,7 @@ function NomEtDescription({ nomPropose, nom, suitLePartage, erreur, description 
   const form = useFormContext<Saisie>()
   const nomTouche = useRef(false)
   const nomSuivi = nom?.nom
+  const champ = form.register("label", { setValueAs: (valeur: string) => valeur.trim() || (nomSuivi ?? nomPropose) })
   useEffect(() => {
     if (nomSuivi !== undefined && !nomTouche.current) form.setValue("label", nomSuivi)
   }, [form, nomSuivi])
@@ -109,12 +110,11 @@ function NomEtDescription({ nomPropose, nom, suitLePartage, erreur, description 
         {/* Vidé, le nom proposé : il reste celui qu'on dira à l'assistant. */}
         <Input
           type="text"
-          {...form.register("label", {
-            setValueAs: (valeur: string) => valeur.trim() || (nomSuivi ?? nomPropose),
-            onChange: () => {
-              nomTouche.current = true
-            },
-          })}
+          {...champ}
+          onChange={(evenement) => {
+            nomTouche.current = true
+            return champ.onChange(evenement)
+          }}
         />
       </Field>
       {description && (
@@ -278,7 +278,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, plafond,
   }
 
   /** Le focus du geste est retenu : le bouton inerte pendant l'envoi le perdrait. */
-  const envoyer = (geste: (saisie: Saisie) => Promise<unknown>) => (evenement: SyntheticEvent) => {
+  const envoyer = (geste: (saisie: Saisie) => Promise<unknown>, evenement: SyntheticEvent) => {
     retenirLeFocus()
     void form.handleSubmit(geste)(evenement)
   }
@@ -299,7 +299,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, plafond,
   }
   return (
     <FormProvider {...form}>
-      <form id={idDuFormulaire} noValidate aria-label={`Ajouter ${outil.libelle}`} onSubmit={envoyer(ajouter)} className="flex flex-col gap-3">
+      <form id={idDuFormulaire} noValidate aria-label={`Ajouter ${outil.libelle}`} onSubmit={(evenement) => envoyer(ajouter, evenement)} className="flex flex-col gap-3">
         {/* Montée vide : la limite s'annonce quand un partage l'atteint. */}
         {plafond && (
           <div role="status" className="contents">
@@ -335,7 +335,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, plafond,
         {question && (
           <div role="group" aria-label="Ajouter quand même ?" className="flex flex-wrap items-center gap-3">
             <span className="text-sm text-ink">Le test a échoué. Ajouter quand même ?</span>
-            <Button type="button" variant="secondary" disabled={isSubmitting || auPlafond} onClick={envoyer(ajouterQuandMeme)}>
+            <Button type="button" variant="secondary" disabled={isSubmitting || auPlafond} onClick={(evenement) => envoyer(ajouterQuandMeme, evenement)}>
               Ajouter quand même
             </Button>
           </div>

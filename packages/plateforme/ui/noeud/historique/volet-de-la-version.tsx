@@ -75,11 +75,11 @@ function useRetour({ chemin, bloc, vue, version, apres, remis, remettre, titreId
       const reponse = await revenirALaVersion(chemin, version.revision, vue.revision, bloc)
       if (reponse.erreur) {
         setStatut({ ok: false, texte: messageDErreur(reponse.erreur, REFUS) })
-        confirmation.revenir()
+        revenir()
         if (reponse.erreur.code === "stale_revision") apres()
         return
       }
-      confirmation.refermer()
+      refermer()
       // Le retour est parti sur la révision de la liste lue (`vue.revision`) : `block_deleted` dit ce qu'il a fait.
       const texte = bloc === undefined ? HISTORIQUE.revenu(quand) : retire ? HISTORIQUE.remisAu(quand) : HISTORIQUE.revenuDuBloc(quand)
       setStatut({ ok: true, texte })
@@ -96,24 +96,24 @@ function useRetour({ chemin, bloc, vue, version, apres, remis, remettre, titreId
 
   // Un bloc supprimé depuis : la confirmation dit qu'il sera remis dans la page (décision de JB du 03/12/2026), et où.
   const question = bloc === undefined ? HISTORIQUE.question : retire ? `${HISTORIQUE.questionDuBloc(quand)} ${placeDuBlocRemis(version.block_place)}` : HISTORIQUE.questionDuBloc(quand)
-  const confirmation = useConfirmationEnLigne({ question, libelleConfirmer: HISTORIQUE.confirmer, confirmer: () => void confirmer(), envoi })
+  const { ouverte, rendu, depart, demander, refermer, revenir } = useConfirmationEnLigne({ question, libelleConfirmer: HISTORIQUE.confirmer, confirmer: () => void confirmer(), envoi })
 
   return {
-    bouton: !confirmation.ouverte && !remis && (
+    bouton: !ouverte && !remis && (
       <Button
-        ref={confirmation.depart}
+        ref={depart}
         variant="secondary"
         iconStart={<Icon as={ArrowCounterClockwise} size="sm" />}
         disabled={raison !== null}
         aria-describedby={raison === null ? undefined : raisonId}
-        onClick={confirmation.demander}
+        onClick={demander}
       >
         {HISTORIQUE.revenir}
       </Button>
     ),
     suite: (
       <>
-        {confirmation.rendu}
+        {rendu}
         {raison !== null && (
           <p id={raisonId} className="oto-caption">
             {raison}

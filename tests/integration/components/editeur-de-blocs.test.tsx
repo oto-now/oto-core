@@ -809,6 +809,29 @@ describe("EditeurDeBlocs, publication seule (E05-S10, AC-a6)", () => {
     await waitFor(() => expect(statut("Enregistré.")).toBeDefined())
     expect(quitter()).toBe(false)
   })
+
+  it("should keep a field being written and a new empty block not sent yet when the page is read again", () => {
+    const relus = PAGE.map((un, rang) => (rang === 0 ? { ...un, text: "Objet relu" } : un))
+    const { relire } = monter()
+    ecrire(ouvrirLeChamp("Modifier ce texte — Objet de la relance"), "Objet revu")
+    relire({ blocs: relus })
+    expect(document.activeElement).toHaveValue("Objet revu")
+    expect(texteDuBloc(/^Modifier ce titre/)).toBe("Objet")
+    cleanup()
+
+    const seconde = monter()
+    ajouterUnTexteApres("Objet de la relance")
+    const nombre = screen.getAllByRole("textbox").length
+    expect(nombre).toBe(PAGE.length + 1)
+    seconde.relire({ blocs: relus })
+    expect(screen.getAllByRole("textbox")).toHaveLength(nombre)
+    expect(document.activeElement).toHaveValue("")
+    cleanup()
+
+    // Rien n'attend : les blocs relus remplacent ceux de l'écran.
+    monter().relire({ blocs: relus })
+    expect(texteDuBloc(/^Modifier ce titre/)).toBe("Objet relu")
+  })
 })
 
 describe("EditeurDeBlocs, brouillon (AC9 d'E05-S02 ; E11-S02, AC-c3)", () => {

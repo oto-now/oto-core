@@ -178,10 +178,10 @@ function Rangee({ chemin, titre = chemin, telechargement, tableau, espace, equip
   const { entree: telecharger, refus } = useTelechargement(chemin, telechargement)
   const [dialogue, setDialogue] = useState<"import" | "reglages" | "espace" | "equipe" | null>(null)
   const rafraichir = useRafraichir()
-  const etroites = useEntreesEtroites(telechargement)
+  const { contexte, plus, liens: ouvrirLesLiens, historique } = useEntreesEtroites(telechargement)
   const items = entreesDuMenu({
-    historique: etroites.historique,
-    liens: etroites.liens,
+    historique,
+    liens: ouvrirLesLiens,
     telecharger,
     transformer,
     importer: tableau ? () => setDialogue("import") : null,
@@ -193,7 +193,7 @@ function Rangee({ chemin, titre = chemin, telechargement, tableau, espace, equip
     <>
       {telechargement !== null && <BoutonDHistorique />}
       <BoutonDesCommentaires />
-      <ContexteDesLiens.Provider value={etroites.contexte}>{liens}</ContexteDesLiens.Provider>
+      <ContexteDesLiens.Provider value={contexte}>{liens}</ContexteDesLiens.Provider>
       <EtoileDuNoeud chemin={chemin} nom={titre} />
       {partage}
       {items.length > 0 && (
@@ -202,7 +202,7 @@ function Rangee({ chemin, titre = chemin, telechargement, tableau, espace, equip
           className="oto-node-more"
           items={items}
           trigger={
-            <IconButton ref={etroites.plus} label={ACTIONS.plusDActions} size="sm" className="oto-node-action">
+            <IconButton ref={plus} label={ACTIONS.plusDActions} size="sm" className="oto-node-action">
               {glyphe(DotsThree)}
             </IconButton>
           }
