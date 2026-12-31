@@ -23,6 +23,7 @@ import { listAccountRules, removeAccountRule, setAccountRule } from "../../packa
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { codeOf, createSqlFixtures, spyDb, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg, type SqlUser } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const VERSION = "20261018090000"
 const pending = (await pendingMigrations()).includes(VERSION)

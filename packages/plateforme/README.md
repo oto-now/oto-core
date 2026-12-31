@@ -627,8 +627,7 @@ registerReaders([
 
 ## Connecteurs réels et coffre
 
-Le paquet porte un connecteur simulé, `mail` (rien ne sort du serveur), et le moteur qui exécute les connecteurs
-réels que l'application lui déclare ; il n'en contient aucun. Un connecteur réel court sur un compte réel (mode
+Le paquet porte le moteur qui exécute les connecteurs que l'application lui déclare ; il n'en contient aucun. Un connecteur réel court sur un compte réel (mode
 `reel`) qui garde tous les champs de secret que déclare son connecteur (une clé, un identifiant et un secret de
 client…), chiffrés ensemble par le coffre du paquet (AES-256-GCM, données associées = l'id du compte et la colonne),
 et ses réglages non secrets (région, sous-domaine, adresse), en clair ; le secret est déchiffré par le serveur de

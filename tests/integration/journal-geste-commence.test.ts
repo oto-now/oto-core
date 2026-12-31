@@ -25,6 +25,7 @@ import { ACCOUNTS, ORG, PEOPLE, referenceTables, teamOf } from "../helpers/refer
 import { seedReferenceTables, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
 import { portable, seedWithAdmin, sqlConfigured, type SeededData } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const CTX = "7K3Q-M2XA"
 const DRAFT_ID = "sim_1a2b3c4d"

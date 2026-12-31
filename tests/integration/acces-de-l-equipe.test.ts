@@ -21,6 +21,7 @@ import { memberList } from "../../packages/plateforme/server/member-functions"
 import { listMembers, removeMember, updateMember } from "../../packages/plateforme/server/members"
 import { setAccountRule } from "../../packages/plateforme/server/rules"
 import { asCaller, codeOf, portable, seedWithAdmin, sqlConfigured, type SeededData, type SeededOrg, type SeededPerson } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const FORBIDDEN = { code: "forbidden", details: { reason: "closed_to_platform_team" } }
 const STAFF_INVITE = { code: "forbidden", details: { reason: "staff_invite" } }

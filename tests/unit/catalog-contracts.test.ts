@@ -53,7 +53,7 @@ describe("write.procedure contract (AC8)", () => {
         return "blocks" in parsed ? parsed.blocks.flatMap((block) => (block.type === "call" ? [block.data.function] : [])) : [parsed.problem]
       }) ?? [],
     )
-    expect(calls).toEqual(["mail.create_draft", "mail.send_draft", "table.rows", "mail.create_draft"])
+    expect(calls).toEqual(["table.rows", "table.write", "table.rows", "table.rows"])
 
     // Pas une fonction : `call` le refuse comme une fonction inconnue (E03-S04).
     const call = runCall({ db: simulated.db, identity, ctxCode: null, origin: "https://acme.test", activeConnectors: async () => new Set() }, { function: "write.procedure" })

@@ -18,6 +18,7 @@ import { addBlocks, contentTables, nodeId, openDraftRow, ORG, PEOPLE } from "../
 import { seedReferenceTables, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import type { Tables } from "../helpers/simulated-db"
 import { namesOf, sqlConfigured, recordDb, seedWithAdmin, type SeededData, type SentRequest, portable } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 // Le vrai par défaut : la fixture ouvre ainsi le client de chaque personne ; la porte reçoit celui du test (`session`).
 vi.mock("../../packages/plateforme/server/db", async (importOriginal) => {

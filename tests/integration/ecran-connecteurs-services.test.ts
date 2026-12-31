@@ -24,6 +24,7 @@ import { describedConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex, REFERENCE_PEOPLE, type ReferencePerson } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 /** La migration de l'écran : description, dernier test, libellé par propriétaire, activation implicite. */
 const VERSION = "20261117220000"

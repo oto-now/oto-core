@@ -17,6 +17,7 @@ import { CONTENT_AT, nodeId, ORG, OTHER_ORG, TEAMS, type ContentNode, type Perso
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { callsFunction, isWrite, touches, watchDb, type DbCall, type WatchOptions } from "../helpers/spy-t1-e2b2"
 import { sqlConfigured, seedWithAdmin, type SeededData, portable } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 vi.mock("../../packages/plateforme/server/catalog/registry", async (importOriginal) => (await import("../factories/test-functions")).withTestFunctions(importOriginal))
 

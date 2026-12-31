@@ -6,7 +6,7 @@
 // laisse la ligne de journal de `<p>_call` à l'origine près (`method` `api`, ni `ctx` ni `host`).
 import { randomBytes } from "node:crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { mailSendDraft } from "../../packages/plateforme/server/connectors/simulated/mail"
+import { mailSendDraft } from "../helpers/mail-simule"
 import { callFunction, HOST_CALL_JOURNAL, type FunctionCallInput } from "../../packages/plateforme/server/function-call"
 import type { Identity } from "../../packages/plateforme/server/identity"
 import { ACCOUNTS, CONTENT_AT, ORG, PEOPLE, referenceTables, TEAMS } from "../helpers/reference-org"

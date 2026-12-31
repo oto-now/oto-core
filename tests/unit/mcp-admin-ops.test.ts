@@ -25,6 +25,7 @@ import { hex } from "../helpers/plateforme"
 import { ERP, erpDefinition } from "../helpers/private-connectors"
 import type { Row, Tables } from "../helpers/simulated-db"
 import { isoInstants, seedWithAdmin, spyDb, sqlConfigured, type SeededData, type SentQuery, type SpyOptions, portable } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const CODE = /^ctx: ([0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}) \(admin session, valid 24 hours\)$/
 const MISSING = "Missing or unknown admin ctx. Call admin_context first and pass its ctx code."
