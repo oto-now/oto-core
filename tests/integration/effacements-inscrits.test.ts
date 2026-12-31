@@ -277,6 +277,29 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(await factors()).toEqual(all)
   }, SETUP_TIMEOUT)
 
+  it("should record the platform team closed out by a client, then allowed again, without who did it", async () => {
+    const { admin } = fx
+    const { org, people } = await fx.buildReferenceOrg()
+    const said = async () => (await recorded(org.id)).filter(([kind]) => String(kind).startsWith("platform_access"))
+    const open = () => admin`insert into platform.platform_grants (org_id, user_id, granted_by, reason) values (${org.id}, ${staff.id}, ${staff.id}, 'essai')`
+    const close = (by: string) => admin`update platform.platform_grants set revoked_at = now(), revoked_by = ${by} where org_id = ${org.id} and revoked_at is null`
+    // Fermé par l'équipe elle-même : rien ne se bloque, rien ne s'inscrit.
+    await open()
+    await close(staff.id)
+    expect(await said()).toEqual([])
+    await open()
+    await close(people.ada.id)
+    const blocked = ["platform_access_blocked", { org_id: org.id, origin: "access" }]
+    expect(await said()).toEqual([blocked])
+    const allowed = ["platform_access_allowed", { org_id: org.id }]
+    await admin`update platform.platform_access_blocks set lifted_at = now(), lifted_by = ${people.ada.id} where org_id = ${org.id}`
+    expect(await said()).toEqual([allowed, blocked])
+    // Un blocage repris d'avant, puis une vraie décision qui le remplace.
+    await admin`insert into platform.platform_access_blocks (org_id, blocked_by, origin) values (${org.id}, ${people.ada.id}, 'history')`
+    await admin`select platform.block_platform_access(${org.id}, ${people.ada.id}, 'seat')`
+    expect((await said()).map(([, subject]) => (subject as { origin?: string }).origin ?? "").sort()).toEqual(["", "access", "history", "seat"])
+  }, SETUP_TIMEOUT)
+
   it("should show the list to no session, and let none write it nor empty a journal", async () => {
     const ada = fx.as(o.people.ada)
     expect({
@@ -385,6 +408,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       owner_kind: /^(team|user|org)$/,
       target_kind: /^(node|account)$/,
       subject_kind: /^(team|user|org)$/,
+      origin: /^(access|seat|history)$/,
       before: /^\d{4}-\d{2}-\d{2}T[\d:.]+([+-][\d:]+|Z)$/,
       version: /^\d+$/,
       connector: /^[a-z][a-z0-9_]{0,39}$/,
@@ -393,7 +417,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const lines = await fx.admin<{ kind: string; subject: Record<string, unknown> }[]>`select kind, subject from platform.erasures`
     const unfit = lines.flatMap(({ kind, subject }) => Object.entries(subject).filter(([field, value]) => !(words[field] ?? ID).test(String(value))).map(([field, value]) => `${kind}.${field} : ${String(value)}`))
     expect(unfit).toEqual([])
-    const kinds = "access_rule account account_disabled account_enabled account_secret connector_closed invitation journal member member_exclusion member_role node_left node_moved node_restored node_share node_share_reduced node_trashed open_entry_reduced org person platform_grant platform_staff private_connector private_connector_version second_factor_lifted second_factor_required team team_member team_member_role"
+    const kinds = "access_rule account account_disabled account_enabled account_secret connector_closed invitation journal member member_exclusion member_role node_left node_moved node_restored node_share node_share_reduced node_trashed open_entry_reduced org person platform_access_allowed platform_access_blocked platform_grant platform_staff private_connector private_connector_version second_factor_lifted second_factor_required team team_member team_member_role"
     expect([...new Set(lines.map(({ kind }) => kind))].sort().join(" ")).toBe(kinds)
     // Et `erasures replay` les lit toutes, chacune avec ses champs.
     expect([Object.keys(KINDS).sort().join(" "), lines.filter((line) => !hasFields(line))]).toEqual([kinds, []])

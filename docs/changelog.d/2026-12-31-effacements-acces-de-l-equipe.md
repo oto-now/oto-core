@@ -1,0 +1,4 @@
+## [2026-12-31] — Rejeu des effacements : la révocation de l'équipe plateforme par un client
+**Quoi :** un blocage posé par un client (`platform_access_blocks`) et sa levée s'inscrivent dans la liste des effacements. Après une restauration, `erasures replay` refait le blocage ; la levée se revoit, sans geste SQL, et un administrateur du client la redonne à l'écran.
+**Pourquoi :** la décision d'un client tient aussi après la restauration d'une sauvegarde.
+**Fichiers :** `packages/plateforme/migrations/20261231200000_platform_effacements_acces_de_l_equipe.sql`, `packages/plateforme/cli/erasures-{kinds,platform-access,fields}.mjs`, `packages/plateforme/README.md`, `docs/conception/{base-et-portabilite,acces-de-l-equipe-plateforme}.md`, `docs/reference/schema-platform.md`, `tests/integration/effacements-{inscrits,revus}.test.ts`.

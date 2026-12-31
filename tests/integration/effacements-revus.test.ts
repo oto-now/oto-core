@@ -279,6 +279,36 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect([done.code, done.adopted, reviews(done.lines)]).toEqual([0, true, []])
   }, SETUP_TIMEOUT)
 
+  it("should close the platform team out again, never let it back in by itself, and keep the client's last word", async () => {
+    const { admin } = fx
+    const store = memoryList()
+    const [closed, replaced, allowed, back, since] = [await fx.createOrg(), await fx.createOrg(), await fx.createOrg(), await fx.createOrg(), await fx.createOrg()]
+    const blocks = async (id: string) => (await admin<{ origin: string }[]>`select origin from platform.platform_access_blocks where org_id = ${id} and lifted_at is null`).map(({ origin: from }) => from)
+    const [{ id: helper }] = await admin<{ id: string }[]>`select user_id as id from platform.platform_staff limit 1`
+    const open = (id: string) => admin`insert into platform.platform_grants (org_id, user_id, granted_by, reason) values (${id}, ${helper}, ${helper}, 'essai')`
+    const block = (id: string, from: string, at = AT) => lost(store, "platform_access_blocked", { org_id: id, origin: from }, at)
+    await admin`insert into platform.platform_access_blocks (org_id, blocked_at, origin) values (${replaced.id}, ${DAY_AGO}, 'history'), (${allowed.id}, ${DAY_AGO}, 'access')`
+    await admin`insert into platform.platform_access_blocks (org_id, blocked_at, origin, lifted_at) values (${since.id}, ${DAY_AGO}, 'access', now())`
+    block(closed.id, "access")
+    block(replaced.id, "seat")
+    lost(store, "platform_access_allowed", { org_id: allowed.id })
+    // Fermée puis autorisée depuis la sauvegarde : rien à refaire. Levée depuis la restauration : laissée. Partie : rien.
+    block(back.id, "access")
+    lost(store, "platform_access_allowed", { org_id: back.id }, later(1))
+    block(since.id, "access")
+    block(randomUUID(), "access")
+
+    const run = await redo(store)
+    expect([run.code, run.adopted, kindsOf(run.lines)]).toEqual([1, false, ["platform_access_allowed"]])
+    expect(reviews(run.lines)[0]).toContain(`(${allowed.slug} autorisait de nouveau l'équipe plateforme, la base restaurée la bloque)`)
+    expect([await blocks(closed.id), await blocks(replaced.id), await blocks(allowed.id), await blocks(back.id), await blocks(since.id)]).toEqual([["access"], ["seat"], ["access"], [], []])
+    await expect(open(closed.id)).rejects.toThrow("access_blocked")
+    await open(back.id)
+
+    const done = await redo(store, { reviewed: numbersOf(run.lines) })
+    expect([done.code, done.adopted, await blocks(allowed.id)]).toEqual([0, true, ["access"]])
+  }, SETUP_TIMEOUT)
+
   it("should put aside by motive, count it, name what is signed but late, and remember it for the same loss", async () => {
     const store = memoryList()
     // Une perte à elle : ce qui est écarté est retenu pour cet instant, et les autres essais ont le leur.

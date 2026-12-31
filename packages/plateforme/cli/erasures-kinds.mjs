@@ -3,19 +3,14 @@
  * base) : les identifiants qu'elle porte, puis `redo`, le geste, dans la transaction qu'on lui donne, ou `review`, ce qu'une
  * personne doit revoir et que rien ne refait. Chaque geste relit d'abord la ligne : partie, il ne fait rien (`absent`) ; née
  * après l'effacement, il la laisse (`newer`) ; sinon il le refait (`done`). Les natures sont celles des déclencheurs de
- * `20261231190000` et d'`empty_journal` ; `org`, qui touche le stockage et tient sa propre transaction, est dans
+ * `20261231190000` et `20261231200000`, et d'`empty_journal` ; `org`, qui touche le stockage et tient sa propre transaction, est dans
  * `erasures-replay.mjs`. `topic` : deux effacements du même sujet, seul le dernier compte. Une ligne à revoir le reste tant que la
  * base relue n'est pas dans l'état voulu ; une équipe, un secret et une entrée réduite ne se relisent pas entièrement : la
  * personne les acquitte (`--reviewed`).
  */
+import { connector, date, instant, oneOf, uuid, version } from './erasures-fields.mjs'
 import { accountName, emailOf, nodeName, subjectName } from './erasures-labels.mjs'
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
-const uuid = (value) => typeof value === 'string' && UUID.test(value)
-const version = (value) => Number.isInteger(value) && value >= 1
-const connector = (value) => typeof value === 'string' && /^[a-z][a-z0-9_]{0,39}$/.test(value)
-const oneOf = (...words) => (value) => words.includes(value)
-const date = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value))
+import { platform_access_allowed, platform_access_blocked } from './erasures-platform-access.mjs'
 
 /**
  * @typedef {import('postgres').TransactionSql} Tx
@@ -27,9 +22,6 @@ const date = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(
 
 /** Un effacement que la commande ne peut pas refaire : la raison, et quoi faire à la place. */
 export class ReplayRefusal extends Error {}
-
-/** L'instant d'un effacement, à la microseconde : passé en date, le pilote la perdrait. */
-const instant = (tx, at) => tx`${at}::text::timestamptz`
 
 /**
  * Le geste ordinaire : la ligne à effacer, relue et verrouillée avec sa date de naissance (`born`), puis `act`.
@@ -181,6 +173,8 @@ export const KINDS = {
       (tx, s) => tx`update platform.platform_grants set revoked_at = now() where id = ${s.id}`,
     ),
   },
+  platform_access_blocked,
+  platform_access_allowed,
   invitation: {
     fields: { id: uuid },
     redo: onRow(
