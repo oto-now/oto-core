@@ -1,7 +1,7 @@
 // Le corps d'un message transféré (`connecteurs-et-comptes.md` § Transférer un message) : le texte de l'appelant d'abord,
 // puis l'en-tête du message d'origine (De, Date, Objet, À, Cc), puis son contenu, dans la version texte et dans la version
 // HTML. Une partie qui n'a qu'une version est écrite dans les deux : aucun lecteur n'en perd. Chaque HTML est relu puis récrit
-// par parse5, donc refermé : une balise ou un commentaire ouvert d'un côté n'avale pas l'autre. Sans ce module, le texte
+// par parse5, donc refermé, et gardé dans son bloc : ni une balise ouverte ni un style de l'un ne cache l'autre. Sans ce module, le texte
 // d'origine pourrait passer pour celui de l'appelant, ou disparaître derrière lui.
 import { defaultTreeAdapter, serialize, type DefaultTreeAdapterTypes } from "parse5"
 import { withoutInvisible } from "../files/readers/invisible"
@@ -23,29 +23,72 @@ export const cleanLine = (value: string): string => withoutInvisible(value).text
 const escaped = (text: string): string => text.replace(/[&<>"]/g, (char) => `&#${char.charCodeAt(0)};`)
 const asHtml = (text: string): string => `<div>${escaped(text.replace(/\r\n?/g, "\n")).replace(/\n/g, "<br>\n")}</div>`
 
-/** Le HTML d'un bloc, refermé : ses styles, puis son contenu, sous un `div` qui garde le style de sa page. */
-function closed(html: string, budget: HtmlBudget): string {
-  const page = parsedPage(html, budget)
-  const root = page.childNodes.find((node): node is DefaultTreeAdapterTypes.Element => "tagName" in node && node.tagName === "html")
-  const [head, body] = ["head", "body"].map((name) => root?.childNodes.find((node): node is DefaultTreeAdapterTypes.Element => "tagName" in node && node.tagName === name))
-  // Un jeu de cadres n'a pas de corps, et rien ne referme `plaintext` : l'un et l'autre avaleraient la suite.
-  if (!root || !head || !body) throw new Unreadable("its HTML text is made of frames")
+/** Ce qui vaut pour toute la page, et non pour le bloc qui le porte : retiré. */
+const PAGE_WIDE = new Set(["style", "link", "base", "meta", "script"])
+/** Les propriétés qui sortent un élément de sa place : retirées des styles écrits sur les éléments. */
+const MOVING = /^(?:-(?:webkit|moz|ms|o)-)?(?:position|z-index|inset.*|top|right|bottom|left|transform|translate|rotate|scale|zoom|offset.*|all)$/
+/** Le bloc de l'un et de l'autre : rien de ce qu'il contient ne s'affiche hors de lui. */
+const KEPT_INSIDE = "position:relative;overflow:hidden"
+
+type Element = DefaultTreeAdapterTypes.Element
+
+/** Un style écrit sur un élément, sans ce qui le déplacerait ; écrit avec un échappement ou un commentaire, il est retiré entier. */
+function stayingStyle(style: string): string {
+  if (/\\|\/\*/.test(style)) return ""
+  const stays = (declaration: string): boolean => {
+    const colon = declaration.indexOf(":")
+    const name = declaration.slice(0, Math.max(colon, 0)).trim().toLowerCase()
+    return /^[a-z-]+$/.test(name) && !MOVING.test(name) && !(name.startsWith("margin") && declaration.includes("-", colon))
+  }
+  return style.split(";").filter(stays).join(";")
+}
+
+/** Retire d'une page ce qui vaudrait hors de son bloc, et ses commentaires ; dit si quelque chose l'a été. */
+function kept(root: DefaultTreeAdapterTypes.ParentNode): boolean {
+  let changed = false
   const waiting: DefaultTreeAdapterTypes.ParentNode[] = [root]
   for (let node = waiting.pop(); node !== undefined; node = waiting.pop()) {
+    const stays = (child: DefaultTreeAdapterTypes.ChildNode): boolean => child.nodeName !== "#comment" && !("tagName" in child && PAGE_WIDE.has(child.tagName))
     for (const child of node.childNodes) {
-      if (!("childNodes" in child)) continue
+      if (!("tagName" in child)) continue
+      // Une feuille de style ou un script jamais refermé a pris la suite du message : la retirer perdrait du texte sans le dire.
+      if ((child.tagName === "style" || child.tagName === "script") && !child.sourceCodeLocation?.endTag) throw new Unreadable("its HTML text has a block that is never closed")
       if (child.tagName === "plaintext") throw new Unreadable("its HTML text has a block that nothing closes")
+      if (!stays(child)) continue
+      const style = child.attrs.find(({ name }) => name === "style")
+      const value = stayingStyle(style?.value ?? "")
+      changed ||= style !== undefined && value !== style.value
+      if (style) style.value = value
       waiting.push(child)
-      if ("content" in child) waiting.push(child.content)
+      if ("content" in child) waiting.push((child as DefaultTreeAdapterTypes.Template).content)
     }
+    const staying = node.childNodes.filter(stays)
+    changed ||= staying.length !== node.childNodes.length
+    node.childNodes = staying
   }
-  const block = defaultTreeAdapter.createElement("div", body.namespaceURI, body.attrs.filter(({ name }) => name === "style" || name === "dir" || name === "lang"))
-  const holder = defaultTreeAdapter.createDocumentFragment()
-  defaultTreeAdapter.appendChild(holder, block)
-  // Hors du corps et de l'en-tête, il ne reste que des commentaires : ils partent avec le reste.
-  const outside = [...page.childNodes, ...root.childNodes].filter((node) => node.nodeName === "#comment")
-  for (const node of [...outside, ...head.childNodes, ...body.childNodes]) defaultTreeAdapter.appendChild(block, node)
-  return serialize(holder)
+  return changed
+}
+
+/**
+ * Le HTML de l'un ou de l'autre, refermé, dans un bloc à lui : ni ses feuilles de style, ni un élément déplacé ne changent ce
+ * qui s'affiche hors du bloc. `trimmed` : quelque chose en a été retiré.
+ */
+function closed(html: string, budget: HtmlBudget): { html: string; trimmed: boolean } {
+  const page = parsedPage(html, budget)
+  const trimmed = kept(page)
+  const named = (parent: DefaultTreeAdapterTypes.ParentNode | undefined, name: string) => parent?.childNodes.find((node): node is Element => "tagName" in node && node.tagName === name)
+  const root = named(page, "html")
+  const [head, body] = [named(root, "head"), named(root, "body")]
+  // Un jeu de cadres n'a pas de corps.
+  if (!head || !body) throw new Unreadable("its HTML text is made of frames")
+  const { createElement, createDocumentFragment, appendChild } = defaultTreeAdapter
+  const inner = createElement("div", body.namespaceURI, body.attrs.filter(({ name }) => name === "style" || name === "dir" || name === "lang"))
+  for (const node of [...head.childNodes, ...body.childNodes]) appendChild(inner, node)
+  const outer = createElement("div", body.namespaceURI, [{ name: "style", value: KEPT_INSIDE }])
+  appendChild(outer, inner)
+  const holder = createDocumentFragment()
+  appendChild(holder, outer)
+  return { html: serialize(holder), trimmed }
 }
 
 /** Des contenus à la suite, en deux versions : celle qui manque à l'un se tire de l'autre dès qu'un voisin l'a. */
@@ -76,15 +119,15 @@ export function forwardedSubject(headers: ReadonlyMap<string, readonly string[]>
 
 /**
  * Le corps du transfert, dans ses deux versions : le texte de l'appelant (`own`), puis l'en-tête et le contenu de l'original.
- * Le HTML n'est écrit que si l'un des deux en a.
+ * Le HTML n'est écrit que si l'un des deux en a. `trimmed` : une mise en page qui valait pour tout le message en a été retirée.
  */
-export function forwardedBody(own: Versions, headers: ReadonlyMap<string, readonly string[]>, original: Versions): { text: string; html?: string } {
+export function forwardedBody(own: Versions, headers: ReadonlyMap<string, readonly string[]>, original: Versions): { text: string; html?: string; trimmed: boolean } {
   const lines = [RULE, ...headerBlock(headers)]
   const budget = new HtmlBudget()
   const intro: Versions = own.text === null && own.html === null ? { text: "", html: null } : joined([own])
   const text = [...(intro.text ? [intro.text, ""] : []), ...lines, "", original.text ?? ""].join("\n")
-  if (intro.html === null && original.html === null) return { text }
-  const first = intro.html === null ? (intro.text ? asHtml(intro.text) : "") : closed(intro.html, budget)
-  const last = original.html === null ? asHtml(original.text ?? "") : closed(original.html, budget)
-  return { text, html: [first, `<br>${asHtml(lines.join("\n"))}<br>`, last].join("\n") }
+  if (intro.html === null && original.html === null) return { text, trimmed: false }
+  const first = intro.html === null ? { html: intro.text ? asHtml(intro.text) : "", trimmed: false } : closed(intro.html, budget)
+  const last = original.html === null ? { html: asHtml(original.text ?? ""), trimmed: false } : closed(original.html, budget)
+  return { text, html: [first.html, `<br>${asHtml(lines.join("\n"))}<br>`, last.html].join("\n"), trimmed: first.trimmed || last.trimmed }
 }

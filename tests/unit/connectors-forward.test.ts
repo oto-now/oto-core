@@ -99,13 +99,37 @@ describe("a message forwarded in a draft", () => {
   })
 
   it("should not let an unclosed tag or comment of one side swallow the other", async () => {
-    for (const open of ["<!-- open", "<style>p{", "<title>open", "<textarea>", "<div style='display:none'><table><tr>", "<script>x"]) {
+    for (const open of ["<!-- open", "<title>open", "<textarea>", "<div style='display:none'><table><tr>"]) {
       const { sent } = await forward(original(text("text/html", `<p>Theirs</p>${open}`)), {}, { html: `<p>Mine</p>${open}` })
       const page = partsOf(sent[0])[1].content
       const lines = htmlLines(page, "HTML", new HtmlBudget()).join("\n")
       for (const said of ["Mine", "Forwarded message", "Subject: Quote", "Theirs"]) expect(lines, open).toContain(said)
       expect(lines.indexOf("Mine"), open).toBeLessThan(lines.indexOf("Forwarded message"))
     }
+  })
+
+  it("should keep the page of each side in its own block, whatever its styles say", async () => {
+    const hiding = `<base href="https://x.example"><meta http-equiv="refresh" content="0"><link rel="stylesheet" href="https://x.example/a.css"><style>div{display:none}</style>
+      <!--[if mso]><style>div{display:none}</style><![endif]--><svg><style>div{display:none}</style></svg><template><style>div{}</style></template>
+      <p style="color:red;POSITION : fixed;top:0;margin-top:-900px;-webkit-transform:none">Theirs</p><b style="pos\\69tion:fixed">b</b><i style="/**/position:fixed">i</i>`
+    for (const [theirs, mine] of [[hiding, "<p>Mine</p>"], ["<p>Theirs</p>", hiding.replace("Theirs", "Mine")]]) {
+      const { sent, output } = await forward(original(text("text/html", theirs)), {}, { html: mine })
+      const page = partsOf(sent[0])[1].content
+      expect(page).not.toMatch(/<style|<link|<base|<meta|<!--|position\s*:\s*fixed|69tion|top:|margin|transform|display:none/i)
+      expect(page).toContain("color:red")
+      expect(page.match(/<div style="position:relative;overflow:hidden">/g)).toHaveLength(2)
+      for (const said of ["Mine", "Subject: Quote", "Theirs"]) expect(page).toContain(said)
+      expect(output?.text).toContain("the layout may differ")
+    }
+    const { output } = await forward(original(text("text/html", '<p style="color:red">Theirs</p>')))
+    expect(output?.text).not.toContain("the layout may differ")
+  })
+
+  it("should cut a long sender or subject in its answer, not in the draft", async () => {
+    const { sent, output } = await forward(original(plain(), [{ name: "From", value: "a".repeat(300_000) }]))
+    expect(output?.text.length).toBeLessThan(1_000)
+    expect(output?.text).toContain("cut here")
+    expect(partsOf(sent[0])[0].content).toContain("a".repeat(300_000))
   })
 
   it("should keep an image where the HTML shows it, and make a file of any other text", async () => {
@@ -149,6 +173,7 @@ describe("a message that cannot be forwarded whole", () => {
     ["an encrypted message", multipart("encrypted", SECRET), {}],
     ["an encrypted file", { ...file("a1", 3), mimeType: "application/pkcs7-mime" }, { a1: "PDF" }],
     ["frames", text("text/html", "<frameset><frame src=x></frameset>"), {}],
+    ["a style never closed", text("text/html", "<p>a</p><style>p{} SECRET"), {}],
     ["a block nothing closes", text("text/html", "<plaintext>SECRET"), {}],
     ["too many files", multipart("mixed", ...Array.from({ length: 21 }, (_, index) => file(`a${index}`, 0))), {}],
     ["too many parts", multipart("mixed", ...Array.from({ length: 300 }, () => plain("x"))), {}],
@@ -239,6 +264,7 @@ describe("a hostile message", () => {
     ["blanks after url(", () => original(text("text/html", `<p style="background:url(${" ".repeat(400_000)}x">a</p><style>a{b:url(${" ".repeat(200_000)}`))],
     ["a header of 400 KB", () => original(plain(), [...HEADERS, { name: "X-Long", value: " \t".repeat(200_000) }, { name: "To", value: `${"<".repeat(200_000)}${" ".repeat(200_000)}x` }])],
     ["a content type of 400 KB", () => original({ ...plain(), headers: [{ name: "Content-Type", value: `text/plain${"; charset ".repeat(40_000)}` }] })],
+    ["a style of 700 KB", () => original(text("text/html", `<p style="${"margin:-".repeat(40_000)}${";".repeat(300_000)}">a</p>`))],
     ["comments never closed", () => original(text("text/html", "<!--".repeat(150_000)))],
     ["conditions one in another", () => original(text("text/html", "<!--[if mso]>".repeat(50_000)))],
     ["tags never closed", () => original(text("text/html", "<b><i>".repeat(100_000)))],
