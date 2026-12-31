@@ -165,6 +165,27 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(decryptCredential(live.id, (await columns(live.id)).secret_ciphertext ?? "")).toEqual({ fields: { client_id: id } })
   })
 
+  it("should ask for the key again when a setting changes its host, writing nothing, and never keep the old one", async () => {
+    const live = await account(BASIC)
+    const [id, secret, next] = [newSecret(), newSecret(), newSecret()]
+    const settings = async () => (await listOrgAccounts(ada.db, ada.identity)).find((candidate) => candidate.id === live.id)?.settings
+    const fields = async () => decryptCredential(live.id, (await columns(live.id)).secret_ciphertext ?? "")
+    await set(live.id, { secret: { client_id: id, client_secret: secret }, settings: { region: "eu" } })
+    const written = await columns(live.id)
+    for (const input of [{ settings: { region: "us" } }, { settings: { region: null } }, { secret: { client_id: newSecret() }, settings: { region: "us" } }]) {
+      const refused = await refusal(set(live.id, input))
+      expect([refused.code, refused.details]).toEqual(["invalid_arguments", { reason: "key_for_new_address", fields: ["client_secret"] }])
+      expect(refused.message).toContain("Client secret")
+    }
+    expect([await columns(live.id), await settings()]).toEqual([written, { region: "eu" }])
+    await set(live.id, { settings: { region: "eu" } })
+    expect(await fields()).toEqual({ fields: { client_id: id, client_secret: secret } })
+    await set(live.id, { secret: { client_secret: next }, settings: { region: "us" } })
+    expect([await fields(), await settings()]).toEqual([{ fields: { client_id: id, client_secret: next } }, { region: "us" }])
+    await set(live.id, { secret: { client_secret: null }, settings: { region: "eu" } })
+    expect(await fields()).toEqual({ fields: { client_id: id } })
+  })
+
   it("should refuse an unknown field and a setting its declaration refuses, writing nothing", async () => {
     const live = await account(BASIC)
     const unknown = await refusal(set(live.id, { secret: { api_key: newSecret() } }))
