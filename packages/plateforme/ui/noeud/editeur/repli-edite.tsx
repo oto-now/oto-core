@@ -43,10 +43,9 @@ export function RepliEdite({ cle, bloc, mots, decritPar, lectureSeule, liens }: 
   const idDuCorps = useId()
   const idDeLaListe = useId()
   const [ouvert, setOuvert] = usePliGarde(bloc.id, bloc.id === undefined)
-  // `Entrée` dans le résumé d'un repli replié : le corps se déplie, puis prend le focus une fois rendu.
-  const [versLeCorps, setVersLeCorps] = useState(false)
-  // Le curseur à poser dans le corps une fois le lien cité écrit.
-  const [curseurDuCorps, setCurseurDuCorps] = useState<number | null>(null)
+  // Le corps à rejoindre une fois rendu, le curseur à cette place : après `Entrée` dans le résumé, qui déplie le corps, ou
+  // un lien cité écrit. Un objet neuf par demande : chacune ne pose le focus qu'une fois.
+  const [versLeCorps, setVersLeCorps] = useState<{ curseur: number } | null>(null)
   const texteDuResume = typeof bloc.data.summary === "string" ? bloc.data.summary : ""
   const texteDuCorps = bloc.text ?? ""
   const ecrire = (nouveauResume: string, nouveauCorps: string) => gestes.modifierLeBloc(cle, { ...bloc, text: nouveauCorps, data: { ...bloc.data, summary: nouveauResume } })
@@ -58,7 +57,7 @@ export function RepliEdite({ cle, bloc, mots, decritPar, lectureSeule, liens }: 
 
   const citation = useCitation(texteDuCorps, (nouveau, curseur) => {
     ecrire(texteDuResume, nouveau)
-    setCurseurDuCorps(curseur)
+    setVersLeCorps({ curseur })
   })
   const resumeEnPlace = useChampEnPlace(texteDuResume, resume, lectureSeule, (source) => ecrire(uneLigne(source), texteDuCorps))
   const corpsEnPlace = useChampEnPlace(texteDuCorps, corps, lectureSeule, (source, curseur) => {
@@ -67,22 +66,14 @@ export function RepliEdite({ cle, bloc, mots, decritPar, lectureSeule, liens }: 
   })
 
   useLayoutEffect(() => {
-    if (!versLeCorps) return
-    setVersLeCorps(false)
-    aller(corps.current, 0)
+    if (versLeCorps) aller(corps.current, versLeCorps.curseur)
   }, [versLeCorps])
-
-  useLayoutEffect(() => {
-    if (curseurDuCorps === null) return
-    setCurseurDuCorps(null)
-    aller(corps.current, curseurDuCorps)
-  }, [curseurDuCorps])
 
   const toucherLeResume = (evenement: KeyboardEvent<HTMLTextAreaElement>) => {
     if (evenement.key !== "Enter") return gestes.toucher(cle, evenement)
     evenement.preventDefault()
     setOuvert(true)
-    setVersLeCorps(true)
+    setVersLeCorps({ curseur: 0 })
   }
   // Retour arrière dans un corps vide revient au résumé (AC-b4) ; dans un corps écrit, il reste au corps.
   const toucherLeCorps = (evenement: KeyboardEvent<HTMLTextAreaElement>) => {

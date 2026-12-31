@@ -9,7 +9,7 @@
 // Chaque volet défile seul. Sous 768 px, un volet à la fois : la liste, puis la version touchée. Un tableau ne montre que
 // les versions de son en-tête, ses lignes n'ayant pas d'historique. Les quatre états : chargement, échec avec
 // « Réessayer », aucune version, données. Ouverte par l'en-tête (la page) ou par l'icône d'un bloc (`historique-du-noeud.tsx`).
-import { useEffect, useState } from "react"
+import { useState } from "react"
 import { Dialog } from "../../ds/react/dialog"
 import { useBreakpoint } from "../../ds/react/hooks"
 import { SegmentedControl, type Segment } from "../../ds/react/segmented-control"
@@ -46,11 +46,13 @@ export function ModaleDHistorique({ node, scope, open, onClose }: ModaleDHistori
   // Le bloc ouvert a été remis dans la page par un retour : sous un identifiant neuf, son ancien historique n'offre plus de retour.
   const [remis, setRemis] = useState(false)
   // Rouverte sur une autre portée (l'icône d'un autre bloc), la modale repart de celle demandée.
-  useEffect(() => {
+  const [demandee, setDemandee] = useState({ bloc, open })
+  if (bloc !== demandee.bloc || open !== demandee.open) {
+    setDemandee({ bloc, open })
     setPortee(bloc === undefined ? "page" : "bloc")
     setChoisie(null)
     setRemis(false)
-  }, [bloc, open])
+  }
   const blocLu = portee === "bloc" ? bloc : undefined
   const { lecture, relire, plus } = useVersions(node.chemin, blocLu, open)
   const tableau = lecture.etat === "pret" && lecture.vue.kind === "table"

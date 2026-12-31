@@ -4,7 +4,8 @@
 // (flèches, Début, Fin), un double-clic la remet à sa largeur d'origine. La largeur est gardée dans ce navigateur. Sans
 // elle, le rail restait à 232 px, et un arbre profond ou des noms longs ne s'y lisaient pas. Sous 1 024 px, le rail est un
 // tiroir : la poignée ne s'affiche pas (`islands.css`).
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react"
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from "react"
+import { useEtatDuNavigateur } from "../components/etat-du-navigateur"
 import { RAIL } from "./libelles"
 
 /** La largeur du rail du design system (`--rail-w`, `oto.css`), et ses bornes. */
@@ -41,17 +42,14 @@ function garder(largeur: number | null) {
 
 export function PoigneeDuRail() {
   const poignee = useRef<HTMLDivElement>(null)
-  const [largeur, setLargeur] = useState<number | null>(null)
-  // La borne haute dépend de la fenêtre : lue après l'hydratation, comme la largeur gardée.
-  const [maximum, setMaximum] = useState<number | undefined>(undefined)
-  const glisse = useRef(false)
-
   // La largeur gardée, lue après l'hydratation : le rendu du serveur ne la connaît pas.
-  useEffect(() => {
-    setMaximum(largeurMax())
+  const [largeur, changerLaLargeur] = useEtatDuNavigateur<number | null>(() => {
     const gardee = largeurGardee()
-    if (gardee !== null) setLargeur(borner(gardee))
-  }, [])
+    return gardee === null ? null : borner(gardee)
+  }, null)
+  // La borne haute dépend de la fenêtre : lue après l'hydratation, comme la largeur gardée.
+  const [maximum] = useEtatDuNavigateur<number | undefined>(largeurMax, undefined)
+  const glisse = useRef(false)
 
   // Le bureau porte la largeur (`--rail-w`) : sa grille et le rail la lisent.
   useEffect(() => {
@@ -62,14 +60,14 @@ export function PoigneeDuRail() {
   }, [largeur])
 
   const poser = (suivante: number | null) => {
-    setLargeur(suivante)
+    changerLaLargeur(() => suivante)
     garder(suivante)
   }
 
   const suivre = (evenement: PointerEvent<HTMLDivElement>) => {
     if (!glisse.current) return
     const gauche = poignee.current?.parentElement?.getBoundingClientRect().left ?? 0
-    setLargeur(borner(evenement.clientX - gauche))
+    changerLaLargeur(() => borner(evenement.clientX - gauche))
   }
 
   const lacher = (evenement: PointerEvent<HTMLDivElement>) => {

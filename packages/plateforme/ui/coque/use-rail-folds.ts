@@ -5,10 +5,12 @@
 // stockage porte les sections REPLIÉES, jamais les dépliées, pour qu'une clé absente donne un rail
 // complet ; un stockage refusé (navigation privée) garde le défaut. Changé : la préférence se lit après
 // le montage, le rendu du serveur et l'hydratation s'accordent (portage-ecrans.md § 2) ; un seul hook.
-import { useCallback, useEffect, useState } from "react"
+import { useCallback } from "react"
+import { useEtatDuNavigateur } from "../components/etat-du-navigateur"
 import { ecrireLaListe, lireLaListe } from "../components/liste-gardee"
 
 const CLE_DE_STOCKAGE = "oto-rail-plis"
+const AUCUNE: string[] = []
 const lire = () => lireLaListe(CLE_DE_STOCKAGE)
 const ecrire = (sections: string[]) => ecrireLaListe(CLE_DE_STOCKAGE, sections)
 
@@ -22,28 +24,28 @@ export type RailFolds = {
 }
 
 export function useRailFolds(): RailFolds {
-  const [repliees, setRepliees] = useState<string[]>([])
+  const [repliees, changer] = useEtatDuNavigateur(lire, AUCUNE)
 
-  useEffect(() => {
-    setRepliees(lire())
-  }, [])
+  const toggle = useCallback(
+    (section: string) =>
+      changer((avant) => {
+        const suivantes = avant.includes(section) ? avant.filter((une) => une !== section) : [...avant, section]
+        ecrire(suivantes)
+        return suivantes
+      }),
+    [changer],
+  )
 
-  const toggle = useCallback((section: string) => {
-    setRepliees((avant) => {
-      const suivantes = avant.includes(section) ? avant.filter((une) => une !== section) : [...avant, section]
-      ecrire(suivantes)
-      return suivantes
-    })
-  }, [])
-
-  const unfold = useCallback((section: string) => {
-    setRepliees((avant) => {
-      if (!avant.includes(section)) return avant
-      const suivantes = avant.filter((une) => une !== section)
-      ecrire(suivantes)
-      return suivantes
-    })
-  }, [])
+  const unfold = useCallback(
+    (section: string) =>
+      changer((avant) => {
+        if (!avant.includes(section)) return avant
+        const suivantes = avant.filter((une) => une !== section)
+        ecrire(suivantes)
+        return suivantes
+      }),
+    [changer],
+  )
 
   return { isFolded: (section) => repliees.includes(section), toggle, unfold }
 }

@@ -11,9 +11,10 @@
 //
 // Écrit dans le style d'oto-frontend, qui n'a pas de « @ » (`portage-ecrans.md`) : la liste reprend la surface
 // et les lignes du menu du design system (`oto-pop`, `oto-menu-item`), posée dans le flux sous le champ.
-import { useEffect, useState, type KeyboardEvent } from "react"
+import { useState, type KeyboardEvent } from "react"
 import type { SearchMatch } from "../../../schemas/search"
 import { phraseDesAbsents, useRechercheDeContenus, type RechercheDeContenus } from "../../api/use-recherche-de-contenus"
+import { useEtatDuNavigateur } from "../../components/etat-du-navigateur"
 import { CITER } from "../libelles"
 import { useCheminDeLaFile } from "./file-d-operations"
 
@@ -154,8 +155,7 @@ function Options({ id, trouves, actif, choisir }: { id: string; trouves: SearchM
 export function ListeACiter({ id, resultat, actif, choisir }: ListeACiterProps) {
   // Une région n'annonce que ce qui change après son montage : elle se monte vide, sa phrase vient ensuite
   // (`accessibility-patterns.md § Régions dynamiques`).
-  const [montee, setMontee] = useState(false)
-  useEffect(() => setMontee(true), [])
+  const [montee] = useEtatDuNavigateur(() => true, false)
   const trouves = "trouves" in resultat ? resultat.trouves : []
   const phrase = phraseDe(resultat)
   return (

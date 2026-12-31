@@ -31,13 +31,11 @@ export function Restauration({ chemin, titre, prefixeDesPages }: RestaurationPro
   const enCours = useRef(false)
   // Désactivé pendant l'envoi, le bouton perd le focus : un refus le lui rend. La demande est un état, posé
   // avec le refus, pour qu'une réponse immédiate (début et fin de l'envoi dans le même rendu) la voie aussi
-  // (`accessibility-patterns.md § Focus Management`).
+  // (`accessibility-patterns.md § Focus Management`) ; un compteur : chaque refus en est une nouvelle.
   const bouton = useRef<HTMLButtonElement>(null)
-  const [refocaliser, setRefocaliser] = useState(false)
+  const [refocaliser, setRefocaliser] = useState(0)
   useEffect(() => {
-    if (!refocaliser) return
-    bouton.current?.focus()
-    setRefocaliser(false)
+    if (refocaliser > 0) bouton.current?.focus()
   }, [refocaliser])
 
   async function restaurer() {
@@ -51,7 +49,7 @@ export function Restauration({ chemin, titre, prefixeDesPages }: RestaurationPro
     setEnvoi(false)
     if (reponse.erreur) {
       setRefus(messageDErreur(reponse.erreur, REFUS_DE_RESTAURATION))
-      setRefocaliser(true)
+      setRefocaliser((n) => n + 1)
       if (reponse.erreur.code === "not_found") rafraichir()
       return
     }

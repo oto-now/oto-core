@@ -51,8 +51,12 @@ export function ListesDeSaisie({ editor, clavierRef, fichiers }: ListesProps) {
   }, [barreOuverte, connaitreLeStockage])
   const requete = ouverte?.genre === "citation" ? ouverte.requete : null
   const { chercher, recents } = recherche
-  useEffect(() => {
+  const [suivie, setSuivie] = useState({ requete, chemin })
+  if (suivie.requete !== requete || suivie.chemin !== chemin) {
+    setSuivie({ requete, chemin })
     setActif(0)
+  }
+  useEffect(() => {
     if (requete === null) chercher("")
     else if (requete === "") recents(chemin)
     else chercher(requete)

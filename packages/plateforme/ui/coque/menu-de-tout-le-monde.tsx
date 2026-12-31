@@ -34,17 +34,18 @@ type Lecture = { etat: "chargement" } | { etat: "erreur"; message: string } | { 
 /** La racine, ses règles et les sujets à ajouter, lus à l'ouverture et relus après chaque geste (la relecture du rail). */
 function useDroitsDeLaRacine() {
   const [lecture, setLecture] = useState<Lecture>({ etat: "chargement" })
-  const lire = useCallback(async () => {
-    const lu = await appelerPlateforme<NodeRulesView>({ methode: "GET", ressource: `rules?path=${RACINE}&subjects` })
-    if (lu.erreur) return setLecture({ etat: "erreur", message: messageDErreur(lu.erreur) })
-    const { subjects } = lu.data
-    setLecture(subjects ? { etat: "pret", racine: { ...lu.data, subjects } } : { etat: "erreur", message: MENU_DE_TOUT_LE_MONDE.echec })
+  const lire = useCallback(() => {
+    void appelerPlateforme<NodeRulesView>({ methode: "GET", ressource: `rules?path=${RACINE}&subjects` }).then((lu) => {
+      if (lu.erreur) return setLecture({ etat: "erreur", message: messageDErreur(lu.erreur) })
+      const { subjects } = lu.data
+      setLecture(subjects ? { etat: "pret", racine: { ...lu.data, subjects } } : { etat: "erreur", message: MENU_DE_TOUT_LE_MONDE.echec })
+    })
   }, [])
   useEffect(() => {
-    void lire()
-    return surRelectureDuRail(() => void lire())
+    lire()
+    return surRelectureDuRail(lire)
   }, [lire])
-  return { lecture, relire: () => void lire() }
+  return { lecture, relire: lire }
 }
 
 /** Les sujets du champ « Ajouter » : les équipes, puis les personnes de l'organisation. */

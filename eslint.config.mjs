@@ -55,13 +55,6 @@ const eslintConfig = [
   ...nextVitals,
   ...nextTs,
   {
-    // Règles du React Compiler, ajoutées par eslint-plugin-react-hooks 7 : adoptées une à une, une PR par règle.
-    // Corriger les constats d'une règle, c'est retirer sa ligne ici ; la dernière emporte le bloc.
-    rules: {
-      "react-hooks/set-state-in-effect": "off",
-    },
-  },
-  {
     // Ces règles remplacent des sections de prose supprimées de coding-standards.md.
     // Une règle appliquée par l'outillage n'a pas à être relue par un humain ou une IA à
     // chaque review : elle est vérifiée à chaque `pnpm lint`, sans exception ni oubli.

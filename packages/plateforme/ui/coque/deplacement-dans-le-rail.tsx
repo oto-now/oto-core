@@ -127,14 +127,16 @@ function useEnvoisDuRail({ prefixe }: Pick<Lecture, "prefixe">, lu: ArbreLu) {
   const [annonce, setAnnonce] = useState("")
   // Après « Monter » ou « Descendre » : la relecture range la ligne ailleurs dans le rail et le focus, rendu à son
   // « ⋯ » par le menu, part avec le nœud déplacé ; il y revient une fois l'arbre relu (`avant` : l'arbre d'avant).
-  const [aRefocaliser, setARefocaliser] = useState<{ chemin: string; avant: ArbreLu } | null>(null)
+  const aRefocaliser = useRef<{ chemin: string; avant: ArbreLu } | null>(null)
   const nomDe = (chemin: string) => lu.parChemin.get(chemin)?.title || chemin
 
+  // Après chaque rendu : la demande attend l'arbre relu, puis ne sert qu'une fois.
   useEffect(() => {
-    if (aRefocaliser === null || aRefocaliser.avant === lu) return
-    ligneDuRail(prefixe, aRefocaliser.chemin)?.closest(".oto-rail-row")?.querySelector<HTMLElement>(".oto-rail-more")?.focus()
-    setARefocaliser(null)
-  }, [aRefocaliser, lu, prefixe])
+    const demande = aRefocaliser.current
+    if (demande === null || demande.avant === lu) return
+    aRefocaliser.current = null
+    ligneDuRail(prefixe, demande.chemin)?.closest(".oto-rail-row")?.querySelector<HTMLElement>(".oto-rail-more")?.focus()
+  })
 
   function refuser(refuse: RefusDuDeplacement) {
     setRefus(refuse.message)
@@ -192,7 +194,7 @@ function useEnvoisDuRail({ prefixe }: Pick<Lecture, "prefixe">, lu: ArbreLu) {
     setEnCours(null)
     if (refuse) return refuser(refuse)
     setAnnonce(DEPLACEMENT_RAIL.range(nomDe(chemin)))
-    if (auClavier) setARefocaliser({ chemin, avant: lu })
+    if (auClavier) aRefocaliser.current = { chemin, avant: lu }
     rafraichir()
   }
 

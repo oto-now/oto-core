@@ -25,15 +25,23 @@ type Lecture = { etat: "chargement" } | { etat: "erreur"; message: string } | { 
 /** Le récapitulatif de la suppression, lu à l'ouverture ; `relire` rejoue une lecture en échec. */
 function useRecapitulatif(slug: string) {
   const [lecture, setLecture] = useState<Lecture>({ etat: "chargement" })
-  const lire = useCallback(async () => {
+  // Une autre équipe : son récapitulatif n'est pas encore lu.
+  const [slugLu, setSlugLu] = useState(slug)
+  if (slug !== slugLu) {
+    setSlugLu(slug)
     setLecture({ etat: "chargement" })
-    const lu = await appelerPlateforme<TeamDeletionView>({ methode: "GET", ressource: `teams/${encodeURIComponent(slug)}/deletion` })
-    setLecture(lu.erreur ? { etat: "erreur", message: messageDErreur(lu.erreur) } : { etat: "pret", vue: lu.data })
+  }
+  const lire = useCallback(() => {
+    void appelerPlateforme<TeamDeletionView>({ methode: "GET", ressource: `teams/${encodeURIComponent(slug)}/deletion` }).then((lu) =>
+      setLecture(lu.erreur ? { etat: "erreur", message: messageDErreur(lu.erreur) } : { etat: "pret", vue: lu.data }),
+    )
   }, [slug])
-  useEffect(() => {
-    void lire()
-  }, [lire])
-  return { lecture, relire: () => void lire() }
+  useEffect(() => lire(), [lire])
+  const relire = () => {
+    setLecture({ etat: "chargement" })
+    lire()
+  }
+  return { lecture, relire }
 }
 
 /** « Ce qui part » : chaque conséquence en une ligne. */

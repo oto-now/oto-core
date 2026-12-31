@@ -8,6 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft"
 import { Plus } from "@phosphor-icons/react/dist/csr/Plus"
 import type { TreeNode } from "../../schemas"
+import { useEtatDuNavigateur } from "../components/etat-du-navigateur"
 import { ecrireLaListe, lireLaListe } from "../components/liste-gardee"
 import { AnimatedIcon } from "../ds/react/icon"
 import { DropdownMenu, type MenuItem } from "../ds/react/overlays"
@@ -31,33 +32,34 @@ export type DossierSeul = {
 }
 
 export function useDossierSeul(arbre: readonly TreeNode[], prefixe: string): DossierSeul {
-  const [id, setId] = useState<string | null>(null)
-  const [parGeste, setParGeste] = useState(false)
-  const [focusVers, setFocusVers] = useState<string | null>(null)
   // Lu après le montage : le rendu du serveur et l'hydratation s'accordent, comme les plis.
+  const [id, changerLId] = useEtatDuNavigateur<string | null>(() => lireLaListe(CLE_DE_STOCKAGE)[0] ?? null, null)
+  const [parGeste, setParGeste] = useState(false)
+  const focusVers = useRef<string | null>(null)
+  // Après chaque rendu : la ligne n'existe qu'une fois tout le rail rendu ; la demande ne sert qu'une fois.
   useEffect(() => {
-    setId(lireLaListe(CLE_DE_STOCKAGE)[0] ?? null)
-  }, [])
-  useEffect(() => {
-    if (focusVers === null) return
-    ligneDuRail(prefixe, focusVers)?.focus()
-    setFocusVers(null)
-  }, [focusVers, prefixe])
+    if (focusVers.current === null) return
+    ligneDuRail(prefixe, focusVers.current)?.focus()
+    focusVers.current = null
+  })
 
   const noeuds = id === null ? [] : aplatir(arbre)
   const chemin = noeuds.find((noeud) => noeud.id === id)?.path ?? null
-  const poser = useCallback((suivant: string | null) => {
-    setId(suivant)
-    setParGeste(true)
-    ecrireLaListe(CLE_DE_STOCKAGE, suivant === null ? [] : [suivant])
-  }, [])
+  const poser = useCallback(
+    (suivant: string | null) => {
+      changerLId(() => suivant)
+      setParGeste(true)
+      ecrireLaListe(CLE_DE_STOCKAGE, suivant === null ? [] : [suivant])
+    },
+    [changerLId],
+  )
   return {
     chemin,
     parGeste,
     isoler: (vers) => poser(aplatir(arbre).find((noeud) => noeud.path === vers)?.id ?? null),
     toutAfficher: () => {
       poser(null)
-      setFocusVers(chemin)
+      focusVers.current = chemin
     },
   }
 }

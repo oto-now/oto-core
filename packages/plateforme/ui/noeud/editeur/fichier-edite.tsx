@@ -6,7 +6,7 @@
 // fichier. Comme le tableau et le repli (`tableau-edite.tsx`, `repli-edite.tsx`) : un bloc écrit par ses propres champs,
 // dont les gestes viennent du contexte de l'éditeur. Sans lui, un envoi ne se verrait pas, et une image ne se décrirait
 // qu'à travers un assistant.
-import { useEffect, useId, useState } from "react"
+import { useCallback, useId } from "react"
 import { Input } from "../../ds/react/forms"
 import { Button } from "../../ds/react/primitives"
 import { Progress } from "../../ds/react/progress"
@@ -20,15 +20,15 @@ import type { Rangee } from "./modele"
 const chaine = (valeur: unknown): string => (typeof valeur === "string" ? valeur : "")
 
 /** L'aperçu local d'une image en envoi (`URL.createObjectURL`), révoqué au démontage (`uploads-patterns.md § Côté composant`). */
-function useApercu(fichier: File | null): string | null {
-  const [adresse, setAdresse] = useState<string | null>(null)
-  useEffect(() => {
-    if (!fichier) return
-    const locale = URL.createObjectURL(fichier)
-    setAdresse(locale)
-    return () => URL.revokeObjectURL(locale)
-  }, [fichier])
-  return adresse
+function useApercu(fichier: File): (image: HTMLImageElement) => () => void {
+  return useCallback(
+    (image) => {
+      const locale = URL.createObjectURL(fichier)
+      image.src = locale
+      return () => URL.revokeObjectURL(locale)
+    },
+    [fichier],
+  )
 }
 
 /**
@@ -37,14 +37,14 @@ function useApercu(fichier: File | null): string | null {
  */
 export function DepotEnCours({ cle, depot }: { cle: string; depot: Depot }) {
   const gestes = useGestes()
-  const apercu = useApercu(depot.genre === "image" ? depot.fichier : null)
+  const apercu = useApercu(depot.fichier)
   const nom = depot.fichier.name
   const refuse = depot.erreur !== null
   return (
     <div className="mb-3.5 flex flex-col gap-2" aria-busy={!refuse}>
       {/* L'aperçu redit l'image dont le nom suit : décoratif. */}
       {/* eslint-disable-next-line @next/next/no-img-element -- adresse locale du navigateur (`blob:`), que next/image ne sert pas */}
-      {apercu && <img src={apercu} alt="" aria-hidden="true" className="max-h-48 max-w-full rounded-md opacity-60" />}
+      {depot.genre === "image" && <img ref={apercu} alt="" aria-hidden="true" className="max-h-48 max-w-full rounded-md opacity-60" />}
       {refuse ? (
         <>
           <p className="text-sm text-ink">{nom}</p>

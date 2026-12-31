@@ -19,19 +19,21 @@ type Lecture = { etat: "chargement" } | { etat: "echec"; message: string } | { e
 
 /** L'écart d'une version, relu quand la version ou le bloc changent ; `relire` le relit après un échec. */
 function useEcart(chemin: string, revision: number, bloc: string | undefined) {
-  const [lecture, setLecture] = useState<Lecture>({ etat: "chargement" })
   const [tour, setTour] = useState(0)
+  // Une lecture vaut pour sa demande : celle d'avant ne se montre pas sous une autre version, le chargement prend sa place.
+  const demande = JSON.stringify([chemin, revision, bloc, tour])
+  const [lue, setLue] = useState<{ demande: string; lecture: Lecture } | null>(null)
   useEffect(() => {
     let actif = true
-    setLecture({ etat: "chargement" })
     void lireLEcart(chemin, revision, bloc).then((reponse) => {
       if (!actif) return
-      setLecture(reponse.erreur ? { etat: "echec", message: messageDErreur(reponse.erreur) } : { etat: "pret", ecart: reponse.data })
+      setLue({ demande, lecture: reponse.erreur ? { etat: "echec", message: messageDErreur(reponse.erreur) } : { etat: "pret", ecart: reponse.data } })
     })
     return () => {
       actif = false
     }
-  }, [chemin, revision, bloc, tour])
+  }, [chemin, revision, bloc, demande])
+  const lecture: Lecture = lue?.demande === demande ? lue.lecture : { etat: "chargement" }
   return { lecture, relire: useCallback(() => setTour((n) => n + 1), []) }
 }
 

@@ -34,10 +34,13 @@ export function useNiveauxDesMembres(chemin: string, cle: string, actif = true) 
   const [annonce, setAnnonce] = useState("")
   const [erreur, setErreur] = useState("")
   const [enCours, setEnCours] = useState(false)
-  const lire = useCallback(async () => {
-    const lu = await appelerPlateforme<NodeRulesView>({ methode: "GET", ressource: `rules?path=${encodeURIComponent(chemin)}` })
-    setLecture(lu.erreur ? { etat: "erreur", message: messageDErreur(lu.erreur) } : { etat: "pret", vue: lu.data })
-  }, [chemin])
+  const lire = useCallback(
+    () =>
+      appelerPlateforme<NodeRulesView>({ methode: "GET", ressource: `rules?path=${encodeURIComponent(chemin)}` }).then((lu) =>
+        setLecture(lu.erreur ? { etat: "erreur", message: messageDErreur(lu.erreur) } : { etat: "pret", vue: lu.data }),
+      ),
+    [chemin],
+  )
   useEffect(() => {
     if (actif) void lire()
   }, [lire, cle, actif])

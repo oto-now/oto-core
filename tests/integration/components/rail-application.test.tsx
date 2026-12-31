@@ -16,7 +16,7 @@
 import type { AnchorHTMLAttributes, ReactNode } from "react"
 import { Play } from "@phosphor-icons/react/dist/ssr/Play"
 import { Table } from "@phosphor-icons/react/dist/ssr/Table"
-import { cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
+import { act, cleanup, createEvent, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { MoveImpact, TreeNode } from "@otomata_tech/oto_platform/schemas"
 import {
@@ -31,6 +31,7 @@ import {
   type RailApplicationProps,
 } from "@otomata_tech/oto_platform/ui"
 import * as LIBELLES_DE_LA_COQUE from "../../../packages/plateforme/ui/coque/libelles"
+import { relireLeRail } from "../../../packages/plateforme/ui/coque/use-arbre-du-rail"
 import { simulerLesDialogues } from "../../helpers/dialogue"
 import { choisirDansLaListe } from "../../helpers/liste-de-choix"
 
@@ -111,6 +112,20 @@ const STATUTS = { forbidden: 403, conflict: 409, stale_revision: 409, not_found:
 function repondre(reponse: Reponse): Response {
   const statut = "error" in reponse ? STATUTS[reponse.error.code] : 200
   return new Response(JSON.stringify(reponse), { status: statut, headers: { "content-type": "application/json" } })
+}
+
+/** La racine telle que la lisent les « Droits de Tout le monde » (`GET rules?path=guide&subjects`). */
+const RACINE_LUE = {
+  path: "guide",
+  title: "Guide de Démo",
+  owner: { kind: "org" },
+  viewerLevel: 3,
+  rules: [],
+  general: null,
+  people: [],
+  team: null,
+  organisation: { level: "read", inherited: "read" },
+  subjects: { organisation: "Démo", teams: [{ id: "t-ventes", name: "Ventes" }], people: [{ id: "u-marc", name: "Marc Dupont" }] },
 }
 
 /** Une relecture de l'arbre en panne : l'arbre montré reste (E11-S20, AC-6). */
@@ -397,22 +412,36 @@ describe("RailApplication menus (AC-a4)", () => {
     expect(itemsDuMenu()).toEqual(["Les personnes de Ventes"])
   })
 
+  // Un geste fait ailleurs relit le rail : le panneau ouvert suit, et un panneau fermé ne lit plus rien.
+  it("should read the people of the team again with the rail while its dialog is open, never once closed", async () => {
+    const claire = { userId: "u-claire", name: "Claire Morel", email: "claire@demo.test", role: "lead" }
+    const marc = { userId: "u-marc", name: "Marc Dupont", email: "marc@demo.test", role: "member" }
+    const panneau = (members: (typeof claire)[]): Reponse => ({
+      data: { team: { id: "t-ventes", slug: "ventes", name: "Ventes", folder: "ventes", leadName: "Claire Morel", members }, people: [], compose: true, admin: true },
+    })
+    const appels = simulerLAPI(panneau([claire]), { data: {} }, panneau([claire, marc]))
+    fireEvent.click(within(monter()).getByRole("button", { name: "Actions sur l'équipe Ventes" }))
+    fireEvent.click(menu().getByRole("menuitem", { name: "Les personnes de Ventes" }))
+    const dialogue = () => screen.getByRole("dialog", { name: "Les personnes de Ventes" })
+    const lectures = () => appels.filter((appel) => appel.url === "/api/platform/teams/ventes").length
+    await waitFor(() => expect(dialogue()).toHaveTextContent("Claire Morel"))
+    await waitFor(() => expect(appels).toHaveLength(2))
+    expect(dialogue()).not.toHaveTextContent("Marc Dupont")
+
+    act(() => relireLeRail())
+    await waitFor(() => expect(dialogue()).toHaveTextContent("Marc Dupont"))
+    expect(lectures()).toBe(2)
+
+    fireEvent.click(within(dialogue()).getAllByRole("button", { name: "Fermer" })[0])
+    expect(screen.queryByRole("dialog", { name: "Les personnes de Ventes" })).toBeNull()
+    act(() => relireLeRail())
+    expect(lectures()).toBe(2)
+  })
+
   // Règle de la racine (28/10) : le « ⋯ » de Tout le monde, pour qui administre seulement, ouvre « Partager » sur la racine,
   // lu par `GET rules?path=guide&subjects`, sans son partage sur le web ; ouvrir à toute l'organisation pose la règle de la racine.
   it("should offer « Droits de Tout le monde… » to an administrator only, and open the sharing of the root without the web", async () => {
-    const racine = {
-      path: "guide",
-      title: "Guide de Démo",
-      owner: { kind: "org" },
-      viewerLevel: 3,
-      rules: [],
-      general: null,
-      people: [],
-      team: null,
-      organisation: { level: "read", inherited: "read" },
-      subjects: { organisation: "Démo", teams: [{ id: "t-ventes", name: "Ventes" }], people: [{ id: "u-marc", name: "Marc Dupont" }] },
-    }
-    const appels = simulerLAPI({ data: racine }, { data: racine }, { data: { path: "guide", access: "organisation", level: "write", changed: true } })
+    const appels = simulerLAPI({ data: RACINE_LUE }, { data: RACINE_LUE }, { data: { path: "guide", access: "organisation", level: "write", changed: true } })
     const rail = monter()
     fireEvent.click(within(rail).getByRole("button", { name: "Actions sur Tout le monde" }))
     expect(itemsDuMenu()).toEqual(["Droits de Tout le monde…"])
@@ -429,6 +458,28 @@ describe("RailApplication menus (AC-a4)", () => {
     cleanup()
     const membre = monter({ administre: false })
     expect(within(membre).queryByRole("button", { name: "Actions sur Tout le monde" })).toBeNull()
+  })
+
+  it("should read the rights of « Tout le monde » again on « Réessayer » and with the rail while its dialog is open, never once closed", async () => {
+    const RELUE = { ...RACINE_LUE, subjects: { ...RACINE_LUE.subjects, organisation: "Démo Europe" } }
+    const appels = simulerLAPI(REFUS, { data: RACINE_LUE }, { data: RACINE_LUE }, { data: RELUE })
+    fireEvent.click(within(monter()).getByRole("button", { name: "Actions sur Tout le monde" }))
+    fireEvent.click(menu().getByRole("menuitem", { name: "Droits de Tout le monde…" }))
+    const droits = within(screen.getByRole("dialog", { name: "Droits de Tout le monde" }))
+    const lectures = () => appels.filter((appel) => appel.url === "/api/platform/rules?path=guide&subjects").length
+    fireEvent.click(await droits.findByRole("button", { name: "Réessayer" }))
+    expect(await droits.findByText("Toute l'organisation Démo")).toBeInTheDocument()
+    expect(droits.queryByRole("alert")).toBeNull()
+    await waitFor(() => expect(appels).toHaveLength(3))
+
+    act(() => relireLeRail())
+    expect(await droits.findByText("Toute l'organisation Démo Europe")).toBeInTheDocument()
+    expect(lectures()).toBe(3)
+
+    fireEvent.click(droits.getAllByRole("button", { name: "Fermer" })[0])
+    expect(screen.queryByRole("dialog", { name: "Droits de Tout le monde" })).toBeNull()
+    act(() => relireLeRail())
+    expect(lectures()).toBe(3)
   })
 
   // 1.4.13 : renommer une équipe depuis son « ⋯ » du rail, par le dialogue de l'écran Équipes ; le rail se relit et l'annonce.
@@ -1787,6 +1838,21 @@ describe("« Les partages de … » a team, from the « ⋯ » of its section", 
     expect(dialogue.getByText("Pour partager un contenu : son menu « Partager ».")).toBeInTheDocument()
     expect(dialogue.queryByRole("note")).toBeNull()
     expect(dialogue.queryByRole("list")).toBeNull()
+  })
+
+  it("should read the shares again with the rail while the dialog is open, never once closed", async () => {
+    const appels = simulerLAPI({ data: PARTAGES }, { data: { ...PARTAGES, opened: [] } })
+    const dialogue = await ouvrir(monter(donnees))
+    expect(dialogue.getByRole("heading", { level: 3, name: "1 contenu partagé hors de l'équipe" })).toBeInTheDocument()
+
+    act(() => relireLeRail())
+    expect(await dialogue.findByRole("heading", { level: 3, name: "0 contenu partagé hors de l'équipe" })).toBeInTheDocument()
+    expect(appels.map((appel) => appel.url)).toEqual(["/api/platform/teams/ventes/shares", "/api/platform/teams/ventes/shares"])
+
+    fireEvent.click(dialogue.getAllByRole("button", { name: "Fermer" })[0])
+    expect(screen.queryByRole("dialog", { name: "Les partages de Ventes" })).toBeNull()
+    act(() => relireLeRail())
+    expect(appels).toHaveLength(2)
   })
 
   it("should say a refused read in the dialog, with « Réessayer »", async () => {

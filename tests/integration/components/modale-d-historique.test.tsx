@@ -9,6 +9,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vite
 import type { HistoryEntry, HistorySummary, NodeHistoryDiffView, NodeHistoryView } from "../../../packages/plateforme/schemas/node-history"
 import { ContexteDeRafraichissement } from "../../../packages/plateforme/ui/hote/rafraichir"
 import { FournisseurDHistorique, useHistorique } from "../../../packages/plateforme/ui/noeud/historique-du-noeud"
+import { ApercuDeLEcart } from "../../../packages/plateforme/ui/noeud/historique/apercu-de-l-ecart"
 import { placeDuBlocRemis, resumeDeLaVersion } from "../../../packages/plateforme/ui/noeud/historique/libelles"
 import { ModaleDHistorique } from "../../../packages/plateforme/ui/noeud/historique/modale-d-historique"
 import { simulerLesDialogues } from "../../helpers/dialogue"
@@ -185,6 +186,52 @@ describe("ModaleDHistorique", () => {
     await waitFor(() => expect(fetchMock.mock.calls.map(([adresse]) => String(adresse)).some((adresse) => adresse.includes("block=b1"))).toBe(true))
     fireEvent.click(within(modale).getByRole("button", { name: "Fermer" }))
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull())
+  })
+
+  it("should start again from the scope asked for when reopened on another one, the version chosen before forgotten", async () => {
+    servir(vue())
+    const modale = (scope: "page" | { block: string }, open: boolean) => (
+      <ContexteDeRafraichissement.Provider value={relireLaPage}>
+        <ModaleDHistorique node={{ chemin: CHEMIN, titre: "Strapi x IA" }} scope={scope} open={open} onClose={() => {}} />
+      </ContexteDeRafraichissement.Provider>
+    )
+    const lues = () => fetchMock.mock.calls.map(([adresse]) => String(adresse)).filter((adresse) => adresse.includes("nodes/history?"))
+    const { rerender } = render(modale({ block: "b1" }, true))
+    fireEvent.click(await versionDeLAssistant())
+    expect((await versionDeLAssistant()).getAttribute("aria-current")).toBe("true")
+    // La personne passe à la page, ferme, puis rouvre par l'icône d'un autre bloc.
+    fireEvent.click(screen.getByRole("radio", { name: "Page" }))
+    rerender(modale({ block: "b1" }, false))
+    rerender(modale({ block: "b2" }, true))
+    expect(screen.getByRole("radio", { name: "Ce bloc" })).toHaveAttribute("aria-checked", "true")
+    await waitFor(() => expect(lues().at(-1)).toContain("block=b2"))
+    expect((await versionDeLAssistant()).getAttribute("aria-current")).not.toBe("true")
+
+    rerender(modale("page", false))
+    rerender(modale("page", true))
+    expect(screen.getByRole("radio", { name: "Page" })).toHaveAttribute("aria-checked", "true")
+    await waitFor(() => expect(lues().at(-1)).not.toContain("block="))
+  })
+
+  it("should show the loading again for another version's changes and on « Réessayer », never the former ones", async () => {
+    servir(vue())
+    const { rerender } = render(<ApercuDeLEcart chemin={CHEMIN} revision={2} />)
+    const enLecture = () => screen.queryByText("Chargement") !== null
+    expect(enLecture()).toBe(true)
+    expect(await screen.findByText("Cache de 3 mois, en cours avec Kevin")).toBeTruthy()
+
+    fetchMock.mockImplementation(async () => json(500, { error: { code: "internal" } }))
+    rerender(<ApercuDeLEcart chemin={CHEMIN} revision={1} />)
+    expect(screen.queryByText("Cache de 3 mois, en cours avec Kevin")).toBeNull()
+    expect(enLecture()).toBe(true)
+    const reessayer = await screen.findByRole("button", { name: "Réessayer" })
+
+    servir(vue())
+    fireEvent.click(reessayer)
+    expect(screen.queryByRole("button", { name: "Réessayer" })).toBeNull()
+    expect(enLecture()).toBe(true)
+    expect(await screen.findByText("Cache de 3 mois, en cours avec Kevin")).toBeTruthy()
+    expect(fetchMock.mock.calls.map(([adresse]) => String(adresse)).filter((adresse) => adresse.includes("history/diff"))).toHaveLength(3)
   })
 
   it("should label a block's most recent version as current, and restore that block alone from an older one after a confirmation that says so", async () => {

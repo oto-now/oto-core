@@ -5,7 +5,7 @@
 // lien reste). L'iframe se monte après l'hydratation : le navigateur seul dit si l'adresse est sur l'origine de la page,
 // auquel cas le cadre perd `allow-same-origin` (avec `allow-scripts`, une page de l'hôte lirait la page qui la montre).
 // Sans lui, une vidéo, une maquette ou un tableau de bord d'un autre outil ne se voit qu'en le quittant.
-import { useEffect, useState } from "react"
+import { useSyncExternalStore } from "react"
 import { EMBED_HEIGHTS, type EmbedHeight } from "../../schemas/blocks"
 import { INTEGRATION } from "./libelles"
 
@@ -29,15 +29,24 @@ export function hauteurDe(valeur: unknown): EmbedHeight {
 /** `hauteur` : celle du bloc telle que servie, lue par `hauteurDe` ici (un module serveur n'appelle pas une fonction d'un module client). */
 type CadreProps = { id?: string; adresse: string; hauteur: unknown }
 
+/** L'origine d'une adresse, comparée à celle de la page : le navigateur seul la connaît. */
+function origineDe(adresse: string): "tierce" | "page" {
+  try {
+    return new URL(adresse).origin === window.location.origin ? "page" : "tierce"
+  } catch {
+    return "page"
+  }
+}
+
+/** L'origine de la page ne change pas tant qu'elle est ouverte : rien à écouter. */
+const sansAbonnement = () => () => {}
+
 export function CadreIntegre({ id, adresse, hauteur }: CadreProps) {
-  const [origine, setOrigine] = useState<"tierce" | "page" | null>(null)
-  useEffect(() => {
-    try {
-      setOrigine(new URL(adresse).origin === window.location.origin ? "page" : "tierce")
-    } catch {
-      setOrigine("page")
-    }
-  }, [adresse])
+  const origine = useSyncExternalStore(
+    sansAbonnement,
+    () => origineDe(adresse),
+    () => null,
+  )
   const hote = hoteDe(adresse)
   // La base n'admet qu'une adresse `https://` ; une autre (un bloc d'une version future, une donnée abîmée) ne se monte pas.
   if (!adresse.startsWith("https://")) return <p id={id} className="oto-caption mb-3.5">{INTEGRATION.invalide}</p>

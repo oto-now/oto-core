@@ -35,6 +35,18 @@ describe("RenduDUnBloc — an embed (1.4.3)", () => {
     expect(screen.getByRole("link", { name: "Ouvrir youtube.com dans un nouvel onglet" })).toHaveAttribute("rel", "noopener noreferrer")
   })
 
+  // Avec `allow-scripts` et `allow-same-origin`, une page de l'hôte lirait celle qui la montre.
+  it.each([
+    ["on the origin of the page", "https://hote.example.test/n/guide", "hote.example.test"],
+    ["that cannot be read", "https://[", "https://["],
+  ])("should keep the frame of an address %s out of the origin of the page", async (_cas, adresse, hote) => {
+    vi.stubGlobal("location", { ...window.location, origin: "https://hote.example.test" })
+    render(<RenduDUnBloc bloc={{ type: "embed", text: null, data: { url: adresse } }} Lien="a" hrefDuChemin={(chemin) => `/n/${chemin}`} />)
+    const droits = (await screen.findByTitle(INTEGRATION.titre(hote))).getAttribute("sandbox")?.split(" ")
+    expect(droits).toContain("allow-scripts")
+    expect(droits).not.toContain("allow-same-origin")
+  })
+
   it("should mount no frame for an address that is not https", () => {
     render(<RenduDUnBloc bloc={{ type: "embed", text: null, data: { url: "javascript:alert(1)" } }} Lien="a" hrefDuChemin={(chemin) => `/n/${chemin}`} />)
     expect(document.querySelector("iframe")).toBeNull()

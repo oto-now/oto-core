@@ -69,15 +69,24 @@ function useChampDEnTete({ champ, valeur, revisionServie, tamponServi }: Servi &
     if (saisie === vue) setSaisie(valeur)
   }
   const lecture = `${revisionServie}:${tamponServi ?? ""}`
+  // La page relue après un refus (AC16 d'E05-S02) : changée ailleurs, la saisie se garde à copier ; sinon, elle repart (plus bas).
+  const relue = relecture !== null && lecture !== relecture.lecture
+  if (relue && valeur !== relecture.depart) {
+    setRelecture(null)
+    setSaisie(valeur)
+    setErreur(EN_TETE.changeAilleurs)
+    setGarde(relecture.saisi)
+  }
   // Ce que lisent le différé, la sortie de la page et la relecture : l'état du dernier rendu.
   // `envoyee` : la dernière valeur partie ou servie sans saisie en cours ; la même valeur ne repart pas.
-  const lus = useRef({ saisie, envoyee: valeur, vue, lecture, invalide: false })
+  const lus = useRef({ saisie, envoyee: valeur, vue, lecture, relecture, invalide: false })
   const differe = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useLayoutEffect(() => {
-    const envoyee = lus.current.vue !== vue && saisie === vue ? vue : lus.current.envoyee
+    const servie = lus.current.vue !== vue || lus.current.relecture !== relecture
+    const envoyee = servie && saisie === vue ? vue : lus.current.envoyee
     // Une valeur que le schéma refuse, pas encore partie, retient la publication seule.
     const invalide = saisie !== envoyee && !enTeteSchema.shape[champ].safeParse(saisie).success
-    lus.current = { saisie, envoyee, vue, lecture, invalide }
+    lus.current = { saisie, envoyee, vue, lecture, relecture, invalide }
   })
 
   const enregistrer = () => {
@@ -110,17 +119,15 @@ function useChampDEnTete({ champ, valeur, revisionServie, tamponServi }: Servi &
     enregistrerLu.current = enregistrer
   })
 
-  // La page relue après un refus (AC16 d'E05-S02) : changée ailleurs, la saisie se garde à copier ; sinon, elle repart.
+  // La page relue après un refus sans autre valeur servie : la saisie repart.
   useEffect(() => {
-    if (!relecture || lecture === relecture.lecture) return
-    setRelecture(null)
+    if (!relue) return
     // Au tour suivant : la file, dont l'effet court après celui de ses enfants, reçoit d'abord le tampon relu.
-    if (valeur === relecture.depart) return void setTimeout(() => enregistrerLu.current(), 0)
-    lus.current.envoyee = valeur
-    setSaisie(valeur)
-    setErreur(EN_TETE.changeAilleurs)
-    setGarde(relecture.saisi)
-  }, [relecture, lecture, valeur])
+    setTimeout(() => {
+      setRelecture(null)
+      enregistrerLu.current()
+    }, 0)
+  }, [relue])
 
   // La publication seule (E05-S10, AC-a6) : la valeur en attente part avant elle ; une valeur refusée la retient.
   const { participer } = file

@@ -146,10 +146,7 @@ export function FournisseurDeCommentaires({ chemin, revision, blocsPublies, fils
   const citationActive = brouillon ? brouillon.citation : (filActif?.quote ?? null)
 
   // Le fil ouvert, résolu ailleurs pendant que l'on lit les ouverts, n'est plus le fil ouvert (comme après sa propre coche).
-  const resoluAilleurs = onglet === "open" && filActif?.status === "resolved"
-  useEffect(() => {
-    if (resoluAilleurs) setActif(null)
-  }, [resoluAilleurs])
+  if (onglet === "open" && filActif?.status === "resolved") setActif(null)
 
   // Le passage du fil ouvert, ou du nouveau fil, surligné dans son bloc ; effacé quand l'écran part.
   useEffect(() => {

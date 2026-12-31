@@ -446,6 +446,19 @@ describe("la veille des commentaires d'une page ouverte", () => {
     expect(screen.queryByRole("article")).toBeNull()
   })
 
+  it("should no longer hold as open a thread resolved elsewhere, nor take it back once reopened", async () => {
+    servir(vue([fil()]))
+    await arriver()
+    fireEvent.click(screen.getByRole("button", { name: /^1 fil/ }))
+    expect(screen.getByRole("article")).toHaveAttribute("data-actif")
+    servir(vue([fil({ status: "resolved" })]))
+    await unTour()
+    expect(document.querySelector("[data-actif]")).toBeNull()
+    servir(vue([fil()]))
+    await unTour()
+    expect(screen.getByRole("article")).not.toHaveAttribute("data-actif")
+  })
+
   it("should drop a background reading that left before a gesture of the person, and stay silent when one fails", async () => {
     servir(vue([fil()]))
     await arriver()

@@ -208,10 +208,10 @@ export function TableauEdite({ cle, bloc, decritPar, lectureSeule, liens, suivre
   })
   const liste = citation.ouverte && citee ? { position: citee, id: idDeLaListe, active: citation.aDesOptions ? idDOption(idDeLaListe, citation.actif) : undefined } : null
 
-  // La cellule où va le focus après `Tab`, `Entrée`, une rangée ajoutée ou un lien cité, une fois la grille rendue.
+  // La cellule où va le focus après `Tab`, `Entrée`, une rangée ajoutée ou un lien cité, une fois la grille rendue. Un objet
+  // neuf par demande : chacune ne pose le focus qu'une fois.
   useLayoutEffect(() => {
     if (!aFocaliser) return
-    setAFocaliser(null)
     const champ = grille.current?.querySelector<HTMLTextAreaElement>(`[data-cellule="${aFocaliser.ligne}-${aFocaliser.colonne}"]`)
     champ?.focus()
     // Le curseur est en position de la source : sa place dans le texte montré, liens réduits (`placeDansLeChamp`).

@@ -39,15 +39,16 @@ type Lecture = { etat: "chargement" } | { etat: "erreur"; message: string } | { 
 /** Le panneau de l'équipe, lu à l'ouverture et relu après chaque geste (la relecture du rail, `useRafraichir`). */
 function usePanneauDeLEquipe(slug: string) {
   const [lecture, setLecture] = useState<Lecture>({ etat: "chargement" })
-  const lire = useCallback(async () => {
-    const lu = await appelerPlateforme<TeamPanel>({ methode: "GET", ressource: `teams/${encodeURIComponent(slug)}` })
-    setLecture(lu.erreur ? { etat: "erreur", message: messageDErreur(lu.erreur) } : { etat: "pret", panneau: lu.data })
+  const lire = useCallback(() => {
+    void appelerPlateforme<TeamPanel>({ methode: "GET", ressource: `teams/${encodeURIComponent(slug)}` }).then((lu) =>
+      setLecture(lu.erreur ? { etat: "erreur", message: messageDErreur(lu.erreur) } : { etat: "pret", panneau: lu.data }),
+    )
   }, [slug])
   useEffect(() => {
-    void lire()
-    return surRelectureDuRail(() => void lire())
+    lire()
+    return surRelectureDuRail(lire)
   }, [lire])
-  return { lecture, relire: () => void lire() }
+  return { lecture, relire: lire }
 }
 
 /** Les mots de l'attente : ceux du panneau de l'équipe, ou ceux de ses partages. */
@@ -102,15 +103,16 @@ type LectureDesPartages = { etat: "chargement" } | { etat: "erreur"; message: st
 /** Les partages de l'équipe, lus à l'ouverture, relus avec le rail (un partage changé ailleurs). */
 function usePartagesDeLEquipe(slug: string) {
   const [lecture, setLecture] = useState<LectureDesPartages>({ etat: "chargement" })
-  const lire = useCallback(async () => {
-    const lu = await appelerPlateforme<TeamShares>({ methode: "GET", ressource: `teams/${encodeURIComponent(slug)}/shares` })
-    setLecture(lu.erreur ? { etat: "erreur", message: messageDErreur(lu.erreur, { forbidden: MENU_DE_L_EQUIPE.partagesReserves }) } : { etat: "pret", partages: lu.data })
+  const lire = useCallback(() => {
+    void appelerPlateforme<TeamShares>({ methode: "GET", ressource: `teams/${encodeURIComponent(slug)}/shares` }).then((lu) =>
+      setLecture(lu.erreur ? { etat: "erreur", message: messageDErreur(lu.erreur, { forbidden: MENU_DE_L_EQUIPE.partagesReserves }) } : { etat: "pret", partages: lu.data }),
+    )
   }, [slug])
   useEffect(() => {
-    void lire()
-    return surRelectureDuRail(() => void lire())
+    lire()
+    return surRelectureDuRail(lire)
   }, [lire])
-  return { lecture, relire: () => void lire() }
+  return { lecture, relire: lire }
 }
 
 function PartagesDeLaSection({ slug, nom, prefixe, onFermer }: Pick<PanneauProps, "slug" | "nom" | "prefixe" | "onFermer">) {
