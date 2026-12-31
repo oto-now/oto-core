@@ -10,7 +10,8 @@
  * clé ou lecture vers `auth.users`, extension hors de `pg_trgm`, `unaccent` et `ltree` ; et qu'une
  * fonction pose un paramètre de `pg_trgm` avant que la session ait chargé sa bibliothèque ; et qu'une fonction
  * redéfinie donne `EXECUTE` à un rôle qu'elle n'avait pas (`migrations-execute-grants.mjs`, suivi de fichier en fichier) ;
- * et que deux migrations portent le même numéro : l'outil de migration de l'hôte n'en appliquerait qu'une.
+ * et que deux migrations portent le même numéro : l'outil de migration de l'hôte n'en appliquerait qu'une ; et, pour les
+ * migrations du paquet, qu'un fichier SQL vienne sans sa note (`migrations/notes/`), ou une note sans son fichier SQL.
  * Seule exception au retrait d'un index : un index unique remplacé, dans le même fichier, par un index unique plus large
  * (`uniqueIndexTracker`), qui admet toute ligne qu'admettait l'ancien.
  *
@@ -35,6 +36,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { basename, resolve } from 'node:path'
 import { executeGrantTracker } from './migrations-execute-grants.mjs'
 import { IDENT, objectAt, unquote } from './migrations-names.mjs'
+import { checkNotes } from './migrations-notes.mjs'
 import { printResults } from './migrations-report.mjs'
 import { alteredTable, columnBefore, droppedInAlterTable, droppedObjects, gitTags, renamedObject, retraitMentions, tagSource, underRetraits } from './migrations-retrait.mjs'
 
@@ -405,8 +407,10 @@ function versionTracker() {
 /**
  * `tags` : la liste explicite des étiquettes d'oto-core (`--tags`) ; sans elle, celles du dépôt git qui contient chaque
  * fichier (`listTags`, lue seulement pour un fichier qui déclare un retrait). `json` : un seul objet JSON sur stdout.
+ * `notes` : le dossier des notes, quand `files` sont toutes les migrations du paquet ; `null` pour des fichiers choisis.
+ * @param {{ files: string[], notes?: string | null, tags?: string[] | null, json?: boolean, listTags?: typeof gitTags }} options
  */
-export function checkMigrations({ files, tags = null, json = false, listTags = gitTags }) {
+export function checkMigrations({ files, notes = null, tags = null, json = false, listTags = gitTags }) {
   const missing = files.find((file) => !existsSync(file))
   if (missing) {
     console.error(`check:migrations — fichier introuvable : ${resolve(missing)}`)
@@ -427,5 +431,6 @@ export function checkMigrations({ files, tags = null, json = false, listTags = g
     if (other !== undefined) errors.unshift({ line: 1, rule: 'version-already-used', detail: `le numéro est déjà celui de ${other}` })
     return { file, mentions, errors }
   })
+  if (notes) checkNotes(results, notes)
   return printResults(results, { json })
 }

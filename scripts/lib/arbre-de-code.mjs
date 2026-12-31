@@ -39,7 +39,7 @@ export const estExclu = (path) => EXCLUS.some((r) => r.test(path))
 // le contrôle de secrets de `check:public` la lisent ; aucun type-check, lint ni test n'en dépend. Un changement qui
 // ne touche qu'elle (et des chemins `EXCLUS`) se vérifie par un reçu doc (`scope: "docs"`, contrôle de méthode et
 // de secrets seulement). Liste fermée, pas « tout `.md` » : un `.md` lu par
-// des tests (`packages/plateforme/changelog.d/`, le README des migrations) n'en est pas, ni rien sous
+// des tests (`packages/plateforme/changelog.d/`, les notes des migrations) n'en est pas, ni rien sous
 // `scripts/`, `packages/`, `src/`, `tests/`, `supabase/`, `.github/`, ni `package.json`, ni les hooks.
 export const DOC = [/^(?:\.method|docs|\.claude\/skills|\.claude\/agents)\/.+\.md$/, /^(?:CLAUDE|README)\.md$/]
 export const estDoc = (path) => DOC.some((r) => r.test(path))

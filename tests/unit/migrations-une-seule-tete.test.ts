@@ -1,9 +1,9 @@
 // @vitest-environment node
 // Une seule tête de migrations : deux branches qui ajoutent chacune une migration, fusionnées dans un ordre autre que
 // celui de leurs horodatages, laisseraient une migration rangée avant une autre déjà appliquée chez un hôte. Le test
-// tient trois choses : des horodatages uniques et bien formés ; la liste du README (§ Fichiers), que chaque branche
-// allonge à la fin, dans l'ordre des fichiers, chaque migration non publiée comprise (une migration plus ancienne fusionnée après une plus récente s'y voit
-// à la fin, hors de son rang) ; aucune migration non publiée datée avant la dernière version publiée (`_vX_Y_Z.sql`).
+// tient trois choses : des horodatages uniques et bien formés ; une note par fichier (`notes/`), qui s'ouvre sur son nom,
+// chaque migration non publiée comprise ; aucune migration non publiée datée avant la dernière version publiée (`_vX_Y_Z.sql`). Entre
+// migrations non publiées, l'ordre des fusions ne se lit pas dans les fichiers : le test ne le voit pas.
 import fs from "fs"
 import path from "path"
 import { describe, expect, it } from "vitest"
@@ -24,12 +24,10 @@ describe("migrations : une seule tête", () => {
     expect(stamps.filter((stamp, index) => stamps.indexOf(stamp) !== index)).toEqual([])
   })
 
-  it("le README liste les fichiers dans leur ordre, chacun une fois, et chaque migration non publiée", () => {
-    const readme = fs.readFileSync(path.join(dir, "README.md"), "utf8")
-    const section = readme.slice(readme.indexOf("## Fichiers"), readme.indexOf("\n## ", readme.indexOf("## Fichiers") + 1))
-    const listed = [...section.matchAll(/^- `(\d{14}_[^`]+\.sql)`/gm)].map((match) => match[1])
-    // Les plus anciennes, réunies dans une ligne de base, n'y ont plus d'entrée : l'ordre et l'unicité suffisent pour elles.
-    expect(listed).toEqual([...new Set(listed)].sort())
+  it("chaque note s'ouvre sur le nom de son fichier, chacun une fois, et chaque migration non publiée a la sienne", () => {
+    const notes = fs.readdirSync(path.join(dir, "notes")).sort()
+    const listed = notes.map((note) => /^`(\d{14}_[^`]+\.sql)`/.exec(fs.readFileSync(path.join(dir, "notes", note), "utf8"))?.[1] ?? note)
+    expect(listed).toEqual(notes.map((note) => note.replace(/\.md$/, ".sql")))
     expect(listed.filter((name) => !files.includes(name))).toEqual([])
     const versions = files.filter((name) => VERSION.test(name))
     expect(files.filter((name) => name > versions[versions.length - 1] && !listed.includes(name))).toEqual([])
@@ -39,8 +37,7 @@ describe("migrations : une seule tête", () => {
     const versions = files.filter((name) => VERSION.test(name))
     const last = versions[versions.length - 1]
     expect(last).toBeDefined()
-    // Après la dernière version, les migrations du développement ; avant, rien qui n'appartienne à une version publiée :
-    // la liste du README, dans l'ordre, l'a déjà vérifié pour chaque fichier.
+    // Après la dernière version, les migrations du développement.
     const unpublished = files.filter((name) => name > last)
     expect(unpublished.every((name) => !VERSION.test(name) && name.slice(0, 14) > last.slice(0, 14))).toBe(true)
   })

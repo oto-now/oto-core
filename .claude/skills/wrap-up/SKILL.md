@@ -28,7 +28,7 @@ Ignorer ce qui est déjà évident à la lecture du code ou du changelog.
 | Nouvelle règle / invariant technique | `.method/conventions/<fichier>.md` (section Règles) |
 | Décision d'architecture non-triviale | Le document de conception du sujet, `docs/conception/<sujet>.md` : corps corrigé en place, ligne d'historique datée ; un sujet nouveau part de `.method/templates/conception.tmpl.md` et s'ajoute à `docs/conception/README.md` (`CLAUDE.md § Documents de conception vivants`) |
 | Gotcha / config / commande projet-spécifique | `CLAUDE.md` |
-| Composant / hook / util réutilisable créé | `.method/conventions/component-registry.md` |
+| Composant / hook / util réutilisable créé | `.method/conventions/component-registry/<face>.md` |
 | Nouveau domaine technique récurrent | Nouveau tag : une ligne dans `_index.md` (avec ses **globs**) + le fichier de conventions. Rien d'autre. |
 | Besoin, bug ou question découvert en chemin | Une issue GitHub, avec l'accord du mainteneur (`CLAUDE.md § Issues et stories`) ; un geste réservé au mainteneur : `.method/sprint/status.md` |
 
@@ -72,7 +72,7 @@ Une règle qui en contredit une existante la **remplace** — ne pas laisser les
 1. [CONVENTION] api-patterns.md § Error handling — mapper les codes Supabase vers des messages user
    → vu 3× cette session
 2. [CONCEPTION] docs/conception/noeuds-et-arbre.md § Conception — soft delete via `deleted_at`, impact RLS
-3. [REGISTRY] component-registry.md — `<ConfirmDialog>`, utilisé 3×
+3. [REGISTRY] component-registry/ui.md — `<ConfirmDialog>`, utilisé 3×
 
 **Écartés (one-off) :**
 - Typo dans une migration

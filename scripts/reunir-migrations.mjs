@@ -10,6 +10,10 @@
  * (`oto-platform migrations check`, fichier réuni compris). Refuse, sans rien écrire, une partie dont la copie de `supabase/migrations`
  * diffère. La table des droits du paquet (`packages/plateforme/droits/platform.json`) prend pour `derniere_migration` le
  * fichier réuni : la réunion ne change aucun droit, seulement le nom de la dernière migration.
+ *
+ * Les notes (`packages/plateforme/migrations/notes/`) ne sont pas touchées : celle du fichier réuni s'écrit à la main, d'après
+ * celles des parties, que le script nomme. Son contrôle final ne lit donc que le SQL ; `pnpm check:migrations` refuse
+ * jusqu'à ce que la note soit écrite et celles des parties retirées.
  */
 import { existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -17,6 +21,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { derniereMigration, enJson } from '../packages/plateforme/cli/grants-table.mjs'
 import { run } from '../packages/plateforme/cli/index.mjs'
+import { sqlFiles } from '../packages/plateforme/cli/migrations-sync.mjs'
 import { reunirMigrations } from './lib/reunion-des-migrations.mjs'
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
@@ -53,4 +58,6 @@ if (existsSync(DROITS)) {
   writeFileSync(DROITS, enJson(droits))
   console.log(`packages/plateforme/droits/platform.json : derniere_migration ${droits.derniere_migration}`)
 }
-process.exitCode = await run(['migrations', 'check'])
+process.exitCode = await run(['migrations', 'check', ...sqlFiles(PACKAGE).flatMap((file) => ['--file', join(PACKAGE, file)])])
+const noteDe = (fichier) => `packages/plateforme/migrations/notes/${fichier.replace(/\.sql$/, '.md')}`
+console.log(`Reste à faire : écrire ${noteDe(name)}, d'après ces notes, à retirer ensuite :\n${parts.map((part) => noteDe(part.name)).join('\n')}`)
