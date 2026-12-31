@@ -15,6 +15,7 @@ import {
   orgConnectorAccountForms,
   orgConnectorApplications,
   orgConnectorSeats,
+  orgLimitsView,
   platformPrivateConnectors,
   type Identity,
   type PlatformDb,
@@ -63,7 +64,7 @@ async function partagesDe(db: PlatformDb, identity: Identity, accounts: AccountV
 
 /**
  * Ce que seul un administrateur lit : l'impact du blocage de chaque outil ouvert (ouvert par défaut compris), en une
- * lecture. Plus de capacités : le nombre d'outils n'est plus limité.
+ * lecture.
  */
 async function administration(db: PlatformDb, identity: Identity, connectors: DonneesDesConnecteurs["connectors"]): Promise<DonneesDesConnecteurs["administration"]> {
   const ouverts = connectors.filter((connecteur) => connecteur.state === "active").map(({ connector }) => connector)
@@ -71,11 +72,11 @@ async function administration(db: PlatformDb, identity: Identity, connectors: Do
 }
 
 async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): Promise<DonneesDesConnecteurs> {
-  // Neuf lectures indépendantes, en parallèle (`performance-patterns.md § Data Fetching Performance`). L'annuaire sert au
+  // Dix lectures indépendantes, en parallèle (`performance-patterns.md § Data Fetching Performance`). L'annuaire sert au
   // partage, dans le détail comme dans la fiche d'ajout (« Qui pourra s'en servir »), et à l'attribution d'un siège ; les
   // formulaires comprennent ceux des connecteurs privés de l'organisation. Les sièges lisent les capacités de l'hôte : leur
   // panne ne retire que leur bloc, comme celle des capacités sur l'écran Équipes, dite au journal du serveur.
-  const [accounts, connectors, teams, proprietaires, members, formulaires, sieges, applications, personnalises] = await Promise.all([
+  const [accounts, connectors, teams, proprietaires, members, formulaires, sieges, applications, personnalises, limites] = await Promise.all([
     listOrgAccounts(db, identity),
     listConnectorsForOrg(db, identity),
     listTeams(db, identity),
@@ -88,6 +89,8 @@ async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): 
     }),
     getRequestOrigin().then((origin) => orgConnectorApplications(db, identity, { origin })),
     platformPrivateConnectors(db, identity),
+    // Les capacités, comme sur l'écran Équipes : leur panne ne grise rien, le service refuse quand même.
+    orgLimitsView(db, identity).catch(() => undefined),
   ])
   const administre = isOrgAdmin(identity)
   const [partages, reserve, jamaisPartages] = await Promise.all([
@@ -102,6 +105,7 @@ async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): 
     partages,
     sujets: { equipes: teams.map(({ id, name }) => ({ id, nom: name })), personnes: members.map(({ userId, name }) => ({ id: userId, nom: name })) },
     proprietaires,
+    limites,
     administration: reserve,
     // Le nom proposé d'un connecteur d'organisation (« Pennylane · <organisation> »).
     organisation: identity.org.name,

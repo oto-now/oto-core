@@ -13,14 +13,15 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { FormProvider, useForm, useFormContext } from "react-hook-form"
 import type * as z from "zod/v4"
-import { ACCOUNT_DESCRIPTION_MAX, createAccountSchema, type AgreementAcceptance, type ConnectorAccountForm, type ConnectorProbeInput } from "../../../schemas"
+import { ACCOUNT_DESCRIPTION_MAX, createAccountSchema, limitReached, type AgreementAcceptance, type ConnectorAccountForm, type ConnectorProbeInput } from "../../../schemas"
 import { appelerPlateforme, type ErreurPlateforme } from "../../api/client"
 import { Field, Input } from "../../ds/react/forms"
 import { Alert, Button } from "../../ds/react/primitives"
 import { Textarea } from "../../ds/react/textarea"
 import { useRafraichir } from "../../hote/rafraichir"
+import { LimiteAtteinte } from "../../limites/limite-atteinte"
 import type { SujetsDeRegle } from "../../equipes/types"
-import { nomDuConnecteur, type Nommage, type OutilAAjouter, type ProprietaireDuConnecteur } from "./catalogue-des-connecteurs"
+import { etatDuPlafond, nomDuConnecteur, type Nommage, type OutilAAjouter, type PlafondParProprietaire, type ProprietaireDuConnecteur } from "./catalogue-des-connecteurs"
 import { chargeDeLaSaisie, ChampsDuCompte, saisieDeDepart, type SaisieDesChamps } from "./champs-du-compte"
 import { FonctionsDuConnecteur } from "./fonctions-du-connecteur"
 import { PiedDeLaFiche } from "./pied-de-la-fiche"
@@ -131,6 +132,8 @@ type FormulaireDAjoutProps = {
   nomPropose: string
   /** Ce que le nom proposé lit pour suivre le propriétaire que le partage décide ; absent, le nom reste `nomPropose`. */
   nommage?: Nommage
+  /** Le plafond de connecteurs de l'outil par propriétaire, compté sur les connecteurs de `nommage` ; absent : aucun. */
+  plafond?: PlafondParProprietaire
   /** Le plafond d'outils de l'offre est atteint pour cet outil : la fiche le dit, l'ajout ne part pas. */
   bloque: boolean
   /** À qui partager dès l'ajout, et qui regarde : « Qui pourra s'en servir ». */
@@ -150,7 +153,7 @@ type FormulaireDAjoutProps = {
   signalerLEnvoi?: (enCours: boolean) => void
 }
 
-export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, sujets, moi, administre, annuler, apresAjout, equipe, accord, sansPartage = false, signalerLEnvoi }: FormulaireDAjoutProps) {
+export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, plafond, bloque, sujets, moi, administre, annuler, apresAjout, equipe, accord, sansPartage = false, signalerLEnvoi }: FormulaireDAjoutProps) {
   const rafraichir = useRafraichir()
   const { formulaire } = outil
   const sonde = formulaire?.probe.available === true
@@ -171,6 +174,9 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
   // Avec le partage, c'est lui qui décide du propriétaire ; sans, celui de départ.
   const deduit = sansPartage ? null : proprietaireDuPartage(partage, outil.proprietaires, equipes)
   const nom = nommage && deduit ? nomDuConnecteur(outil, deduit, nommage) : null
+  // Le partage décide du propriétaire, donc du compte : un autre partage peut rouvrir l'ajout, la saisie reste.
+  const etat = plafond && nommage && deduit ? etatDuPlafond(plafond.max, outil.connecteur, deduit, nommage.comptes) : null
+  const auPlafond = limitReached(etat)
   const form = useForm<Saisie>({
     // `raw` : la clé et les réglages, hors du schéma de création, restent dans la saisie rendue.
     resolver: zodResolver(createAccountSchema, undefined, { raw: true }),
@@ -260,6 +266,12 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
   return (
     <FormProvider {...form}>
       <form id={idDuFormulaire} noValidate aria-label={`Ajouter ${outil.libelle}`} onSubmit={(evenement) => void form.handleSubmit(ajouter)(evenement)} className="flex flex-col gap-3">
+        {/* Montée vide : la limite s'annonce quand un partage l'atteint. */}
+        {plafond && (
+          <div role="status" className="contents">
+            {etat && auPlafond && <LimiteAtteinte nom="accounts_per_owner_max" etat={etat} administrateur={administre} lien={plafond.lien} />}
+          </div>
+        )}
         {formulaire && (
           <div className="flex flex-col gap-3" onBlur={essayerSiPrete}>
             <ChampsDuCompte formulaire={formulaire} />
@@ -289,7 +301,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
         {question && (
           <div role="group" aria-label="Ajouter quand même ?" className="flex flex-wrap items-center gap-3">
             <span className="text-sm text-ink">Le test a échoué. Ajouter quand même ?</span>
-            <Button type="button" variant="secondary" disabled={isSubmitting} onClick={(evenement) => void form.handleSubmit(ajouterQuandMeme)(evenement)}>
+            <Button type="button" variant="secondary" disabled={isSubmitting || auPlafond} onClick={(evenement) => void form.handleSubmit(ajouterQuandMeme)(evenement)}>
               Ajouter quand même
             </Button>
           </div>
@@ -300,7 +312,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
           <Button type="button" variant="ghost" onClick={annuler}>
             Annuler
           </Button>
-          <Button type="submit" form={idDuFormulaire} variant="primary" disabled={isSubmitting} aria-busy={isSubmitting}>
+          <Button type="submit" form={idDuFormulaire} variant="primary" disabled={isSubmitting || auPlafond} aria-busy={isSubmitting}>
             {isSubmitting ? "Ajout…" : "Ajouter le connecteur"}
           </Button>
         </PiedDeLaFiche>

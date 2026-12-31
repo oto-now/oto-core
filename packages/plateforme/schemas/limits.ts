@@ -54,6 +54,8 @@ export type OrgLimitsView = {
   connectors: LimitState | null
   /** Par connecteur présent dans `host_seats_max`, et par connecteur à sièges que la source ne nomme pas (`max: null`) ; `{}` sans sièges. */
   hostSeats: Record<string, HostSeatState>
+  /** Le plafond de comptes d'un même connecteur par propriétaire (`accounts_per_owner_max`), sans compte : l'écran Connecteurs compte ceux qu'il lit. Absent : pas de limite. */
+  accountsPerOwnerMax?: number
   raiseUrl: string | null
 }
 

@@ -1197,7 +1197,7 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `details: { reason: "quota", max }`. Même refus par l'API, le MCP et le MCP admin. Baisser une limite
   ne supprime rien : seule la création suivante est refusée.
 - **Écrans** : la page passe `orgLimitsView(db, identity)` à `EcranEquipes` (`limites`) et à
-  `EcranConnecteurs` (`donnees.administration.limites`) ; le geste au plafond est grisé, et un administrateur voit
+  `EcranConnecteurs` (`donnees.limites`, pour tout membre) ; le geste au plafond est grisé, et un administrateur voit
   « Relever la limite », vers `<raiseUrl>?capacity=<nom>` (`raiseUrl` : `https://…` ou un chemin de
   l'hôte, résolu sur l'adresse de l'organisation). `AdressesDuRail.abonnement` ajoute l'écran
   « Abonnement » de l'hôte aux réglages de l'entreprise. `orgLimitsView` rend aussi `hostSeats` : pour chaque connecteur

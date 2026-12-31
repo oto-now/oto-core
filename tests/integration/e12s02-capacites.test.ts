@@ -140,7 +140,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "organisation limits (E12-S02)" 
     const db = fx.as(sam)
     const identity = await resolveIdentity(db, o.host, { userId: sam.id, email: sam.email })
     const teams = await count("teams")
-    limit({ teams_max: teams, members_max: 0 })
+    limit({ teams_max: teams, members_max: 0, accounts_per_owner_max: 0 })
 
     expect(await refusal(createTeam(as("ada").db, as("ada").identity, { name: `Refus ${hex(3)}` }))).toMatchObject({ details: { limit: "teams_max" } })
     expect(await refusal(createTeam(db, identity, { name: `Support ${hex(3)}` }))).toBeNull()
@@ -148,7 +148,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "organisation limits (E12-S02)" 
     expect(await fx.admin`select tool, target, args from platform.journal where org_id = ${o.org.id} and user_id = ${sam.id} and tool = 'limit passed'`).toEqual([
       { tool: "limit passed", target: "teams_max", args: { max: teams, used: teams } },
     ])
-    expect(await orgLimitsView(db, identity)).toMatchObject({ members: null, teams: null, connectors: null })
+    expect(await orgLimitsView(db, identity)).toEqual({ members: null, teams: null, connectors: null, hostSeats: {}, raiseUrl: null })
   })
 
   it("should let one of two concurrent creations pass at the limit minus one (AC-7)", async () => {
@@ -222,6 +222,11 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "organisation limits (E12-S02)" 
 
   it("should read account_owner_kinds and accounts_per_owner_max without counting them in the view: the connectors check them (AC-11, ecran-connecteurs-services)", async () => {
     limit({ account_owner_kinds: ["org"], accounts_per_owner_max: 1, teams_max: 1_000 }, "/billing")
-    expect(await orgLimitsView(as("ada").db, as("ada").identity)).toMatchObject({ members: null, connectors: null, raiseUrl: "/billing" })
+    expect(await orgLimitsView(as("ada").db, as("ada").identity)).toMatchObject({ members: null, connectors: null, accountsPerOwnerMax: 1, raiseUrl: "/billing" })
+    // Sans autre limite comptée, le plafond se dit aussi ; sans valeur, la clé manque.
+    limit({ accounts_per_owner_max: 0 })
+    expect(await orgLimitsView(as("ada").db, as("ada").identity)).toMatchObject({ teams: null, accountsPerOwnerMax: 0 })
+    limit({ members_max: 1_000 })
+    expect(await orgLimitsView(as("ada").db, as("ada").identity)).not.toHaveProperty("accountsPerOwnerMax")
   })
 })
