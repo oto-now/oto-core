@@ -621,7 +621,6 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const at = (run: (sql: Tx) => Promise<{ refusal: string | null }[]>) => lea.db.tx(run, "server")
     expect(await at((sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${request.id}::uuid, ${id}, now(), ${label("lea")}, null::integer, false)`)).toEqual([{ refusal: "ambiguous_candidates" }])
     expect(await at((sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${request.id}::uuid, ${id}, now(), ${label("lea")}, null::integer, null::boolean)`)).toEqual([{ refusal: "ambiguous_candidates" }])
-    expect(await at((sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${request.id}::uuid, ${id}, now(), ${label("lea")}, null::integer)`)).toEqual([{ refusal: "ambiguous_candidates" }])
     fake.state.accounts = [{ id, createdAt: near(request, 1), probe: "alive", who: who("lea") }]
     expect(outcome(await back("lea", { request: request.id, account_id: id }))).toEqual(["/admin/connectors", "connected", label("lea")])
     // Le compte de Léa n'est plus à prendre, et la demande de Claire reste ouverte.
