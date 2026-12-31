@@ -16,7 +16,7 @@ sans étape de build, sous licence MIT.
 | `api/` | `@otomata_tech/oto_platform/api` | Route handlers `/api/platform/*` : adaptateurs des services |
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
-| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement et leur compte (`agreements read`, `agreements count`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
+| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement et leur compte (`agreements read`, `agreements count`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) ; activation d'un connecteur dans une organisation (`connectors activate`) |
 | `cli/operator.mjs` | `@otomata_tech/oto_platform/operator` | Gestes d'un opérateur, dans un script de l'hôte qui déclare ses connecteurs : supprimer une organisation, oublier une personne, en révoquant leurs autorisations chez les tiers (`deleteOrganization`, `forgetPerson`) ; exporter une organisation ou une personne avec la liste de ses envois (`exportOrganization`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
@@ -992,6 +992,11 @@ registerConnectors(definitions, {
   crée l'organisation, sous de nouveaux identifiants. Les personnes déjà connues de l'instance y entrent simples
   membres, sauf celles que `--admin <email>` nomme ; ni lien public, ni compte connecté, ni accès de l'équipe de
   l'instance n'est repris. Prévoir environ 700 Mo de mémoire pour 200 000 blocs.
+- **Activer un connecteur par script** : `pnpm exec oto-platform connectors activate <nom> --org <slug> --by <email>
+  --declaration <module>` dit ce qui serait fait ; `--apply` active, comme `POST admin/connectors/<nom>/activation`. `<module>`
+  est un fichier à vous, qui appelle `registerConnectors` et réexporte `activatingConnector` de `/server` ; en TypeScript,
+  avec `NODE_OPTIONS="--import tsx"`. `--by` : un membre de l'équipe plateforme, avec un accès en cours à l'organisation.
+  Demande `PLATFORM_ADMIN_DATABASE_URL` et `PLATFORM_DATABASE_URL`.
 - **Purge d'une version de connecteur privé** (un secret écrit par erreur dans une définition) : `pnpm exec oto-platform
   private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` dit ce qui serait purgé ;
   `--yes --by <email>` remplace son document, et celui de ses copies au même contenu, par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version

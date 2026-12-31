@@ -32,6 +32,7 @@ const COMMANDS: [string, string[]][] = [
   ["agreements count", ["agreements", "count", "--by", "staff@example.test", "--connector", "essai", "--version", "1"]],
   ["access count", ["access", "count"]],
   ["private-connector purge-version", ["private-connector", "purge-version", "--org", "acme", "--namespace", "essai", "--version", "1", "--by", "staff@example.test"]],
+  ["connectors activate", ["connectors", "activate", "essai", "--org", "acme", "--by", "staff@example.test", "--declaration", "hote.mjs"]],
 ]
 
 describe("the command line bundled by a host in one module, away from the package", () => {
