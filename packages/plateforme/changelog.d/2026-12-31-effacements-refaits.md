@@ -1,0 +1,2 @@
+### Hosts
+- CLI: after restoring a backup, `oto-platform erasures replay --since <day> --until <instant>` lists the erasures and access withdrawals the restored database lacks and prints a fingerprint; `--yes --by <email> --expect <fingerprint>`, with one `--confirm` per organisation or person, redoes them. What needs a person (access rules, content given to a person or a team, deleted teams, secrets) is named, not changed. An organisation or a person whose accounts hold a third-party authorization is refused, unless `--accept-unrevoked`.

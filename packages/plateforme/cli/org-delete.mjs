@@ -129,7 +129,7 @@ export function usageLines(org, usage) {
  * @param {Bucket} store
  * @param {string} orgId
  */
-async function orgKeys(store, orgId) {
+export async function orgKeys(store, orgId) {
   return [...(await store.list(`${orgId}/`)), ...(await store.list(`${TRANSIT_PREFIX}${orgId}/`))]
 }
 

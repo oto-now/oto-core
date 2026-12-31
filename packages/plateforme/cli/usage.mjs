@@ -31,10 +31,11 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform connectors activate <nom> [--db-url <url>] --org <slug> --by <email> --declaration <module> [--apply]
         oto-platform grants check [--strict]
         oto-platform erasures send [--db-url <url>]
+        oto-platform erasures replay [--db-url <url>] --since <AAAA-MM-JJ> --until <instant> [--list <id>] [--skip <clé ou motif> …] [--reviewed <n°> …] [--without-storage] [--accept-unrevoked] [--yes --by <email> --expect <empreinte> [--confirm <nom> …]]
 
   Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, transit purge,
   origins forget, agreements read, agreements count, org, access, private-connector purge-version,
-  connectors activate, erasures send)
+  connectors activate, erasures send, erasures replay)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -319,5 +320,5 @@ ${ERASURES_USAGE}
 
   -h, --help  cette aide
 
-Codes de sortie : 0 succès, 1 copie, migration, préparation, build, secret, rechiffrement, purge, envoi, suppression, export ou import refusé,
+Codes de sortie : 0 succès, 1 copie, migration, préparation, build, secret, rechiffrement, purge, envoi, suppression, export, import ou rejeu refusé,
 2 usage incorrect (adresse de la base refusée comprise) ; grants check a les siens, ci-dessus.`

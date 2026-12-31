@@ -5,8 +5,8 @@
  * compte réel de connecteur et rechiffrement du coffre après une rotation (connecteurs-et-comptes), purge du journal et des retours au-delà de la rétention de l'hôte
  * (pseudonymisation), purge des fichiers en transit échus (fichiers-et-stockage), email groupé des commentaires
  * (parcours 5.4), lecture du journal des accords (connecteurs-et-comptes), suppression, export et import d'une organisation (administration-et-cellule), contrôle des droits du paquet en base
- * (base-et-portabilite, `grants check`, codes propres : `grants-check.mjs`), dépôt des effacements hors de la base
- * (base-et-portabilite).
+ * (base-et-portabilite, `grants check`, codes propres : `grants-check.mjs`), dépôt des effacements hors de la base et leur
+ * rejeu après une restauration (base-et-portabilite).
  *
  * `run(argv)` rend le code de sortie : 0 succès, 1 copie ou migration refusée, préparation, build, envoi ou suppression
  * en échec, 2 usage incorrect. Appelée par `bin.mjs` (le `bin` du paquet) et par les scripts `migrations:sync`
@@ -16,7 +16,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { adminDbUrl } from './admin-url.mjs'
-import { ERASURES_COMMANDS, runErasures } from './erasures-command.mjs'
+import { ERASURES_COMMANDS, ERASURES_OPTIONS, erasuresProblem, runErasures } from './erasures-command.mjs'
 import { checkMigrations } from './migrations-check.mjs'
 import { sqlFiles, syncMigrations } from './migrations-sync.mjs'
 import { taskDbUrl } from './server-task.mjs'
@@ -66,6 +66,7 @@ const OPTIONS = {
   declaration: { type: 'string' },
   apply: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
+  ...ERASURES_OPTIONS,
 }
 // Options de chaque sous-commande : celle d'une autre y est une option inconnue.
 const COMMANDS = {
@@ -156,6 +157,8 @@ function parse(argv, env) {
   if (command === 'private-connector' && values.yes && !values.by) throw new UsageError('« private-connector purge-version --yes » attend --by <email>')
   if (command === 'connectors' && !(connector && values.org && values.by && values.declaration)) throw new UsageError('« connectors activate » attend <nom>, --org <slug>, --by <email> et --declaration <module>')
   if (command === 'storage' && !values.origin?.every((origin) => URL.canParse(origin) && new URL(origin).origin === origin)) throw new UsageError('« storage check » attend --origin <https://adresse de l’application>, sans chemin ni barre finale')
+  const problem = command === 'erasures' ? erasuresProblem(subcommand, values) : null
+  if (problem) throw new UsageError(problem)
   if (command === 'widgets' && (!values.views || !values.out)) throw new UsageError('« widgets build » attend --views <dossier> et --out <fichier>')
   // Une commande à connexion d'administration : celle qui admet --db-url (`admin-url.mjs`), sauf les tâches du serveur.
   if (!subcommands[subcommand].includes('db-url')) return { command, subcommand, ...values }
