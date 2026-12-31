@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261231110000_platform_revocation_du_client",
+  "derniere_migration": "20261231130000_platform_revocation_du_client",
   "roles": [
     "PUBLIC",
     "anon",
@@ -1095,12 +1095,6 @@
     "platform.lexicon_rebuild(uuid)": {},
     "platform.lexicon_sync()": {},
     "platform.lexicon_words(text)": {},
-    "platform.link_hosted_account(uuid,text,timestamp with time zone,text)": {
-      "platform_server": ["EXECUTE"]
-    },
-    "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer)": {
-      "platform_server": ["EXECUTE"]
-    },
     "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer,boolean)": {
       "platform_server": ["EXECUTE"]
     },

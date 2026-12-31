@@ -35,6 +35,8 @@ type ListedPerson = {
   role: InvitationRole
   status: "active" | "pending"
   teams: string[]
+  /** De l'équipe plateforme, chez un client : le badge de l'écran Équipes, dit aussi à l'assistant. */
+  platform_team?: true
 }
 
 /**
@@ -90,7 +92,7 @@ const slugsOf = (teams: readonly RosterTeam[], ids: readonly string[]) =>
 
 function personLine(person: ListedPerson): string {
   const who = person.name ? `${person.name}${person.email ? ` <${person.email}>` : ""}` : (person.email ?? person.member_id)
-  return `- ${who} · ${person.role} · ${person.status} · teams: ${person.teams.length > 0 ? person.teams.join(", ") : "none"}`
+  return `- ${who} · ${person.role} · ${person.status}${person.platform_team ? " · platform team" : ""} · teams: ${person.teams.length > 0 ? person.teams.join(", ") : "none"}`
 }
 
 async function list(context: FunctionContext, offset: number): Promise<FunctionOutput> {
@@ -106,6 +108,7 @@ async function list(context: FunctionContext, offset: number): Promise<FunctionO
     role: member.role,
     status: "active",
     teams: slugsOf(roster.teams, member.teams.map((team) => team.id)),
+    ...(member.platformTeam ? { platform_team: true as const } : {}),
   }))
   const pending = invitations
     .map((invitation): ListedPerson => ({
@@ -134,7 +137,7 @@ export const memberList = defineFunction({
   class: "read",
   origin: "paquet",
   description:
-    "Lists the members of the organisation and the people pending their first sign-in, each with member_id, email, name, role (admin or member), status (active or pending) and teams (slugs), by pages of 100. Reserved to the administrators and the team leads; a lead sees the emails of the members of their teams only, and the pending people of their teams. In French: membres, personnes, annuaire.",
+    "Lists the members of the organisation and the people pending their first sign-in, each with member_id, email, name, role (admin or member), status (active or pending) and teams (slugs), by pages of 100; platform_team marks a member who belongs to the platform team, not to the organisation (its absence proves nothing). Reserved to the administrators and the team leads; a lead sees the emails of the members of their teams only, and the pending people of their teams. In French: membres, personnes, annuaire.",
   schema: memberListArgsSchema,
   examples: [{}],
   refusals: ["A member who is neither an administrator nor a team lead: refused."],

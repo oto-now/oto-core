@@ -104,7 +104,7 @@ async function ensurePersonalSpace(ctx, privateId) {
     parent_id: privateId,
     path: `private/${handle}`,
     title: 'Privé',
-    summary: 'Votre espace privé, visible de vous seul.',
+    summary: 'Votre espace privé. Les autres membres ne le voient pas, sauf ce que vous partagez.',
     owner_kind: 'user',
     owner_user_id: ctx.e2eUser.id,
   })
@@ -112,7 +112,7 @@ async function ensurePersonalSpace(ctx, privateId) {
     parent_id: space,
     path: `private/${handle}/contexte`,
     title: 'Contexte',
-    summary: 'Ce que votre assistant lit à chaque conversation ; vous seul le recevez.',
+    summary: 'Ce que votre assistant lit à chaque conversation.',
   })
 }
 

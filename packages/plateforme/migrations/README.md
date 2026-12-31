@@ -1174,7 +1174,15 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   `comment_digest_person_reads(commentaires)`, qui a marqué lu chaque commentaire tel qu'il est écrit, au rôle du serveur seul, en session sans
   personne. Additive, aucune ligne réécrite. **Elle s'applique avant que le nouveau code serve** : sans elle, l'accueil et les
   commentaires d'une page ne se lisent pas. Le paquet précédent marche avec, sauf `org export`, qui refuse une table inconnue. Rollback dans le fichier.
-- `20261231110000_platform_revocation_du_client.sql` (non publiée) : une révocation faite par le client bloque toute ouverture
+- `20261231110000_platform_retrait_anciennes_liaisons.sql` (retrait déclaré, plus lu depuis v3.6.0) : retire les signatures à
+  quatre et à cinq paramètres de `link_hosted_account`, gardées pour les paquets d'avant ; celle à six reste, inchangée.
+  Aucune ligne lue ni écrite. Un paquet d'avant la 3.6.0 ne lie plus de compte sur cette base. 5 s d'attente d'un verrou
+  au plus. Rollback dans le fichier.
+- `20261231120000_platform_texte_de_l_espace_prive.sql` (non publiée) : le résumé d'un espace privé et celui de son Contexte ne
+  disent plus « vous seul ». `ensure_private_space` re-versionnée (même signature, mêmes privilèges), et les résumés restés mot
+  pour mot l'ancien texte, brouillons compris ; aucune date ne bouge. Indépendante du paquet, avant comme après. Rollback dans
+  le fichier.
+- `20261231130000_platform_revocation_du_client.sql` (non publiée) : une révocation faite par le client bloque toute ouverture
   d'accès de l'équipe plateforme (`platform_access_blocks`), jusqu'à `allow_platform_access` ; retirer ou rétrograder une
   personne ferme ses accès. Reprend les révocations d'avant, sauf où un accès a été ouvert depuis. À appliquer avant le
   paquet, dont l'écran des accès échoue sans elle ; le paquet précédent continue de servir, sauf `org export`, qui refuse

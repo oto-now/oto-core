@@ -190,7 +190,7 @@ ADDED.push("second_factor_orgs_select_none")
 // Les organisations de l'équipe plateforme et les connecteurs qui lui sont fermés et ses anciens (`20261229101500`) : trois lectures fermées,
 // écrites par l'outillage et la migration seuls.
 ADDED.push("platform_orgs_select_none", "former_platform_staff_select_none", "staff_closed_connectors_select_none")
-// Le blocage posé par une révocation du client (`20261231110000`) : lu de l'équipe plateforme et des administrateurs, écrit par la base seule.
+// Le blocage posé par une révocation du client (`20261231130000`) : lu de l'équipe plateforme et des administrateurs, écrit par la base seule.
 ADDED.push("platform_access_blocks_select_staff_admin")
 // Les jetons de confirmation déjà pris (`20261229133900`) : une lecture fermée (`false`) ; ses trois fonctions, au rôle du serveur,
 // la touchent seules.
