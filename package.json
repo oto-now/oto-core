@@ -73,7 +73,7 @@
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.1",
-    "@otomata_tech/connectors": "github:oto-now/connectors#8530f162532e9a32d795a58faf7b882e185e4c2a&path:/ts",
+    "@otomata_tech/connectors": "github:oto-now/connectors#10ec7f84caf68d7c1060c716deecb3366d842c2b&path:/ts",
     "@playwright/test": "^1",
     "@tailwindcss/postcss": "^4",
     "@testing-library/jest-dom": "^6",
