@@ -349,7 +349,7 @@ function JamaisPartages({ donnees }: { donnees: DonneesDesConnecteurs }) {
  * sur le seul connecteur de la personne apparu depuis le départ (`PartageAuRetour`).
  */
 function Retour({ donnees, moi, ici, issue }: { donnees: DonneesDesConnecteurs; moi: string; ici: string; issue: IssueDuConsentement["issue"] }) {
-  const miens = donnees.accounts.filter((compte) => estAMoi(compte, moi)).map(({ id, connector }) => ({ id, connector }))
+  const miens = donnees.accounts.filter((compte) => estAMoi(compte, moi)).map(({ id, connector, ownerOnlyShare }) => ({ id, connector, ownerOnlyShare }))
   return <PartageAuRetour issue={issue} miens={miens} ici={ici} />
 }
 

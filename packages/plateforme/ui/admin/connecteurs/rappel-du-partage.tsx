@@ -3,7 +3,9 @@
 // Le rappel de l'hôte avant de partager un compte personnel (`droits-d-acces.md` § Rappel avant un partage) : le service
 // refuse la règle tant que la personne ne l'a pas confirmé (`needs_confirmation`, raison `sharing_notice`) et rend le texte
 // au nom du bénéficiaire. Tout partage posé par l'écran Connecteurs passe ici : le détail, l'ajout, le retour du tiers.
+// La même question avertit, avant tout envoi, de ce qu'ouvre la gestion donnée à toute l'organisation (`orgManageWarning`).
 import { useCallback, useState } from "react"
+import { orgManageWarning, type AccountLevelName, type AccountRuleSubject } from "../../../schemas"
 import { appelerPlateforme } from "../../api/client"
 import { ConfirmDialog } from "../../ds/react/confirm-dialog"
 import { Button } from "../../ds/react/primitives"
@@ -38,8 +40,16 @@ function texteDuRappel(details: Readonly<Record<string, unknown>> | undefined): 
   return typeof notice === "object" && notice !== null && "fr" in notice && typeof notice.fr === "string" ? notice.fr : null
 }
 
-/** Pose une règle de compte (`POST admin/account-rules`) ; un rappel de l'hôte se montre d'abord. `null` : la personne a renoncé. */
-export async function poserLaRegle(corps: object, demander: DemanderLeRappel) {
+/** Le corps de `POST admin/account-rules`, déjà validé par `setAccountRuleSchema`. */
+export type RegleDeCompte = { accountId: string; subject: AccountRuleSubject; level: AccountLevelName }
+
+/**
+ * Pose une règle de compte (`POST admin/account-rules`) ; l'avertissement de la gestion donnée à toute l'organisation, puis
+ * un rappel de l'hôte, se montrent d'abord. `null` : la personne a renoncé. `ownerOnlyShare` : celui du compte (`AccountView`).
+ */
+export async function poserLaRegle(corps: RegleDeCompte, demander: DemanderLeRappel, ownerOnlyShare?: boolean) {
+  const avertissement = orgManageWarning(corps, ownerOnlyShare)
+  if (avertissement && !(await demander(avertissement.fr))) return null
   const poser = (confirme: object) => appelerPlateforme({ methode: "POST", ressource: "admin/account-rules", corps: { ...corps, ...confirme } })
   const reponse = await poser({})
   const texte = texteDuRappel(reponse.erreur?.details)

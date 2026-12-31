@@ -45,6 +45,7 @@ import { keepDeclaredConnector } from "./declaration"
 import { accessAsk, agreementIn, requireAgreement, spaceOf, type TermsOrigin } from "./agreement"
 import { askedOf, pendingTerms } from "./agreement-pending"
 import { accountMode, creatableModes, isSimulatedConnector, modeLabel } from "./modes"
+import { sharedByOwnerOnly } from "./owner-only-share"
 import { closedToStaff, isClosedToCaller } from "./staff-closed"
 
 /**
@@ -322,6 +323,7 @@ export function accountView(row: AccountRow, level: AccountLevel, names: Readonl
     ...(outdated ? { outdated } : {}),
     ...(accountsNeverShared(row.connector) ? { neverShared: true as const } : {}),
     ...(row.owner_kind === "user" && sharingNoticeOf(row.connector) ? { sharingNotice: true as const } : {}),
+    ...(row.owner_kind === "user" && sharedByOwnerOnly(row.connector) ? { ownerOnlyShare: true as const } : {}),
     secret: { fields: row.secret_fields, updatedAt: row.secret_updated_at },
     settings: row.settings,
     statusReason: row.status_reason,

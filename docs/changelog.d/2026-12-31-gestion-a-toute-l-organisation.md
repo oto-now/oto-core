@@ -1,0 +1,4 @@
+## [2026-12-31] — Connecteurs : avertir avant de donner la gestion d'un compte à toute l'organisation
+**Quoi :** l'écran avertit et demande confirmation avant l'envoi ; `add_account_rule` rend le même texte dans sa réponse. Aucun droit ne change.
+**Pourquoi :** chaque membre peut alors partager le compte et en retirer les partages (hébergé : seulement en retirer) ; rien ne le disait.
+**Fichiers :** `packages/plateforme/schemas/{rules,connectors,index}.ts`, `packages/plateforme/server/connectors/accounts.ts`, `packages/plateforme/mcp/admin/tools/connector.ts`, `packages/plateforme/ui/admin/connecteurs/{rappel-du-partage,partage-du-connecteur,partage-a-l-ajout,partage-au-retour,formulaire-d-ajout,detail-du-connecteur,ecran-connecteurs}.tsx`, `docs/conception/droits-d-acces.md`, `tests/integration/components/ecran-connecteurs.test.tsx`, `tests/integration/partage-par-sa-personne.test.ts`, `tests/unit/mcp-admin-connectors.test.ts`

@@ -219,7 +219,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
     const dire = (quoi: string, erreur: ErreurPlateforme | undefined) => erreur && suites.push(`${quoi} : ${refusDuConnecteur(erreur)}`)
     const pose = charge ? await appelerPlateforme({ methode: "POST", ressource: `${adresse}/secret`, corps: charge }) : null
     dire("Sa clé n'est pas posée", pose?.erreur)
-    suites.push(...(await poserLePartage(id, partage, demander, deduit)).echecs)
+    suites.push(...(await poserLePartage({ id }, partage, demander, deduit)).echecs)
     if (description.trim()) dire("Sa description n'est pas enregistrée", (await appelerPlateforme({ methode: "PATCH", ressource: adresse, corps: { description: description.trim() } })).erreur)
     if (sonde && pose && !pose.erreur) dire("Il n'a pas été testé", (await appelerPlateforme({ methode: "POST", ressource: `${adresse}/probe`, corps: {} })).erreur)
     rafraichir()

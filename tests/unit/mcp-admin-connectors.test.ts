@@ -591,6 +591,21 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
       expect(await rules()).toHaveLength(0)
       expect((await claire.connector({ ...share, confirm: true })).text).toBe("team Conseil now has read on account Compte de Claire.")
       expect(await rules()).toHaveLength(1)
+      // La gestion à toute l'organisation : l'avertissement du compte hébergé, avant la confirmation comme une fois la règle posée.
+      const role = (value: string) => seed.admin`update platform.members set role = ${value} where org_id = ${admin.orgs.acme.id} and user_id = ${admin.persons.claire.id}`
+      undo.push(() => role("member"))
+      await role("admin")
+      const manage = { ...share, subject: "org", level: "manage" }
+      const en = "Every member will be able to remove the shares of this account; only its owner will be able to share it."
+      const warning = { fr: "Chaque membre pourra retirer les partages de ce compte ; seule la personne du compte pourra le partager.", en }
+      const asked = await claire.connector(manage)
+      expect(asked.text).toBe(["The whole organisation will be able to read everything.", en, NOTHING("shared")].join("\n"))
+      expect(asked.structured?.warning).toEqual(warning)
+      expect(await rules()).toHaveLength(1)
+      const set = await claire.connector({ ...manage, confirm: true })
+      expect(set.text).toBe(`organisation ${admin.orgs.acme.name} now has manage on account Compte de Claire. ${en}`)
+      expect(set.structured?.warning).toEqual(warning)
+      await seed.admin`delete from platform.access_rules where account_id = ${id} and subject_org`
       // Un texte à accepter : confirmer ne suffit plus, et l'adresse est celle de l'organisation.
       registerConnectors([hostedConnector("noticed")], { agreement: AGREEMENT })
       await seed.admin`update platform.accounts set linked_id = 'acc-notice', linked_at = now() where id = ${id}`
@@ -661,6 +676,27 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
       expect((await rules({ op: "add_account_rule", subject: "inherit", level: "read" })).text).toBe("subject must be org, team:<slug> or user:<email>.")
       expect(await orgRules()).toEqual([])
       expect(codes(journal)).toEqual([null, null, null, null, "not_found", "invalid_arguments"])
+    })
+
+    it("should warn, in the answer that gives the management to the whole organisation and in no other, with the text of the Connectors screen", async () => {
+      restoreVentesRules()
+      const { connector } = await session()
+      const set = (subject: string, level: string) => connector({ op: "add_account_rule", account: "Mail Ventes", subject, level })
+      const organisation = `organisation ${admin.orgs.acme.name}`
+      const warned = await set("org", "manage")
+      expect(warned.text).toBe(`${organisation} now has manage on account Mail Ventes. Every member will be able to share this account with others and remove their shares.`)
+      expect(warned.structured).toMatchObject({
+        rules: [{ subject: organisation, level: "manage", previous: null }],
+        warning: {
+          fr: "Chaque membre pourra partager ce compte avec d'autres et retirer leurs partages.",
+          en: "Every member will be able to share this account with others and remove their shares.",
+        },
+      })
+      for (const other of [await set("org", "sensitive"), await set("team:conseil", "manage")]) {
+        expect(other.isError).toBe(false)
+        expect(other.text).not.toContain("Every member")
+        expect(other.structured).not.toHaveProperty("warning")
+      }
     })
 
     it("should read the rules of an account beyond one page of the database (supabase-patterns.md § Error Handling)", async () => {
