@@ -12,7 +12,7 @@ import { registerOrgLimits, resolveIdentity, type Identity, type PlatformDb } fr
 import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme/server/files/memory"
 import { fileReadUrl } from "../../packages/plateforme/server/files/address"
 import { requestFileUpload } from "../../packages/plateforme/server/files/service"
-import { objectKey } from "../../packages/plateforme/server/files/store"
+import { transitKey } from "../../packages/plateforme/server/files/store"
 import { readCallerBytes } from "../../packages/plateforme/server/files/caller-file"
 import {
   completeTransitUpload,
@@ -194,8 +194,8 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     expect({
       ...expired,
       rowPurged: (await fx.admin`select id from platform.files where id = ${id}`).length,
-      objectPurged: !memory.objects.has(objectKey(o.org.id, id)),
-      otherKept: memory.objects.has(objectKey(o.org.id, other.id)),
+      objectPurged: !memory.objects.has(transitKey(o.org.id, id)),
+      otherKept: memory.objects.has(transitKey(o.org.id, other.id)),
     }).toEqual({ read: "not_found", engine: "not_found", freed: "%PDF-echu".length, rowKept: 1, rowPurged: 0, objectPurged: true, otherKept: true })
   })
 
@@ -213,7 +213,7 @@ describe.skipIf(!sqlConfigured || pending)(sqlConfigured && !pending ? SUITE : `
     expect({
       ...counted,
       freed: await used("claire"),
-      objectGone: !memory.objects.has(objectKey(o.org.id, id)),
+      objectGone: !memory.objects.has(transitKey(o.org.id, id)),
       accepted: await attach(),
     }).toEqual({ claire: start + 9, ada: start + 9, refused: "too_large", freed: start, objectGone: true, accepted: "ok" })
   })

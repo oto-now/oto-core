@@ -109,7 +109,7 @@ Ces deux obligations sont la **trace** de « réutiliser avant de créer » (`.m
 | Règle technique manquante ou fausse | Fichier du tag dans `.method/conventions/` (globs : `_index.md`), et sa fiche |
 | Point de contrôle absent de la review | `.method/checklists/code-review.md` |
 | Story acceptée alors qu'elle était floue | `.method/checklists/story-ready.md` |
-| Composant recréé au lieu de réutilisé | `.method/conventions/component-registry.md` |
+| Composant recréé au lieu de réutilisé | `.method/conventions/component-registry/<face>.md` |
 | Règle de travail globale / gotcha projet | `CLAUDE.md` |
 | Contexte de l'erreur (incident, date, chantier) | Commentaire de l'issue, entrée de `docs/changelog.d/` |
 

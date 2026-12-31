@@ -271,6 +271,33 @@ export function revocableConsentConnector(name = "crm"): ConnectorView {
   }
 }
 
+/** L'hôte qu'admet le connecteur de test dont l'adresse de connexion vient de l'application : la règle que la base tient aussi. */
+export const LOGIN_HOST = "^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\\.(?:sandbox|develop|scratch|demo|patch|free|trailblaze))?\\.my\\.salesforce\\.com$"
+
+/**
+ * Le connecteur à consentement de test dont chaque organisation a son hôte chez le tiers : l'adresse de connexion est un
+ * réglage saisi avec l'application, l'API part de l'adresse que rend le jeton (`instance_url`), l'identité dit
+ * l'organisation du tiers.
+ */
+export function addressedConsentConnector(name = "crm"): ConnectorView {
+  const base = consentConnector(name)
+  return {
+    ...base,
+    baseUrl: "{instance_url}/services/data",
+    settings: [{ name: "login_url", label: "Login URL", type: "url", host: LOGIN_HOST }],
+    auth: {
+      ...base.auth,
+      kind: "oauth2_user",
+      authorizeUrl: "{login_url}/services/oauth2/authorize",
+      tokenUrl: "{login_url}/services/oauth2/token",
+      pkce: "S256",
+      identity: { url: "{login_url}/services/oauth2/userinfo", path: "preferred_username", scopes: ["id"], subject: "user_id", organization: "organization_id" },
+      revoke: { url: "{login_url}/services/oauth2/revoke", token: "refresh_token", clientAuth: "none" },
+      fromToken: ["instance_url"],
+    } as ConnectorView["auth"],
+  }
+}
+
 /** Les droits exigés de chaque fonction du connecteur de test à niveaux, par nom court. */
 const FUNCTION_SCOPES: Record<string, string[]> = {
   get_company: ["contacts.read"],

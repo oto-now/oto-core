@@ -333,5 +333,6 @@ export async function run(argv) {
   }
   const files = options.file ?? sqlFiles(PACKAGE_MIGRATIONS).map((file) => join(PACKAGE_MIGRATIONS, file))
   const tags = options.tags?.split(',').map((tag) => tag.trim())
-  return checkMigrations({ files, tags, json: options.json === true })
+  const notes = options.file ? null : join(PACKAGE_MIGRATIONS, 'notes')
+  return checkMigrations({ files, notes, tags, json: options.json === true })
 }

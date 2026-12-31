@@ -33,6 +33,8 @@ import { accountMode } from "./modes"
 import { accountMarker, keyRefuser, type CredentialUse, type MarkRemedy } from "./account-marker"
 import type { ConnectWhere } from "./connect-link"
 import { reconnectRefuser, reconnectSaid } from "./consent-accounts"
+import { loginSettings } from "./consent-address"
+import { changedSince } from "./consent-application"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
 import { linkedIdOf } from "./linked-id"
 import { forgetAfterEntry, requireUnmarkedSession } from "./session-login"
@@ -224,7 +226,8 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
           probe: { available: probe !== null && auth.kind !== "session", balance: definition.probe?.balance !== undefined, ...(probe !== null && testedOnAccountOnly(auth) ? { accountOnly: true as const } : {}) },
           ...(declared?.translatedDescription && fields.length > 0 ? { description: declared.translatedDescription } : {}),
           fields,
-          settings: (definition.settings ?? []).map((setting) => (setting.type === "choice" ? { ...setting, choices: [...setting.choices] } : { ...setting })),
+          // L'adresse de connexion d'un consentement se saisit avec l'application, jamais avec un compte.
+          settings: (auth.kind === "user_consent" ? [] : (definition.settings ?? [])).map((setting) => (setting.type === "choice" ? { ...setting, choices: [...setting.choices] } : { ...setting })),
         },
       ]
     })
@@ -238,7 +241,7 @@ export function missingField(declared: DeclaredAccess, present: readonly string[
 }
 
 /** Ce qu'un consentement ouvre : le connecteur vu par le moteur, l'application de l'hôte, ou celle que tient l'organisation (`held`). */
-type ConsentOpening = { definition: DeclaredAccess["definition"]; application: ConsentApplication | null; held?: HeldApplication }
+type ConsentOpening = { definition: DeclaredAccess["definition"]; auth?: DeclaredAccess["auth"]; application: ConsentApplication | null; held?: HeldApplication }
 
 /** Une application partie ou périmée pendant un échange de jeton : dite sous le verrou, refusée une fois qu'il est rendu. */
 const APPLICATION_LOST = "application_lost"
@@ -256,10 +259,11 @@ const APPLICATION_LOST = "application_lost"
  * jamais avec l'ancienne, et une application retirée arrête l'échange.
  */
 async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: ConsentOpening, row: SecretRow | undefined): Promise<() => Promise<AccountCredential>> {
-  const { definition, held } = opening
+  const { definition, held, auth } = opening
   const application = held ? await inTransaction(db, "consent: OAuth application", held.read, "server") : opening.application
   if (typeof application === "string") throw await held?.unavailable()
   if (!application) throw applicationMissing(definition.label)
+  const settings = auth?.kind === "user_consent" ? loginSettings(auth, application) : {}
   const { account, own } = remedy
   if (!row?.secret) throw await remedy.refuse(`Account « ${account.label} » is not connected yet.`)
   const ciphertext = row.secret
@@ -282,6 +286,8 @@ async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: Consen
     const reread = async (sql: Tx, { read }: HeldApplication) => {
       const found = await read(sql)
       if (typeof found === "string") throw new PlatformError("not_enabled", `The OAuth application of ${definition.label} is ${found}.`, { reason: APPLICATION_LOST })
+      // Une autre adresse que celle de l'ouverture : l'appel est parti pour l'ancienne, aucun jeton neuf n'y va.
+      if (found.address !== application.address) throw changedSince(`The OAuth application of ${definition.label}`, "application_changed")
       consent.application = found
     }
     // Le refus nomme les administrateurs, qu'il lit en base : une fois le verrou et sa transaction rendus.
@@ -289,7 +295,13 @@ async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: Consen
       if (held && isPlatformError(error) && error.details?.reason === APPLICATION_LOST) throw await held.unavailable()
       throw error
     }
-    const tokens: AccountCredential["tokens"] = { ...store, exclusive: (boundMs, run) => store.exclusive(boundMs, run).catch(lost) }
+    // L'appel part vers l'adresse lue à l'ouverture : un jeton rangé depuis pour une autre adresse n'y est jamais envoyé.
+    const read = async () => {
+      const kept = await store.read()
+      if (held && application.address !== undefined) await inTransaction(db, "consent: OAuth application", (sql) => reread(sql, held), "server").catch(lost)
+      return kept
+    }
+    const tokens: AccountCredential["tokens"] = { ...store, read, exclusive: (boundMs, run) => store.exclusive(boundMs, run).catch(lost) }
     const consent: ConsentCredential = {
       application,
       refreshToken: secret.fields.refresh_token ?? null,
@@ -309,7 +321,7 @@ async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: Consen
         return remedy.refuse(reconnectSaid(definition.name, account.label, reason, own))
       },
     }
-    return { fields: {}, settings: {}, tokens, consent, mark }
+    return { fields: {}, settings, tokens, consent, mark }
   }
 }
 

@@ -238,7 +238,7 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
   private_connector_applications: ["client_id", "client_secret_ciphertext", "secret_origin"],
   // L'application OAuth de l'organisation chez un tiers (`20261231090000`) : écrite pour un administrateur
   // (`setOrgOauthApplication`), son groupe et ses adresses viennent de la déclaration de l'hôte.
-  org_oauth_applications: ["client_id", "client_secret_ciphertext", "revocation_group", "bound_to"],
+  org_oauth_applications: ["client_id", "client_secret_ciphertext", "revocation_group", "bound_to", "address", "provider_org_id"],
   // L'ouverture d'un connecteur (`20261231090000`), écrite pour l'équipe plateforme (`openConnector`).
   connector_openings: ["application", "domains"],
 }

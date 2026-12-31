@@ -57,7 +57,7 @@ function originColumns(origin: FileOrigin) {
  * La ligne `pending` d'un envoi (AC-a3, 5), sous le quota lu dans la même transaction, sous le verrou de l'organisation :
  * la demande de l'écran, l'envoi par le serveur du dépôt par lien (lot f, `storeFile`) et la demande d'un fichier en
  * transit, dont l'échéance part de l'horloge de la base. Rend son identifiant, son échéance (nulle pour un fichier joint)
- * et où son objet s'écrit.
+ * et où son objet s'écrit : sous `transit/` pour un fichier en transit (`fileKey`).
  */
 export async function insertPending(db: PlatformDb, identity: Identity, file: PendingFile): Promise<{ id: string; expiresAt: string | null; transitObject: boolean }> {
   const quota = await orgStorageQuota(identity.org)
@@ -66,8 +66,8 @@ export async function insertPending(db: PlatformDb, identity: Identity, file: Pe
     const expiry = file.nodeId === null ? sql`now() + make_interval(hours => ${file.transitHours})` : sql`null`
     const origin = originColumns(file.origin)
     const [row] = await sql<{ id: string; expires_at: string | null; transit_object: boolean }[]>`
-      insert into platform.files (org_id, node_id, name, mime, size, status, created_by, expires_at, origin_kind, origin_function, origin_ctx, copied_from)
-      values (${identity.org.id}, ${file.nodeId}, ${file.name}, ${file.mime}, ${file.size}, 'pending', ${identity.user.id}, ${expiry},
+      insert into platform.files (org_id, node_id, name, mime, size, status, created_by, expires_at, transit_object, origin_kind, origin_function, origin_ctx, copied_from)
+      values (${identity.org.id}, ${file.nodeId}, ${file.name}, ${file.mime}, ${file.size}, 'pending', ${identity.user.id}, ${expiry}, ${file.nodeId === null},
               ${origin.kind}, ${origin.fn}, ${origin.ctx}, ${origin.copiedFrom})
       returning id, to_json(expires_at) #>> '{}' as expires_at, transit_object`
     return { id: row.id, expiresAt: row.expires_at, transitObject: row.transit_object }

@@ -229,6 +229,27 @@ describe("réunion des migrations d'une version", () => {
     expect(merged.split("\n-- ====")[0]).toContain("\n-- retrait: platform.orgs.name ; plus lu depuis v1.8.0\n")
   })
 
+  // Le script trouve sa racine par son emplacement : copié avec la CLI, il réunit dans un dossier jetable.
+  it("should pass its own check without the note of the merged file, keep those of the parts and name both", () => {
+    const at = fs.mkdtempSync(path.join(dir, "reunion-"))
+    for (const source of ["scripts/reunir-migrations.mjs", "scripts/lib/reunion-des-migrations.mjs", "packages/plateforme/cli"]) {
+      fs.cpSync(path.join(root, source), path.join(at, source), { recursive: true })
+    }
+    const migrations = path.join(at, "packages/plateforme/migrations")
+    const part = "20261120090000_platform_items"
+    fs.mkdirSync(path.join(migrations, "notes"), { recursive: true })
+    fs.mkdirSync(path.join(at, "supabase/migrations"), { recursive: true })
+    fs.writeFileSync(path.join(migrations, `${part}.sql`), first)
+    fs.writeFileSync(path.join(migrations, `notes/${part}.md`), "note\n")
+    const args = ["scripts/reunir-migrations.mjs", "--version", "1.9.0", "--horodatage", "20261122090000", `${part}.sql`]
+    const result = spawnSync(process.execPath, args, { cwd: at, encoding: "utf8", env })
+    expect(result.status, result.stdout + result.stderr).toBe(0)
+    expect(result.stdout).toContain("écrire packages/plateforme/migrations/notes/20261122090000_v1_9_0.md")
+    expect(result.stdout).toContain(`packages/plateforme/migrations/notes/${part}.md`)
+    expect(fs.readdirSync(migrations).sort()).toEqual(["20261122090000_v1_9_0.sql", "notes"])
+    expect(fs.readdirSync(path.join(migrations, "notes"))).toEqual([`${part}.md`])
+  })
+
   it("should refuse a malformed version or part name", () => {
     expect(() => reunirMigrations({ version: "v1.9.0", parts })).toThrow("version « v1.9.0 » : attendu X.Y.Z")
     expect(() => reunirMigrations({ version: "1.9.0", parts: [{ name: "retrait.sql", sql: first }] })).toThrow("« retrait.sql » : attendu <horodatage>_<sujet>.sql")

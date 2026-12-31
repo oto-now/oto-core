@@ -1,7 +1,7 @@
 # Tableaux
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-30
+- **Dernière révision** : 2026-12-31
 
 ## Résumé
 
@@ -101,6 +101,7 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - **Pas de `.max` Zod sur le CSV de `table.import`** (HN-E10S01-20) : il rendrait `invalid_arguments` au lieu de `too_large`, qui dit d'envoyer par morceaux.
 - **Pas d'`enum` déduit, pas de date mois d'abord** (HN-E10S01-3, HN-E10S01-9) : la déduction sur un échantillon se trompe trop souvent ; les organisations de la V1 écrivent les dates jour d'abord.
 - **Une clé répétée dans un appel fusionne, et le dit** (2026-10-06) : écarté, le refus de l'appel entier, règle de l'import CSV et correctif d'oto 1 ; écartée aussi, la fusion muette d'avant, qui comptait les lignes envoyées et non les lignes écrites. Une contradiction sur une colonne reste refusée : la fusion ne choisit jamais entre deux valeurs.
+- **Pas de type liste** (2026-12-31) : un journal de longueur libre se tient dans un second tableau, une ligne par entrée. Exemple, une file d'appels : le tableau des contacts, et celui des appels (contact, date, auteur, issue). L'ajout est une création de ligne, atomique avec `create_only` ; le compte par jour ou par auteur se lit par `table.aggregate`, avec `where` et `group_by`. Écarté : une colonne liste, avec ses opérations d'ajout et de retrait et un comptage par élément à apprendre à chaque lecteur.
 - **Calcul dans le service plutôt qu'en SQL** (E07-S01 N6) : la colonne d'état et les types sont propres à chaque tableau ; la borne de 5 000 lignes garde le coût.
 
 ## Sécurité et confidentialité
@@ -132,3 +133,4 @@ Aucune.
 - 2026-11-27 : libellé déclaré d'une colonne (`label`), affiché par l'écran à la place du nom (#225) — demandé par JB dans l'issue.
 - 2026-11-30 : tout import qui crée un tableau tire le libellé de chaque colonne de l'en-tête du fichier (`inferTable`) ; la grille de l'écran d'un tableau montre ses en-têtes en casse de phrase, les autres tableaux du design system gardent la mono capitales — décidé par JB (source : arbitrage relayé par le pilote du lot).
 - 2026-12-30 : la fusion d'une clé répétée dans un `table.write` est dans le code ; l'import CSV garde son refus des doublons (source : ticket du chantier).
+- 2026-12-31 : pas de type liste, un second tableau suffit (#50) — décidé par le responsable du dépôt.

@@ -275,6 +275,7 @@
         },
         "platform_server": {
           "INSERT": [
+            "address",
             "application_id",
             "client_id",
             "origin",
@@ -282,6 +283,7 @@
             "terms_agreement_id"
           ],
           "SELECT": [
+            "address",
             "application_id",
             "client_id",
             "secret_origin",
@@ -634,6 +636,7 @@
         },
         "platform_server": {
           "INSERT": [
+            "address",
             "bound_to",
             "client_id",
             "client_secret_ciphertext",
@@ -643,14 +646,18 @@
             "revocation_group"
           ],
           "SELECT": [
+            "address",
             "client_id",
             "client_secret_ciphertext",
+            "provider_org_id",
             "revocation_group"
           ],
           "UPDATE": [
+            "address",
             "bound_to",
             "client_id",
             "client_secret_ciphertext",
+            "provider_org_id",
             "revocation_group"
           ]
         }
@@ -1081,6 +1088,9 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.keep_hosted_account(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.keep_provider_organization(uuid,text)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.keep_transit_file(uuid,uuid)": {
