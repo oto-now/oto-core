@@ -91,6 +91,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       } finally {
         await my.admin`delete from platform.platform_orgs where org_id = ${orgId}`
         await my.admin`delete from platform.members where org_id = ${orgId} and user_id = ${my.staffUser.id}`
+        // Retirer une personne des membres ferme aussi son accès en cours (`members_close_accesses`) : les essais suivants entrent par lui.
+        await my.admin`insert into platform.platform_grants (org_id, user_id, granted_by, reason) values (${orgId}, ${my.staffUser.id}, ${my.staffUser.id}, 'essai')`
       }
     })
 
