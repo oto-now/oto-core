@@ -56,6 +56,7 @@ const OPTIONS = {
   contact: { type: 'string' },
   request: { type: 'string' },
   'public-key': { type: 'string' },
+  'lift-block': { type: 'boolean' },
   in: { type: 'string' },
   prefix: { type: 'string' },
   name: { type: 'string' },
@@ -81,7 +82,7 @@ const COMMANDS = {
     export: ['db-url', 'org', 'out', 'by', 'public-key', 'reason', 'request', 'contact', 'private-space', 'dry-run', 'without-storage'],
     import: ['db-url', 'in', 'org', 'prefix', 'name', 'admin', 'by', 'yes', 'without-storage'],
   },
-  access: { open: ['db-url', 'org', 'email', 'reason', 'by', 'yes'], date: ['db-url', 'by', 'yes'], leave: ['db-url', 'email', 'by', 'yes'], 'own-org': ['db-url', 'org', 'by', 'yes'], count: ['db-url'] },
+  access: { open: ['db-url', 'org', 'email', 'reason', 'by', 'yes'], allow: ['db-url', 'org', 'request', 'by', 'yes'], date: ['db-url', 'by', 'yes'], leave: ['db-url', 'email', 'by', 'yes'], 'own-org': ['db-url', 'org', 'lift-block', 'by', 'yes'], count: ['db-url'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
   connectors: { activate: ['db-url', 'org', 'by', 'declaration', 'apply'] },
   grants: { check: ['strict'] },
@@ -142,6 +143,7 @@ function parse(argv, env) {
   if (command === 'org' && values.yes && !values.by) throw new UsageError(`« org ${subcommand} --yes » attend --by <email>`)
   if (command === 'org' && subcommand === 'import' && (!values.in || !values.prefix)) throw new UsageError('« org import » attend --in <dossier> et --prefix <préfixe>')
   if (command === 'access' && subcommand === 'open' && (!values.org || !values.email || !values.reason?.trim())) throw new UsageError('« access open » attend --org <slug>, --email <collègue> et --reason <motif>')
+  if (command === 'access' && subcommand === 'allow' && (!values.org || !values.request?.trim())) throw new UsageError('« access allow » attend --org <slug> et --request <référence de la demande écrite du client>')
   if (command === 'access' && subcommand === 'leave' && !values.email) throw new UsageError('« access leave » attend --email <collègue qui part>')
   if (command === 'access' && subcommand === 'own-org' && !values.org) throw new UsageError('« access own-org » attend --org <slug>')
   if (command === 'access' && values.yes && !values.by) throw new UsageError(`« access ${subcommand} --yes » attend --by <email>`)

@@ -94,6 +94,12 @@ function action(props: EcranEquipesProps) {
   return undefined
 }
 
+/** Qui, retiré par un administrateur du client, bloque l'équipe Oto : ses membres, actuels ou passés, qui ont une place. */
+function retraitsQuiBloquent(resultat: Resultat<PlatformAccessOverview> | undefined): string[] {
+  if (!resultat?.data?.decides) return []
+  return resultat.data.addedByStaff.filter((membre) => membre.via === "staff").map((membre) => membre.userId)
+}
+
 function Contenu(props: EcranEquipesProps & { reglages: ReglagesDesListes }) {
   const { onglet, moi, nomOrganisation, Lien, reglages } = props
   const adresseAvec = (autres: Partial<ReglagesDesListes>) => props.hrefDOnglet(onglet, autres)
@@ -104,7 +110,7 @@ function Contenu(props: EcranEquipesProps & { reglages: ReglagesDesListes }) {
   return (
     <OngletMembres
       nomOrganisation={nomOrganisation}
-      moi={moi}
+      moi={{ ...moi, retraitsQuiBloquent: moi.estAdmin ? retraitsQuiBloquent(props.accesPlateforme) : [] }}
       membres={props.membres}
       invitations={props.invitations}
       optionsDInvitation={props.optionsDInvitation}

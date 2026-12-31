@@ -216,5 +216,6 @@ export const LEFT = {
   file_removals: 'file technique du stockage',
   erased_files: 'traces techniques de fichiers effacés',
   node_favorites: 'les favoris de chacun, que personne d’autre ne voit',
+  platform_access_blocks: 'la fermeture de la porte à l’équipe de cette instance, à refaire sur la nouvelle',
   platform_orgs: 'marque interne de l’équipe qui exploite le service',
 }

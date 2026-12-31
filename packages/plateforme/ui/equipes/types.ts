@@ -2,7 +2,13 @@ import type { InvitationRole } from "../../schemas"
 import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
 
 /** Ce que l'écran sait de qui le regarde, tiré de l'identité par la page de l'hôte. */
-export type Moi = { userId: string; estAdmin: boolean; equipesDirigees: string[] }
+export type Moi = {
+  userId: string
+  estAdmin: boolean
+  equipesDirigees: string[]
+  /** Les membres de l'équipe Oto, actuelle ou passée, dont le retrait, ou la perte du rôle d'administrateur, par qui regarde la bloque (posé par l'écran). */
+  retraitsQuiBloquent?: readonly string[]
+}
 
 /** Les liens d'un onglet : le composant de lien de l'hôte, et l'adresse de l'onglet (« Réessayer »). */
 export type Navigation = { Lien: LienDeLHote; ici: string }

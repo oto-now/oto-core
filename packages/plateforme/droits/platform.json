@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261231125000_platform_adresse_d_une_application_oauth",
+  "derniere_migration": "20261231130000_platform_revocation_du_client",
   "roles": [
     "PUBLIC",
     "anon",
@@ -693,6 +693,9 @@
         }
       }
     },
+    "platform.platform_access_blocks": {
+      "authenticated": ["SELECT"]
+    },
     "platform.platform_grants": {
       "colonnes": {
         "authenticated": {
@@ -912,6 +915,9 @@
     "platform.accounts_reset_terms()": {},
     "platform.accounts_settle_terms()": {},
     "platform.accounts_update_guard()": {},
+    "platform.allow_platform_access(uuid)": {
+      "authenticated": ["EXECUTE"]
+    },
     "platform.application_holders(uuid)": {
       "platform_server": ["EXECUTE"]
     },
@@ -927,6 +933,7 @@
     "platform.attach_terms_agreement(uuid,uuid,boolean,boolean)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.block_platform_access(uuid,uuid,text)": {},
     "platform.block_search_text(text,text,jsonb,text)": {
       "authenticated": ["EXECUTE"]
     },
@@ -1126,6 +1133,7 @@
       "authenticated": ["EXECUTE"]
     },
     "platform.members_cleanup()": {},
+    "platform.members_close_accesses()": {},
     "platform.members_entry_serialized()": {},
     "platform.members_identity_copy()": {},
     "platform.members_profile_on_arrival()": {},
@@ -1210,9 +1218,12 @@
     "platform.pending_hosted_releases(text)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.platform_access_blocked(uuid)": {},
     "platform.platform_access_directory(uuid)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.platform_grants_block()": {},
+    "platform.platform_grants_closed()": {},
     "platform.platform_grants_guard()": {},
     "platform.platform_grants_identity_copy()": {},
     "platform.platform_staff_departure()": {},

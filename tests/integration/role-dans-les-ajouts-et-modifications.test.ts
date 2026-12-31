@@ -135,11 +135,12 @@ describe.skipIf(!sqlConfigured || pending)(suite, () => {
     }
     const revoke = (id: string, by: SeededPerson) => (sql: Tx) =>
       sql`update platform.platform_grants set revoked_at = now(), revoked_by = ${by.id} where id = ${id} and revoked_at is null returning id`
-    const first = await open()
+    await seed.admin`delete from platform.platform_access_blocks where org_id = ${org.id}`
+    // Ouverts tous deux avant la révocation d'Ada, qui bloque ensuite toute ouverture.
+    const [first, second] = [await open(), await open()]
     expect(await attempt(lea, revoke(first, lea), session)).toBe(0)
     expect(await seed.admin`select revoked_at from platform.platform_grants where id = ${first}`).toEqual([{ revoked_at: null }])
     expect(await attempt(ada, revoke(first, ada), session)).toBe(1)
-    const second = await open()
     expect(await attempt(rita, revoke(second, rita), session)).toBe(1)
     expect(await seed.admin`select revoked_by from platform.platform_grants where id in ${seed.admin([first, second])} order by revoked_by = ${ada.id} desc`).toEqual([
       { revoked_by: ada.id },

@@ -15,9 +15,14 @@ import { ConfirmDialog } from "../ds/react/confirm-dialog"
 import { Button } from "../ds/react/primitives"
 import { Dialog } from "../ds/react/dialog"
 
+/** L'effet immédiat des deux gestes qui bloquent l'équipe Oto, que l'écran des membres ne montre pas (`members_close_accesses`). */
+const accesFerme = (nom: string) => `Si un accès de ${nom} est en cours, il se ferme aussi.`
+
 type DialogueDeRetraitProps = {
   nom: string
   soi: boolean
+  /** Une personne de l'équipe Oto, actuelle ou passée : la retirer bloque l'équipe. */
+  bloque?: boolean
   nomOrganisation: string
   open: boolean
   onRenoncer: () => void
@@ -25,7 +30,7 @@ type DialogueDeRetraitProps = {
 }
 
 /** À la largeur d'un `Dialog` (`md`) : le geste nomme l'organisation, que les 400 px de `sm` ne tenaient pas à côté d'« Annuler ». */
-export function DialogueDeRetrait({ nom, soi, nomOrganisation, open, onRenoncer, onConfirmer }: DialogueDeRetraitProps) {
+export function DialogueDeRetrait({ nom, soi, bloque = false, nomOrganisation, open, onRenoncer, onConfirmer }: DialogueDeRetraitProps) {
   return (
     <ConfirmDialog
       open={open}
@@ -45,8 +50,36 @@ export function DialogueDeRetrait({ nom, soi, nomOrganisation, open, onRenoncer,
           <>
             <p>{`${nom} n'aura plus accès à ${nomOrganisation}, ni à ses équipes ni aux contenus qu'on lui partageait. Ses pages personnelles sont conservées, mais plus personne ne les voit.`}</p>
             <p>Pour revenir, il faudra l&apos;inviter à nouveau.</p>
+            {bloque && (
+              <>
+                <p>{`${nom} est ou a été de l'équipe Oto : après ce retrait, l'équipe Oto ne pourra plus s'ouvrir d'accès depuis oto.now sans votre autorisation.`}</p>
+                <p>{accesFerme(nom)}</p>
+              </>
+            )}
           </>
         )}
+      </div>
+    </ConfirmDialog>
+  )
+}
+
+type DialogueDeRetrogradationProps = Pick<DialogueDeRetraitProps, "nom" | "nomOrganisation" | "open" | "onRenoncer" | "onConfirmer">
+
+/** Ôter le rôle d'administrateur à une personne de l'équipe Oto, actuelle ou passée : cela bloque l'équipe, donc se confirme ; tout autre changement de rôle part sans question. */
+export function DialogueDeRetrogradation({ nom, nomOrganisation, open, onRenoncer, onConfirmer }: DialogueDeRetrogradationProps) {
+  return (
+    <ConfirmDialog
+      open={open}
+      size="md"
+      onCancel={onRenoncer}
+      title={`Retirer à ${nom} le rôle d'administrateur ?`}
+      confirmLabel="Retirer le rôle d'administrateur"
+      onConfirm={onConfirmer}
+    >
+      <div className="flex flex-col gap-2">
+        <p>{`${nom} restera membre de ${nomOrganisation}, sans les droits d'administrateur.`}</p>
+        <p>{`${nom} est ou a été de l'équipe Oto : après ce changement, l'équipe Oto ne pourra plus s'ouvrir d'accès depuis oto.now sans votre autorisation.`}</p>
+        <p>{accesFerme(nom)}</p>
       </div>
     </ConfirmDialog>
   )

@@ -302,6 +302,7 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   )
   await admin`insert into platform.admin_journal (org_id, user_id, method) values (${b.id}, ${people.b.id}, 'tools/call')`
   await admin`insert into platform.platform_orgs (org_id) values (${b.id})`
+  await admin`insert into platform.platform_access_blocks (org_id, blocked_by, origin, lifted_at) values (${b.id}, ${people.b.id}, 'access', now())`
   await fx.seedCtxJournal({ id: b.id }, people.b, [{ tool: `${b.prefix}_read`, target: MARKERS.page.path }])
   await admin`insert into platform.connector_activations (org_id, connector, state, activated_by) values (${b.id}, 'mail', 'active', ${people.b.id})`
   const account = await one(
