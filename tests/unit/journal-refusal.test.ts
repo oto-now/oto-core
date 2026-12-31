@@ -11,7 +11,7 @@ import { registerConnectors } from "../../packages/plateforme/server/connectors/
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import type { Identity } from "../../packages/plateforme/server/identity"
 import { failedEntry, openedEntry } from "../../packages/plateforme/server/journal"
-import { pagesTouched } from "../../packages/plateforme/server/journal-access"
+import { pagesTouched, writesInPage } from "../../packages/plateforme/server/journal-access"
 import { hidesContent } from "../../packages/plateforme/server/journal-rows"
 import { isOldRefusal, keepsRefusedContent, refusalOf } from "../../packages/plateforme/server/journal-refusal"
 import { connectDeps } from "../helpers/mcp"
@@ -200,5 +200,23 @@ describe("a line read by someone else than its author", () => {
     // Un contenu gardé, ou une page que rien ne dit ; une page nommée se juge ensuite sur les droits du lecteur, en base.
     expect(hidesContent({ userId: "ada", handle: "ada" }, line, args) || pagesTouched({ tool: "call", ...line, args }) === null).toBe(hidden)
     expect(hidesContent({ userId: "lea", handle: "lea" }, line, args)).toBe(false)
+  })
+})
+
+describe("the calls whose content is what they write in a page", () => {
+  const CONTENT = ["comment", "file", "node", "table", "upload"]
+  it("should name every one of them: a new function counts as writing until it is said not to", () => {
+    const writing = catalogFunctions().filter((fn) => fn.origin === "paquet" && CONTENT.includes(fn.connector) && writesInPage({ tool: "call", target: fn.name, is_error: false }))
+    expect(writing.map((fn) => fn.name).sort()).toEqual(["file.keep", "node.import_tree", "node.write_many", "table.claim", "table.delete_rows", "table.import", "table.release", "table.write", "upload.link"])
+    expect(writesInPage({ tool: "call", target: "node.removed_since", is_error: false })).toBe(true)
+  })
+
+  it.each([
+    ["write", "ventes/a", false, true],
+    ["write", "ventes/a", true, false],
+    ["read", "ventes/a", false, false],
+    ["call", "member.list", false, false],
+  ])("should judge the tool %s on %s, refused %s: %s", (tool, target, is_error, writes) => {
+    expect(writesInPage({ tool, target, is_error })).toBe(writes)
   })
 })
