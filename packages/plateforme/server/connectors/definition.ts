@@ -411,7 +411,7 @@ export type ConnectorOutput = {
   readonly strip?: readonly string[]
   /** Clés gardées d'un objet embarqué, par le chemin de l'objet, après `strip` et avant `projection` ; absent, il fait échouer l'appel. */
   readonly keep?: Readonly<Record<string, readonly string[]>>
-  /** Les chemins de `keep` dont l'objet peut manquer. */
+  /** Les chemins de `keep` dont l'objet peut manquer, de premier niveau ; exige `projection`. */
   readonly keepOptional?: readonly string[]
   readonly projection?: readonly string[]
   /** La forme d'un enregistrement, que la fabrique écrit ; ignorée par le moteur. */
