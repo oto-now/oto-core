@@ -3,6 +3,7 @@
 // destination. Un texte que ses chemins d'arrivée rendent trop long est refusé à mesure, et la main rendue aux autres
 // requêtes. Fichier à part d'`import.ts`, pour la borne de 300 lignes. Sans lui, un arbre importé citerait sa source.
 import { readPageMarkdown } from "../../schemas/blocks-render"
+import type { FileSources } from "../../schemas/sources"
 import type { TreeImportArgs } from "../../schemas/tree-transfer"
 import type { FunctionContext } from "../catalog/define"
 import { PlatformError } from "../errors"
@@ -78,6 +79,22 @@ function exactly(run: Run, value: string): string | null {
   if (!value.includes("/")) return null
   const relative = run.plan.relink(value)
   return relative !== null && run.paths.has(relative) ? (destinationOf(run, relative) ?? run.args.parent) : null
+}
+
+/**
+ * Les sources d'une page importée : une page de l'arbre à son chemin d'arrivée ; toute autre telle qu'écrite, jugée par
+ * l'écriture. Celle d'une racine qu'on déverse est laissée : elle n'est pas créée.
+ */
+export function sourcesAt(run: Run, sources: FileSources): FileSources {
+  const entries = sources.entries.flatMap((entry) => {
+    if (entry.target.kind !== "page") return [entry]
+    const { path: written } = entry.target
+    const relative = run.paths.has(written) ? written : run.plan.relink(written)
+    if (relative === null || !run.paths.has(relative)) return [entry]
+    const path = destinationOf(run, relative)
+    return path === null ? [] : [{ ...entry, target: { ...entry.target, path } }]
+  })
+  return { entries, left: sources.left + sources.entries.length - entries.length }
 }
 
 /** Un lien laissé tel quel, au rapport ; au-delà de `ORPHANS_MAX`, le rapport le dit une fois et n'en garde plus. */

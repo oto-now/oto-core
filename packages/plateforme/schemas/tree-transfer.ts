@@ -9,8 +9,10 @@ import { tableHeaderSchema } from "./tables"
 /** Le nom et la version du format pivot : un import refuse tout autre format qu'il ne sait pas lire. */
 export const TREE_FORMAT = "oto-tree"
 export const TREE_FORMAT_VERSION = 1
-/** La version qui porte l'origine des contenus (`origin`) ; l'import lit les deux, l'export écrit la première. */
+/** La version qui porte l'origine des contenus (`origin`), que l'export n'écrit pas. */
 export const TREE_FORMAT_VERSION_ORIGINS = 2
+/** La version qui porte les sources des pages (`sources`), écrite seulement quand il y en a une ; l'import lit les trois. */
+export const TREE_FORMAT_VERSION_SOURCES = 3
 
 /** Racines au plus par export, nœuds au plus par arbre exporté ou importé. */
 export const TREE_ROOTS_MAX = 20
@@ -145,6 +147,19 @@ const pivotRowSchema = z.strictObject({
 
 export type PivotRow = z.infer<typeof pivotRowSchema>
 
+const pivotSourceFields = { label: z.string().optional(), date: z.string().optional() }
+
+/**
+ * Une source d'une page : une page de l'arbre, par son chemin dans `nodes` et la clé d'un bloc, ou une adresse. Leurs bornes
+ * se jugent à l'écriture, qui laisse et compte une entrée refusée : ici, elles refuseraient tout le fichier.
+ */
+const pivotSourceSchema = z.union([
+  z.strictObject({ path: z.string(), key: z.string().optional(), ...pivotSourceFields }),
+  z.strictObject({ url: z.string(), ...pivotSourceFields }),
+])
+
+export type PivotSource = z.infer<typeof pivotSourceSchema>
+
 const pivotNodeSchema = z.strictObject({
   /** Relatif : le nom de sa racine, puis le chemin sous elle (`sav`, `sav/fiches/garantie`). */
   path: nodePathSchema,
@@ -155,6 +170,8 @@ const pivotNodeSchema = z.strictObject({
   blocks: z.array(pivotBlockSchema).optional(),
   table: z.strictObject({ header: tableHeaderSchema, rows: z.array(pivotRowSchema) }).optional(),
   origin: contentOriginSchema.optional(),
+  /** Les sources d'une page ou d'une procédure, celles seulement que l'export lit et qui voyagent. */
+  sources: z.array(pivotSourceSchema).min(1).max(20).optional(),
 })
 
 export type PivotNode = z.infer<typeof pivotNodeSchema>
@@ -174,7 +191,7 @@ export type PivotFile = z.infer<typeof pivotFileSchema>
 
 export const treePivotSchema = z.strictObject({
   format: z.literal(TREE_FORMAT),
-  version: z.union([z.literal(TREE_FORMAT_VERSION), z.literal(TREE_FORMAT_VERSION_ORIGINS)]),
+  version: z.union([z.literal(TREE_FORMAT_VERSION), z.literal(TREE_FORMAT_VERSION_ORIGINS), z.literal(TREE_FORMAT_VERSION_SOURCES)]),
   exported_at: z.string(),
   /** L'organisation source : son slug, son adresse, et le préfixe de ses outils, que l'import remplace dans les textes. */
   source: z.strictObject({ org: z.string(), origin: z.string().optional(), prefix: z.string().optional() }),
@@ -183,7 +200,9 @@ export const treePivotSchema = z.strictObject({
   nodes: z.array(pivotNodeSchema).max(TREE_NODES_MAX),
   files: z.array(pivotFileSchema).max(TREE_FILES_MAX).optional(),
 }).superRefine((pivot, issues) => {
-  if (pivot.version === TREE_FORMAT_VERSION_ORIGINS) return
+  const cites = pivot.nodes.findIndex((node) => node.sources !== undefined && (pivot.version < TREE_FORMAT_VERSION_SOURCES || node.kind === "table"))
+  if (cites >= 0) issues.addIssue({ code: "custom", path: ["nodes", cites], message: "sources needs version 3 of the format, on a page or a procedure" })
+  if (pivot.version >= TREE_FORMAT_VERSION_ORIGINS) return
   const at = pivot.nodes.findIndex((node) => node.origin !== undefined || node.table?.rows.some((row) => row.origin !== undefined))
   if (at >= 0) issues.addIssue({ code: "custom", path: ["nodes", at], message: "origin needs version 2 of the format" })
 })

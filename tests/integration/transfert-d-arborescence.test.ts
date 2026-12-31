@@ -127,7 +127,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const output = await exportTree({ paths: [root] })
     expect(output.data).toMatchObject({ format: "json", nodes: 4, roots: [{ path: root, name: root }], orphans: [{ from: `${root}/fiches`, to: "ventes" }] })
     // Dite à chaque export, qu'une page ait une source ou non : elle n'apprend rien.
-    expect(output.text).toContain("The sources that pages cite do not travel yet.")
+    expect(output.text).toContain("Sources you cannot read do not travel.")
     const answer = await memory.fetch(String(output.data?.url))
     const pivot = treePivotSchema.parse(JSON.parse(await answer.text()))
     expect(pivot.nodes.map((node) => node.path)).toEqual([root, `${root}/fiches`, `${root}/fiches/retour`, `${root}/suivi`])

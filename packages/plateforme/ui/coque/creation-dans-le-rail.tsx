@@ -153,13 +153,13 @@ export function useMenuDeCreation(prefixe: string, pris: ReadonlySet<string>, mo
   const rafraichir = useRafraichir()
   const [etat, setEtat] = useState<{ enCours: boolean; erreur: string | null }>({ enCours: false, erreur: null })
   const [importation, setImportation] = useState<{ cible: CibleDeCreation; fichier: File | null } | null>(null)
-  // Les éléments gardés en texte d'un `.md` importé, dits tant que sa page est l'adresse ouverte. `vue` : l'adresse
+  // Les éléments gardés en texte et les sources laissées d'un `.md` importé, dits tant que sa page est l'adresse ouverte. `vue` : l'adresse
   // ouverte au dernier rendu ; quand elle change pour une autre que la page, l'état part (un retour arrière ne le
   // réaffiche pas).
-  const [conserves, setConserves] = useState<{ adresse: string; nombre: number; vue: string } | null>(null)
+  const [conserves, setConserves] = useState<{ adresse: string; texte: string; vue: string } | null>(null)
   const courante = useAdresseCourante(prefixe)
   if (conserves !== null && conserves.vue !== courante) setConserves(courante === conserves.adresse ? { ...conserves, vue: courante } : null)
-  const nombreConserve = conserves !== null && conserves.adresse === courante ? conserves.nombre : 0
+  const annonceDeLImport = conserves !== null && conserves.adresse === courante ? conserves.texte : ""
   // Un second choix pendant l'envoi ne crée pas un second nœud.
   const envoi = useRef(false)
 
@@ -189,7 +189,9 @@ export function useMenuDeCreation(prefixe: string, pris: ReadonlySet<string>, mo
   function importe(fait: ImportFait) {
     setImportation(null)
     const adresse = `${prefixe}${fait.chemin}`
-    setConserves(fait.conserves > 0 ? { adresse, nombre: fait.conserves, vue: courante } : null)
+    const laissees = fait.sourcesLaissees ?? 0
+    const texte = [...(fait.conserves > 0 ? [IMPORT.conserves(fait.conserves)] : []), ...(laissees > 0 ? [IMPORT.sourcesLaissees(laissees)] : []), ...(fait.enTeteGarde ? [IMPORT.enTeteGarde] : [])].join(", ")
+    setConserves(texte === "" ? null : { adresse, texte, vue: courante })
     naviguer(adresse)
     rafraichir()
   }
@@ -209,11 +211,11 @@ export function useMenuDeCreation(prefixe: string, pris: ReadonlySet<string>, mo
     ],
     retour: (
       <>
-        <RetourDeCreation annonce={etat.enCours ? CREATION.enCours : nombreConserve > 0 ? IMPORT.conserves(nombreConserve) : ""} erreur={etat.erreur} />
+        <RetourDeCreation annonce={etat.enCours ? CREATION.enCours : annonceDeLImport} erreur={etat.erreur} />
         {/* L'encart se voit, l'annonceur le dit : `note`, pas une seconde région de statut montée pleine. */}
-        {nombreConserve > 0 && (
+        {annonceDeLImport !== "" && (
           <Alert tone="review" role="note">
-            {IMPORT.conserves(nombreConserve)}
+            {annonceDeLImport}
           </Alert>
         )}
         {importation && (

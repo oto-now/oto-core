@@ -116,12 +116,24 @@ function textWithoutSources(text: string): string {
   }
 }
 
+/**
+ * Les opérations d'une écriture dont l'en-tête se partage entre plusieurs : un fichier importé arrive en morceaux, du dernier
+ * au premier, sans bloc d'ancrage. Jugé sur le texte entier ; ce qui porte un en-tête à masquer perd le texte de chaque morceau.
+ */
+function withoutSplitHeader(ops: readonly unknown[]): readonly unknown[] {
+  const isPiece = (op: unknown): op is Record<string, unknown> & { text: string } => isJsonObject(op) && op.op === "insert_after" && op.block === undefined && typeof op.text === "string"
+  const pieces = ops.filter(isPiece)
+  if (pieces.length < 2) return ops
+  const whole = pieces.map(({ text }) => text).reverse().join("\n\n")
+  return maskSources(whole, MASKED) === whole ? ops : ops.map((op) => (isPiece(op) ? { ...op, text: MASKED } : op))
+}
+
 /** Chaque texte d'une valeur, à tous les niveaux, sans les sources de son en-tête. */
 function withoutSources(value: unknown): unknown {
   if (typeof value === "string") return textWithoutSources(value)
   if (Array.isArray(value)) return value.map(withoutSources)
   if (!isJsonObject(value)) return value
-  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutSources(item)]))
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, withoutSources(key === "ops" && Array.isArray(item) ? withoutSplitHeader(item) : item)]))
 }
 
 /**

@@ -22,8 +22,8 @@ type Envoye = { adresse: string; type: string | null; corps: Record<string, unkn
 
 const reponse = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } })
 
-/** `fetch` simulé : une page ou un lot écrits, sauf les appels refusés (rang : 1 pour le premier). */
-function simulerLesEnvois(refus: Record<number, { statut: number; code: string; details?: Record<string, unknown> }> = {}) {
+/** `fetch` simulé : une page ou un lot écrits, sauf les appels refusés (rang : 1 pour le premier) ; `laissees`, les sources que le service laisse. */
+function simulerLesEnvois(refus: Record<number, { statut: number; code: string; details?: Record<string, unknown> }> = {}, laissees = 0) {
   const envoyes: Envoye[] = []
   vi.stubGlobal(
     "fetch",
@@ -36,7 +36,7 @@ function simulerLesEnvois(refus: Record<number, { statut: number; code: string; 
       if (refuse) return reponse(refuse.statut, { error: { code: refuse.code, message: "refused", ...(refuse.details ? { details: refuse.details } : {}) } })
       if (String(adresse).endsWith("/tables/import")) return reponse(200, { data: { path: corps.table, created: 1, updated: 0, unchanged: 0, ignored: [] } })
       const touched = [{ op: "insert_after", blocks: [{ id: "e1000000-0000-4000-8000-000000000001", ref: "e1000000", revision: 1 }] }]
-      return reponse(200, { data: { path: corps.path, revision: 4, status: "published", has_draft: true, touched, draft_stamp: "2026-09-29T10:00:00.000000+00:00", kept_as_text: 2 } })
+      return reponse(200, { data: { path: corps.path, revision: 4, status: "published", has_draft: true, touched, draft_stamp: "2026-09-29T10:00:00.000000+00:00", kept_as_text: 2, ...(laissees > 0 ? { sources_left: laissees } : {}) } })
     }),
   )
   return envoyes
@@ -206,7 +206,7 @@ describe("ImportDeFichier — a markdown file (AC-a3)", () => {
     await act(async () => {
       fireEvent.click(bouton(IMPORT.importer))
     })
-    await waitFor(() => expect(termine).toHaveBeenCalledWith({ chemin: "ventes/compte_rendu_2", conserves: 2 }))
+    await waitFor(() => expect(termine).toHaveBeenCalledWith({ chemin: "ventes/compte_rendu_2", conserves: 2, sourcesLaissees: 0, enTeteGarde: false }))
     expect(envoyes.map(({ corps }) => corps?.path)).toEqual(["ventes/compte_rendu", "ventes/compte_rendu_2"])
     expect(envoyes[1].corps).toEqual({
       path: "ventes/compte_rendu_2",
@@ -293,6 +293,40 @@ describe("SectionsDuRail — the notice of a .md imported from the rail (AC-a2, 
     // Un retour arrière sur la page importée ne rend pas l'encart : l'état est parti avec l'adresse.
     rerender(rail("/n/conseil/compte_rendu"))
     expect([annonces().includes(IMPORT.conserves(2)), screen.queryByRole("note")]).toEqual([false, null])
+  })
+
+  it("should send the sources of the file in one operation, and say with the rest how many it and the service left", async () => {
+    const envoyes = simulerLesEnvois({}, 1)
+    const { rerender } = render(rail("/n/conseil"))
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter dans Conseil" }))
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: IMPORT.entree }))
+    await screen.findByLabelText(new RegExp(IMPORT.zone))
+    await choisirLeFichier("---\nsources:\n  - https://example.com/a\n  - Rapport annuel\n---\nCorps", "Compte rendu.md")
+    await act(async () => {
+      fireEvent.click(bouton(IMPORT.importer))
+    })
+    await waitFor(() => expect(naviguer).toHaveBeenCalledWith("/n/conseil/compte_rendu"))
+    expect(envoyes[0].corps?.ops).toEqual([
+      { op: "insert_after", text: "Corps" },
+      { op: "set_markdown", text: '---\nsources:\n  - "https://example.com/a"\n---' },
+    ])
+    rerender(rail("/n/conseil/compte_rendu"))
+    expect(screen.getByRole("note")).toHaveTextContent(`${IMPORT.conserves(2)}, ${IMPORT.sourcesLaissees(2)}`)
+  })
+
+  it("should say that a header it cannot read stays in the text, without counting a source", async () => {
+    simulerLesEnvois()
+    const { rerender } = render(rail("/n/conseil"))
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter dans Conseil" }))
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: IMPORT.entree }))
+    await screen.findByLabelText(new RegExp(IMPORT.zone))
+    await choisirLeFichier("---\nsources:\n  - Rapport annuel\nligne libre\n---\n\nCorps", "Compte rendu.md")
+    await act(async () => {
+      fireEvent.click(bouton(IMPORT.importer))
+    })
+    await waitFor(() => expect(naviguer).toHaveBeenCalledWith("/n/conseil/compte_rendu"))
+    rerender(rail("/n/conseil/compte_rendu"))
+    expect(screen.getByRole("note").textContent).toBe(`${IMPORT.conserves(2)}, ${IMPORT.enTeteGarde}`)
   })
 })
 

@@ -234,7 +234,7 @@ export function savedResult(input: ResultInput): ToolOutput {
   // Le compte du mode tolérant (E10-S01, AC-a2), pour l'écran seul : en mode strict, les champs de `write` ne changent pas.
   const kept = saved?.keptAsText ? { kept_as_text: saved.keptAsText } : {}
   const edited = saved?.sources
-  const sources = edited ? { sources: { added: edited.added, updated: edited.updated.length, removed: edited.removed.length, kept: edited.kept.length, not_accessible: edited.notAccessible } } : {}
+  const sources = edited ? { sources: { added: edited.added, updated: edited.updated.length, removed: edited.removed.length, kept: edited.kept.length, not_accessible: edited.notAccessible }, ...(edited.left > 0 ? { sources_left: edited.left } : {}) } : {}
   // L'espace d'une création, dit en dernière ligne et en champ (décidé avec JB le 02/11) ; `exposed`, à qui un partage
   // hérité l'ouvre au-delà (décidé par Alexis le 14/12/2026), seulement quand il y en a un.
   if (input.space) lines.push(input.space.text)

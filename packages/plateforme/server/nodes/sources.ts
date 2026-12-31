@@ -9,7 +9,7 @@ import { LABEL_MAX } from "../../schemas/link-syntax"
 import { fileOfAddress, renderSource, type Source, type SourceEntry, type SourceTarget } from "../../schemas/sources"
 import { ACCESS_LEVELS, nodeLevels, nodesReaders, type AccessLevel } from "../access"
 import type { PlatformDb } from "../db"
-import { inTransaction, PlatformError } from "../errors"
+import { inTransaction, isPlatformError, PlatformError } from "../errors"
 import { withoutInvisible } from "../files/readers/invisible"
 import type { Identity } from "../identity"
 import type { Tx } from "../sql"
@@ -25,8 +25,8 @@ const SOURCES_MAX = 20
 type Cited = { columns: Columns; holder: string | null; source: Source }
 type Columns = { node_id: string | null; key: string | null; file_id: string | null; url: string | null }
 
-/** Ce que l'écriture change : le nombre d'ajouts, les sources déjà citées telles qu'elles étaient, celles qu'on ne lit pas, les avertissements. */
-export type SourcesChange = { added: number; updated: string[]; removed: string[]; kept: string[]; notAccessible: number; warnings: string[] }
+/** Ce que l'écriture change : le nombre d'ajouts, les sources déjà citées telles qu'elles étaient, celles qu'on ne lit pas, les avertissements ; `left`, les entrées d'un import laissées, un nombre. */
+export type SourcesChange = { added: number; updated: string[]; removed: string[]; kept: string[]; notAccessible: number; warnings: string[]; left: number }
 
 type SetEntry = Partial<Record<keyof Columns | "label" | "dated_on", string>>
 
@@ -131,13 +131,38 @@ export async function hiddenSources(db: PlatformDb, identity: Identity, nodeIds:
   return (facts?.hidden ?? 0) + holders.filter((holder) => !readsHolder(levels, holder)).length
 }
 
+/** Pages par requête de `sourcesOfPages` : la base juge chaque ligne, une requête reste sous son délai. */
+const PAGES_PER_READ = 200
+
+/** Les sources publiées de ces pages que l'appelant lit, par page (`node.export_tree`) ; les autres ne se comptent pas. */
+export async function sourcesOfPages(db: PlatformDb, identity: Identity, nodeIds: readonly string[]): Promise<Map<string, CitedSources["sources"]>> {
+  const cited = new Map<string, CitedSources["sources"]>()
+  for (let at = 0; at < nodeIds.length; at += PAGES_PER_READ) {
+    const rows = await inTransaction(db, "sources: pages", (sql) => sql<(CitedRow & { page_id: string })[]>`
+      select c.node_id as page_id, c.target_node_id as node_id, c.target_key as key, c.target_file_id as file_id, c.target_url as url, c.label,
+             to_char(c.dated_on, 'YYYY-MM-DD') as date, n.path, n.title, f.name as file_name, coalesce(c.target_node_id, f.node_id) as holder
+        from platform.citations c
+        left join platform.nodes n on n.id = c.target_node_id
+        left join platform.files f on f.id = c.target_file_id
+       where c.org_id = ${identity.org.id} and c.node_id = any(${nodeIds.slice(at, at + PAGES_PER_READ)}::uuid[]) and c.state = 'published'
+       order by c.node_id, c.position`)
+    for (const row of rows) cited.set(row.page_id, [...(cited.get(row.page_id) ?? []), citedOf(row)])
+  }
+  const holders = [...cited.values()].flatMap((sources) => sources.flatMap(({ holder }) => (holder === null ? [] : [holder])))
+  const levels = await nodeLevels(db, identity, [...new Set(holders)])
+  return new Map([...cited].map(([page, sources]) => [page, readableSources({ sources, hidden: 0 }, levels).sources]))
+}
+
+/** Une entrée jugée, ou son refus : levé, ou compté par `Judge` et rendu en liste vide. */
+type Judge = <T>(judge: () => T) => T[]
+
 /** Ce que les entrées désignent, lu en une transaction, avant les droits. */
-async function readFacts(db: PlatformDb, identity: Identity, request: { node: NodeRow; state: "published" | "draft" | null; entries: readonly SourceEntry[] }) {
+async function readFacts(db: PlatformDb, identity: Identity, request: Pick<SourcesRequest, "node" | "state" | "entries">, take: Judge) {
   const org = identity.org.id
   return inTransaction(db, "sources: targets", async (sql) => {
     const addressed = request.entries.some((entry) => entry.target.kind === "url")
     const hosts = addressed ? await orgHosts(sql, org) : new Set<string>()
-    const entries = request.entries.map((entry, index) => withinOrg(entry, index + 1, hosts))
+    const entries = request.entries.flatMap((entry, index) => take(() => withinOrg(entry, index + 1, hosts)))
     const paths = entries.flatMap(({ target }) => (target.kind === "page" ? [target.path] : []))
     const ids = entries.flatMap(({ target }) => (target.kind === "file" ? [target.id] : []))
     const places = await nodesAt(sql, org, [...new Set(paths)])
@@ -165,10 +190,10 @@ function targetOf(entry: SourceEntry, facts: Facts): { columns: Columns; holder:
 
 type Named = Cited & { rank: number; remove: boolean }
 
-/** Chaque entrée jugée dans l'ordre écrit ; la première refusée arrête l'écriture. */
-function judged(facts: Facts, node: NodeRow, reads: (source: Pick<Cited, "columns" | "holder">) => boolean, cited: ReadonlySet<string>): Named[] {
+/** Le jugement d'une entrée, dans l'ordre écrit ; une entrée refusée lève. */
+function judging(facts: Facts, node: NodeRow, reads: (source: Pick<Cited, "columns" | "holder">) => boolean, cited: ReadonlySet<string>): (entry: SourceEntry, index: number) => Named {
   const seen = new Set<string>()
-  return facts.entries.map((entry, index) => {
+  return (entry, index) => {
     const rank = index + 1
     const found = targetOf(entry, facts)
     if (!found || !reads(found)) throw notAvailable(rank)
@@ -185,7 +210,7 @@ function judged(facts: Facts, node: NodeRow, reads: (source: Pick<Cited, "column
     const label = shown === "" || shown === withoutInvisible(name).text.trim() ? null : shown
     if (label !== null && !entry.remove && chars(label) > LABEL_MAX) throw refused(`Source ${rank} has a label of more than ${LABEL_MAX} characters.`)
     return { columns, holder, rank, remove: entry.remove, source: { target, label, date: entry.date } }
-  })
+  }
 }
 
 /** Les clés `#…` sans bloc publié, comme pour un lien ; puis les cibles que des lecteurs de la page ne lisent pas. */
@@ -204,25 +229,44 @@ async function warningsOf(db: PlatformDb, identity: Identity, node: NodeRow, set
   ]
 }
 
+/** `left` : le mode tolérant d'un import, et le nombre d'entrées déjà laissées à la lecture ; absent, chaque refus arrête l'écriture. */
+type SourcesRequest = { node: NodeRow; state: "published" | "draft" | null; entries: readonly SourceEntry[]; left?: number }
+
 /**
- * Les entrées de `sources:` prêtes à écrire, ou le refus de la première qui ne peut l'être, avant toute écriture. `state` :
- * l'état dont part l'écriture, `null` pour une page neuve. Les droits se jugent ici d'abord, sur toutes les pages en un lot
+ * Les entrées de `sources:` prêtes à écrire, ou le refus de la première qui ne peut l'être, avant toute écriture ; en mode
+ * tolérant, une entrée refusée est laissée et comptée. `state` : l'état dont part l'écriture, `null` pour une page neuve. Les droits se jugent ici d'abord, sur toutes les pages en un lot
  * (`nodeLevels`), puis par la base (`saveSources`).
  */
-export async function prepareSources(db: PlatformDb, identity: Identity, request: { node: NodeRow; state: "published" | "draft" | null; entries: readonly SourceEntry[] }): Promise<PreparedSources> {
+export async function prepareSources(db: PlatformDb, identity: Identity, request: SourcesRequest): Promise<PreparedSources> {
   const { node } = request
-  const facts = await readFacts(db, identity, request)
+  const tolerant = request.left !== undefined
+  let left = request.left ?? 0
+  const take: Judge = (judge) => {
+    try {
+      return [judge()]
+    } catch (error) {
+      if (!tolerant || !isPlatformError(error)) throw error
+      left++
+      return []
+    }
+  }
+  const facts = await readFacts(db, identity, request, take)
   const holders = [...[...facts.places.values()].map((place) => place.node.id), ...[...facts.files.values()].map((file) => file.node_id), ...facts.current.sources.map((row) => row.holder)]
   const levels = await nodeLevels(db, identity, [...new Set(holders.filter((id) => id !== null))])
   const reads = (source: Pick<Cited, "columns" | "holder">) => readsSource(levels, source)
   const { sources: current, hidden } = readableSources(facts.current, levels)
   const cited = new Set(current.map((row) => keyOf(row.columns)))
-  const named = new Map(judged(facts, node, reads, cited).map((entry) => [keyOf(entry.columns), entry]))
-  const set = [...named.values()].filter((entry) => !entry.remove)
+  const judge = judging(facts, node, reads, cited)
+  const named = new Map(facts.entries.flatMap((entry, index) => take(() => judge(entry, index))).map((entry) => [keyOf(entry.columns), entry]))
+  const isNew = (entry: Named) => !cited.has(keyOf(entry.columns))
   const remove = [...named.values()].filter((entry) => entry.remove)
-  const added = set.filter((entry) => !cited.has(keyOf(entry.columns))).length
-  const total = current.length + hidden + added - remove.length
-  if (total > SOURCES_MAX) throw tooMany(total, hidden)
+  const asked = [...named.values()].filter((entry) => !entry.remove)
+  const room = Math.max(0, SOURCES_MAX - (current.length + hidden - remove.length))
+  const over = asked.filter(isNew).slice(room)
+  if (over.length > 0 && !tolerant) throw tooMany(SOURCES_MAX + over.length, hidden)
+  left += over.length
+  const set = asked.filter((entry) => !over.includes(entry))
+  const added = set.filter(isNew).length
 
   const before: Record<"updated" | "removed" | "kept", string[]> = { updated: [], removed: [], kept: [] }
   for (const { columns, label, source } of current) {
@@ -234,7 +278,7 @@ export async function prepareSources(db: PlatformDb, identity: Identity, request
     set: set.map(({ columns, source }) => given({ ...columns, label: source.label, dated_on: source.date })),
     remove: remove.map(({ columns }) => given(columns)),
     ranks: [...set, ...remove].map(({ rank }) => rank),
-    change: { added, ...before, notAccessible: hidden, warnings: await warningsOf(db, identity, node, set) },
+    change: { added, ...before, notAccessible: hidden, left, warnings: await warningsOf(db, identity, node, set) },
   }
 }
 
@@ -269,13 +313,14 @@ export async function saveSources(sql: Tx, node: { id: string }, sources: Prepar
 }
 
 /** « sources: 1 added, 1 updated (was …), 1 removed (…), kept: …, 1 not accessible to you » : le fragment de la réponse de `write`. */
-export function sourcesFragment({ added, updated, removed, kept, notAccessible }: SourcesChange): string {
+export function sourcesFragment({ added, updated, removed, kept, notAccessible, left }: SourcesChange): string {
   const parts = [
     ...(added > 0 ? [`${added} added`] : []),
     ...(updated.length > 0 ? [`${updated.length} updated (was ${updated.join(" · ")})`] : []),
     ...(removed.length > 0 ? [`${removed.length} removed (${removed.join(" · ")})`] : []),
     ...(kept.length > 0 ? [`kept: ${kept.join(" · ")}`] : []),
     ...(notAccessible > 0 ? [`${notAccessible} not accessible to you`] : []),
+    ...(left > 0 ? [`${left} left out`] : []),
   ]
   return `sources: ${parts.join(", ")}`
 }

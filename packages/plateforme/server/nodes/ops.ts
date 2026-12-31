@@ -8,7 +8,7 @@
 import { SECTION_OPS, splitSections, type WriteOpBody } from "../../schemas"
 import { isUnknownBlock } from "../../schemas/blocks-render"
 import { splitFrontmatter } from "../../schemas/frontmatter"
-import { ONE_LIST, readSourceList, type SourceEntry } from "../../schemas/sources"
+import { ONE_LIST, readFileSources, readSourceList, type SourceEntry } from "../../schemas/sources"
 import { PlatformError } from "../errors"
 import { cut } from "../journal"
 import { applyBlockOp } from "./block-ops"
@@ -114,8 +114,18 @@ function checkBounds(before: readonly WorkBlock[], after: readonly WorkBlock[], 
   }
 }
 
-/** Les sources qu'un texte porte en tête, retenues pour l'écriture ; vrai s'il en porte. Une seule clé `sources:` par appel. */
+/**
+ * Les sources qu'un texte porte en tête, retenues pour l'écriture ; vrai s'il en porte. Une seule clé `sources:` par appel.
+ * En mode tolérant (un fichier importé), ce qui ne se lit pas est compté, sans refus.
+ */
 function readSources(state: OpState, lines: readonly string[]): boolean {
+  if (state.tolerant) {
+    const read = readFileSources(lines)
+    if (!read || read.unread) return false
+    state.sources = [...(state.sources ?? []), ...read.entries]
+    state.sourcesLeft = (state.sourcesLeft ?? 0) + read.left
+    return true
+  }
   const list = readSourceList(lines)
   if (!list) return false
   const problem = "problem" in list ? list.problem : state.sources ? ONE_LIST : null
@@ -161,13 +171,13 @@ function setMarkdown(state: OpState, op: WriteOpBody): OpOutcome {
  * de bloc (`details.revision`, AC37). `tolerant` (E10-S01, AC-a2) : les textes se lisent en mode tolérant, et
  * `keptAsText` compte ce qu'ils ont gardé en texte (0 sans lui). `wholeFile` (E10-S02, AC-f7) : un `.md` déposé par lien,
  * sans borne de section ; celles de la page et du nombre de blocs restent. `opsMax` : les opérations d'un appel, que
- * `write.ts` décide selon la porte (fiche D153) ; `OPS_MAX` sans lui. `sources` : les entrées de la clé `sources:`, s'il y en a.
+ * `write.ts` décide selon la porte (fiche D153) ; `OPS_MAX` sans lui. `sources` : les entrées de la clé `sources:`, s'il y en a ; `sourcesLeft` : celles qu'un mode tolérant n'a pas lues.
  */
 export function applyOps(
   blocks: readonly DocBlock[],
   ops: readonly WriteOpBody[],
   options: { path: string; revision?: number; tolerant?: boolean; wholeFile?: boolean; opsMax?: number; places?: OpState["places"] },
-): { blocks: WorkBlock[]; touched: Touched[]; keptAsText: number; sources?: SourceEntry[] } {
+): { blocks: WorkBlock[]; touched: Touched[]; keptAsText: number; sources?: SourceEntry[]; sourcesLeft?: number } {
   const opsMax = options.opsMax ?? OPS_MAX
   if (ops.length > opsMax) {
     throw new PlatformError("invalid_arguments", `${formatCount(ops.length)} operations; ${formatCount(opsMax)} at most per call: split them over several calls.`)
@@ -195,5 +205,5 @@ export function applyOps(
       throw new PlatformError(error.code, error.bare ? error.message : `${prefixOf(index + 1, op)}${error.message} Nothing was written.`, error.details)
     }
   })
-  return { blocks: state.blocks, touched, keptAsText: state.keptAsText ?? 0, ...(state.sources ? { sources: state.sources } : {}) }
+  return { blocks: state.blocks, touched, keptAsText: state.keptAsText ?? 0, ...(state.sources ? { sources: state.sources, sourcesLeft: state.sourcesLeft } : {}) }
 }

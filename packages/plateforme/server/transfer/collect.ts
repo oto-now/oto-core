@@ -5,13 +5,16 @@
 // l'export, et ce qui est sous lui aussi. Les fichiers joints des pages lues voyagent par `files.ts`. Sans lui, l'export
 // lirait le contenu sans les règles d'accès.
 import { linksIn } from "../../schemas/link-syntax"
+import { renderSource } from "../../schemas/sources"
 import {
   TREE_FORMAT,
   TREE_FORMAT_VERSION,
+  TREE_FORMAT_VERSION_SOURCES,
   TREE_NODES_MAX,
   type PivotBlock,
   type PivotNode,
   type PivotRow,
+  type PivotSource,
   type TreePivot,
 } from "../../schemas/tree-transfer"
 import { FILTERED_ROWS_MAX } from "../../schemas/tables"
@@ -23,6 +26,7 @@ import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
 import { findNode, NODE_SQL_COLUMNS, parentPath, type NodeRow } from "../nodes/lookup"
 import { lastSegment } from "../nodes/segments"
+import { sourcesOfPages } from "../nodes/sources"
 import { loadBlocks } from "../nodes/store"
 import { publishedHeader } from "../tables/meta"
 import { loadRows, toReadRow } from "../tables/rows"
@@ -36,6 +40,8 @@ export type ExportReport = {
   skipped: { path: string; reason: string }[]
   /** Un fichier joint ou une image jointe qui ne voyage pas (absent du stockage, ou un export ZIP) : sa mention seule. */
   files: { from: string; name: string }[]
+  /** Une source que la personne lit et qui ne voyage pas : une page hors de l'export, un fichier. Celles qu'elle ne lit pas n'y sont pas. */
+  sources: { from: string; source: string }[]
   /**
    * Contenus sous les racines que la personne ne lit pas, avec ce qui est sous eux : un nombre, jamais un titre ni un
    * chemin. Le Privé des autres personnes n'y compte pas, où qu'il soit rangé :
@@ -109,6 +115,27 @@ function pivotRow(row: ReturnType<typeof toReadRow>): PivotRow {
   }
 }
 
+/**
+ * Les sources des pages exportées, posées sur leurs nœuds : les adresses et les pages de l'export, que la personne lit. Une
+ * page hors de l'export désignerait à l'arrivée un autre contenu, et un fichier y change d'identifiant : dits au rapport.
+ */
+async function carrySources(context: { db: PlatformDb; identity: Identity }, nodes: readonly PivotNode[], exported: ReadonlyMap<string, NodeRow>, report: ExportReport): Promise<void> {
+  const cited = await sourcesOfPages(context.db, context.identity, nodes.flatMap((node) => (node.kind === "table" ? [] : (exported.get(node.path)?.id ?? []))))
+  const pathOf = new Map([...exported].map(([path, node]) => [node.id, path]))
+  for (const node of nodes) {
+    const page = exported.get(node.path)
+    const kept: PivotSource[] = []
+    for (const { columns, source, label } of (page && cited.get(page.id)) ?? []) {
+      const said = { ...(label === null ? {} : { label }), ...(source.date === null ? {} : { date: source.date }) }
+      const path = pathOf.get(columns.node_id ?? "")
+      if (columns.url !== null) kept.push({ url: columns.url, ...said })
+      else if (path !== undefined) kept.push({ path, ...(columns.key === null ? {} : { key: columns.key }), ...said })
+      else report.sources.push({ from: page?.path ?? node.path, source: renderSource(source) })
+    }
+    if (kept.length > 0) node.sources = kept
+  }
+}
+
 /** Un nœud en pivot, ou la raison de le laisser. */
 async function pivotNode(db: PlatformDb, node: NodeRow, relative: string, report: ExportReport): Promise<PivotNode | null> {
   const head = { path: relative, title: node.title, summary: node.summary }
@@ -157,7 +184,7 @@ export async function collectTree(
   const twice = names.find((name, index) => names.indexOf(name) !== index)
   if (twice) throw new PlatformError("invalid_arguments", `Two roots end with ${twice}: export them in two calls, or export their common parent.`)
 
-  const report: ExportReport = { orphans: [], skipped: [], files: [], unreadable: 0 }
+  const report: ExportReport = { orphans: [], skipped: [], files: [], sources: [], unreadable: 0 }
   const nodes: PivotNode[] = []
   const sources = new Map<string, NodeRow>()
   const rootPaths = roots.map((root) => root.node.path)
@@ -199,9 +226,11 @@ export async function collectTree(
       })
     }
   }
+  await carrySources({ db, identity }, nodes, sources, report)
   const pivot: TreePivot = {
     format: TREE_FORMAT,
-    version: TREE_FORMAT_VERSION,
+    // Une version 3 sans source dirait qu'il y en a une que la personne ne lit pas.
+    version: nodes.some((node) => node.sources) ? TREE_FORMAT_VERSION_SOURCES : TREE_FORMAT_VERSION,
     exported_at: new Date().toISOString(),
     source: { org: identity.org.slug, prefix: identity.org.prefix, ...(options.origin ? { origin: options.origin } : {}) },
     roots: roots.map((root) => ({ path: root.node.path, name: root.name })),
