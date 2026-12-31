@@ -1487,6 +1487,8 @@ encore ouvert.
 6. Réglez chaque ligne « à revoir à la main », par les gestes ci-dessous, sur la connexion d'administration, chacun dans une
    transaction. Relancez l'étape 3 : une ligne réglée disparaît ; une ligne que vous laissez ainsi s'acquitte par
    `--reviewed <n°>`. Recommencez jusqu'à « 0 refusé, 0 à revoir à la main », code 0 avec `--yes`.
+   Une ligne à revoir à blanc le reste pendant tout le passage `--yes`, même si un geste du passage a levé le doute : elle se
+   refait au passage suivant.
 7. La liste ne porte rien des tables propres à votre application. Elle ne porte pas non plus ce qui a été retiré avant la
    migration qui inscrit sa nature : avant `20261231201500`, les connecteurs refermés, les applications OAuth et les
    adresses retirées, les droits de l'équipe raccourcis. Vérifiez-les avant de rouvrir.

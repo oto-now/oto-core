@@ -155,18 +155,22 @@ async function replayOne({ sql, bucket }, erasure, { replaced, ...request }) {
 /**
  * Tous les effacements, dans l'ordre. Du même sujet, seul le dernier compte ; de même date, une règle remplacée par exemple, chacun.
  * `labels` : ce que chacun désigne, relu avant tout geste ; une fois refait, la base ne le dit plus.
- * `unnamed` : les organisations et personnes refusées à blanc, donc jamais nommées par `--confirm`, avec leur refus : un geste
- * d'avant a pu le lever en route, elles attendent une relecture. @param {Map<string, Label>} labels
+ * `waiting` : ce que l'essai à blanc a laissé, à revoir, ou refusé pour une organisation ou une personne, donc jamais nommée par
+ * `--confirm` : un geste d'avant a pu lever le doute ou le refus en route, ils attendent une relecture. @param {Map<string, Label>} labels
  */
-async function replayAll(deps, missing, labels, { unnamed = new Map(), ...request }) {
+async function replayAll(deps, missing, labels, { waiting = new Map(), ...request }) {
   const last = new Map(missing.map((erasure) => [topicOf(erasure), Date.parse(erasure.at)]))
   /** @type {Replayed[]} */
   const replayed = []
   for (const erasure of missing) {
     const label = labels.get(erasure.id)
     const replaced = (last.get(topicOf(erasure)) ?? 0) > Date.parse(erasure.at)
+    const left = waiting.get(erasure.id)
+    if (left) {
+      replayed.push({ erasure, label, ...left })
+      continue
+    }
     try {
-      if (!replaced && unnamed.has(erasure.id)) throw new ReplayRefusal(unnamed.get(erasure.id))
       replayed.push({ erasure, label, ...(await replayOne(deps, erasure, { ...request, replaced })) })
     } catch (error) {
       if (!isRefusal(error)) throw error
@@ -241,8 +245,9 @@ export async function replayErasures({ sql, store, bucket, signing, announce }, 
   // Au journal avant le premier geste : une panne en route laisse la trace de ce qui a été lancé, et de ce qui a été écarté.
   const args = { since, until: new Date(until).toISOString(), origin: list, ...aside.trace, reviewed, accept_unrevoked: acceptUnrevoked, planned: countsOf(planned) }
   await sql`insert into platform.admin_journal ${sql({ user_id: staff, method: 'cli', tool: 'erasures', op: 'replay', target: `erasures:${print}`, args: sql.json(args) })}`
-  const unnamed = new Map(planned.filter(({ erasure, state }) => state === 'refused' && LAST.includes(erasure.kind)).map(({ erasure, note }) => [erasure.id, note]))
-  const replayed = await replayAll({ sql, bucket }, missing, labels, { apply: true, unnamed, by, reviewed, acceptUnrevoked })
+  const waits = ({ erasure, state }) => state === 'review' || (state === 'refused' && LAST.includes(erasure.kind))
+  const waiting = new Map(planned.filter(waits).map(({ erasure, state, note }) => [erasure.id, { state, note }]))
+  const replayed = await replayAll({ sql, bucket }, missing, labels, { apply: true, waiting, by, reviewed, acceptUnrevoked })
   const { refused, review } = countsOf(replayed)
   if (refused + review === 0) await adopt(sql, list, replayed)
   announce([...replayLines({ known, replayed }, true), ...(review > 0 ? ['  Service à garder fermé : réglez chaque ligne à revoir, ou acquittez-la par --reviewed <n°>, puis relancez.'] : [])])

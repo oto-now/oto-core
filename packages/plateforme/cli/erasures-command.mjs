@@ -62,7 +62,8 @@ export const ERASURES_USAGE = `  erasures send [--db-url <url>]
     d'origine oubliés, entrée sans invitation, second facteur exigé ou levé), ou laisse un doute dans la base
     restaurée, est nommé avec son numéro,
     à revoir à la main : il le reste, code 1 avec --yes, jusqu'à ce que la base soit dans l'état voulu ou que
-    --reviewed l'acquitte ; gardez le service fermé d'ici là. Une ligne née après l'effacement est laissée ;
+    --reviewed l'acquitte ; levé en route par un autre geste, le doute se règle au passage suivant. Gardez le
+    service fermé d'ici là. Une ligne née après l'effacement est laissée ;
     relancée, la commande ne refait rien deux fois. Un geste refusé est nommé,
     n'arrête pas les autres et reste à refaire (code 1). Un objet mal formé, mal signé, d'une autre liste ou
     postérieur à la perte arrête tout (code 1). Mêmes variables que erasures send (et
