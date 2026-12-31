@@ -4,7 +4,7 @@
  */
 import { instant, oneOf, uuid } from './erasures-fields.mjs'
 
-/** @typedef {import('./erasures-kinds.mjs').Kind} Kind */
+/** @typedef {import('./erasures-gestures.mjs').Kind} Kind */
 
 /**
  * La révocation d'un client : sans elle, l'équipe plateforme pourrait de nouveau s'ouvrir un accès. Un accès ouvert depuis la

@@ -9,6 +9,7 @@ import postgres from 'postgres'
 import { seal, SIGNING_VARIABLE, signingKey } from './erasures-seal.mjs'
 import { erasuresStore } from './erasures-store.mjs'
 import { mask, urlPassword } from './masking.mjs'
+import { failureOf } from './not-migrated.mjs'
 import { sslOption } from './ssl-option.mjs'
 
 /** Lignes lues, puis déposées ensemble. */
@@ -79,7 +80,7 @@ export async function erasuresSendCommand({ dbUrl, env, print, printError, conne
     print(`erasures send : ${sent} effacement(s) déposé(s) ; ${droppedLine(dropped)}.`)
     return 0
   } catch (error) {
-    printError(mask(`erasures send : ${error?.message ?? error}`, secrets))
+    printError(mask(`erasures send : ${failureOf(error)}`, secrets))
     // Ce qui attend, pour l'alerte de l'hôte ; une base injoignable a déjà été dite.
     const [waiting] = await sql`select count(*)::int as count, to_json(min(at)) #>> '{}' as oldest from platform.erasures where sent_at is null`.catch(() => [])
     if (waiting?.count > 0) printError(`erasures send : ${waiting.count} effacement(s) en attente, le plus ancien du ${waiting.oldest}, repris à la passe suivante.`)

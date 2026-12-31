@@ -57,8 +57,10 @@ export const ERASURES_USAGE = `  erasures send [--db-url <url>]
     Après la restauration d'une sauvegarde, service arrêté, migrations appliquées : refait les effacements et
     les retraits d'accès du stockage que la base restaurée ne connaît pas. Sans --yes, dit chacun, n'écrit
     rien et rend une empreinte. Ce qui ne se refait pas seul (règles d'accès, contenus déplacés ou passés à une
-    personne ou à une équipe, équipes supprimées, secrets, entrée sans invitation,
-    second facteur exigé ou levé) est nommé avec son numéro,
+    personne ou à une équipe, équipes supprimées, secrets et applications OAuth
+    saisis de nouveau, ouvertures de connecteurs changées, autorisations à révoquer chez un tiers, noms
+    d'origine oubliés, entrée sans invitation, second facteur exigé ou levé), ou laisse un doute dans la base
+    restaurée, est nommé avec son numéro,
     à revoir à la main : il le reste, code 1 avec --yes, jusqu'à ce que la base soit dans l'état voulu ou que
     --reviewed l'acquitte ; gardez le service fermé d'ici là. Une ligne née après l'effacement est laissée ;
     relancée, la commande ne refait rien deux fois. Un geste refusé est nommé,

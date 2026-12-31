@@ -1479,15 +1479,20 @@ encore ouvert.
    terminez d'abord, puis relancez avec un `--until` plus tardif en écartant les autres par leur clé.
    Une organisation ou une personne dont des comptes tiennent une autorisation chez un tiers est refusée : passez par
    `deleteOrganization` ou `forgetPerson` (`/operator`), qui les révoquent, puis relancez ; ou `--accept-unrevoked`, si elles
-   ont été révoquées avant la perte.
+   ont été révoquées avant la perte. Un compte supprimé seul se refait : s'il tient une autorisation, sa ligne le dit, et
+   elle se retire chez le tiers si elle ne l'a pas été avant la perte.
 5. Relisez : chaque ligne, l'adresse de chaque personne, le nombre de retraits par organisation. Puis la même commande avec
    `--yes --by <email> --expect <empreinte>` et un `--confirm` par organisation (nom court) et par personne (adresse) à
    supprimer, que vous tapez d'après le compte rendu.
 6. Réglez chaque ligne « à revoir à la main », par les gestes ci-dessous, sur la connexion d'administration, chacun dans une
    transaction. Relancez l'étape 3 : une ligne réglée disparaît ; une ligne que vous laissez ainsi s'acquitte par
    `--reviewed <n°>`. Recommencez jusqu'à « 0 refusé, 0 à revoir à la main », code 0 avec `--yes`.
-7. La liste ne porte pas les connecteurs refermés, les applications privées retirées, les domaines retirés ni les droits
-   de l'équipe raccourcis, ni rien des tables propres à votre application : vérifiez-les avant de rouvrir.
+7. La liste ne porte rien des tables propres à votre application. Elle ne porte pas non plus ce qui a été retiré avant la
+   migration qui inscrit sa nature : avant `20261231201500`, les connecteurs refermés, les applications OAuth et les
+   adresses retirées, les droits de l'équipe raccourcis. Vérifiez-les avant de rouvrir.
+   Le rejeu peut refermer ce qui avait été rouvert avant la perte : un connecteur rendu à l'équipe, une application
+   privée saisie de nouveau, un accès prolongé, une adresse rattachée de nouveau. Vérifiez-le avec les administrateurs et
+   rouvrez à la main.
    Demandez aux administrateurs les réglages changés depuis la sauvegarde : la liste ne les porte pas tous. Puis
    `journal purge` et `transit purge`, et rouvrez, tâches planifiées comprises. Les lignes de tableau, commentaires et
    fichiers supprimés un par un depuis la sauvegarde sont revenus sans être nommés : prévenez les administrateurs des
@@ -1587,6 +1592,59 @@ delete from platform.second_factor_orgs f using platform.orgs o where o.id = f.o
 `platform_access_allowed`, l'équipe plateforme autorisée de nouveau par le client : aucun geste ici. Laissez le blocage,
 acquittez la ligne par `--reviewed`, et demandez à un administrateur de l'organisation de l'autoriser à l'écran après la
 réouverture.
+
+`connector_opening_closed`, un connecteur refermé depuis, que la base restaurée ouvre par l'application de l'organisation. S'il
+n'existe qu'ouvert (`onOpening`), refermez-le. S'il est ouvert à tous, le refermer le rend à l'application de l'hôte :
+faites-le seulement si c'est bien ce qui avait été voulu, sinon acquittez la ligne :
+
+```sql
+-- connector_opening_closed
+delete from platform.connector_openings where org_id = '<org_id>' and connector = '<connector>';
+```
+
+`connector_opening_changed`, une ouverture changée, ou refermée puis rouverte ; la liste ne porte ni l'application ni les
+domaines : demandez-les à qui l'a changée. `<application>` est `host` ou `org`, `<domaines>` des domaines séparés par des
+virgules. Dans le doute, refermez-la par le geste précédent :
+
+```sql
+-- connector_opening_changed
+update platform.connector_openings set application = '<application>', domains = '{<domaines>}'
+ where org_id = '<org_id>' and connector = '<connector>';
+```
+
+`private_application_replaced`, l'application OAuth d'un connecteur privé saisie de nouveau depuis : l'ancienne effacée,
+personne ne s'y connecte, et un administrateur la saisit à l'écran après la réouverture. Même geste pour
+`private_application_removed`, si la ligne est à revoir :
+
+```sql
+-- private_application_replaced
+delete from platform.private_connector_applications where private_connector_id = '<private_connector_id>';
+```
+
+`org_application_replaced`, la même chose pour l'application d'une organisation chez un tiers. La base refuse ce geste tant
+qu'un compte en dépend : acquittez alors la ligne, et un administrateur saisit le bon secret à l'écran après la réouverture.
+`org_application_removed`, à revoir pour la même raison : déconnectez d'abord ces comptes (geste d'`account_secret`), ou
+acquittez la ligne et retirez l'application à l'écran après la réouverture :
+
+```sql
+-- org_application_replaced
+delete from platform.org_oauth_applications where id = '<id>';
+```
+
+`org_domain`, une adresse retirée, que sa date de rattachement ne suffit pas à désigner : la ligne nomme celles qui la
+partagent. Retirez la bonne, puis acquittez la ligne s'il en reste une :
+
+```sql
+-- org_domain
+delete from platform.org_domains where host = '<adresse>' and org_id = '<org_id>';
+```
+
+`revocation_pending`, une autorisation qui restait à révoquer chez un tiers ; son jeton est parti avec la base perdue, et
+aucun geste SQL ne le rend. La personne la retire chez le tiers ; si son compte est revenu avec la sauvegarde, elle peut
+aussi le déconnecter à l'écran après la réouverture. Puis acquittez la ligne.
+
+`origins_forgotten`, un nom retiré des origines d'une organisation, que la liste ne porte pas : relancez
+`oto-platform origins forget --org <nom court> --yes` avec ce nom, puis acquittez la ligne.
 
 ## Mises à jour par Renovate
 
