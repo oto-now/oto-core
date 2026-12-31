@@ -15,6 +15,7 @@ import { addTeamMember, listTeams, removeTeamMember, setTeamMemberRole } from ".
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex, type ReferencePerson } from "../helpers/plateforme"
 import { createSqlFixtures, spyDb, SQL_SKIP_REASON, sqlConfigured, sqlNodeLevel, writesOf, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const VERSION = "20260929090000"
 const pending = (await pendingMigrations()).includes(VERSION)

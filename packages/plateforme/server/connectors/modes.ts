@@ -1,8 +1,8 @@
 // Mode d'un compte de connecteur (H85) tel que le modèle le lit, les connecteurs simulés et la garde du simulé.
-// Fichier à part : la ligne du bloc `team` (`lines.ts`), `call` et le connecteur `mail` simulé en ont besoin, et
-// `simulated/mail.ts`, importé par le catalogue, ne peut dépendre des services qui lisent le catalogue (l'import
-// serait circulaire).
+// Fichier à part, sans service : la ligne du bloc `team` (`lines.ts`), `call` et le connecteur simulé des essais en ont
+// besoin.
 import type { AccountMode } from "../../schemas"
+import { simulatedFunctions } from "../catalog/simulated-source"
 import { PlatformError } from "../errors"
 
 /** simule → simulated, sandbox → sandbox, reel → live (N8). */
@@ -18,13 +18,11 @@ export function modeLabel(mode: AccountMode): string {
 }
 
 /**
- * Les connecteurs simulés du paquet (H85) : leurs comptes sont simulés, et eux seuls ; tout autre connecteur est réel
- * et ne court que sur un compte réel, son secret déchiffré à l'appel (`runCall`).
+ * Un connecteur simulé (H85) : ses comptes sont simulés, et eux seuls ; tout autre connecteur est réel et ne court que
+ * sur un compte réel, son secret déchiffré à l'appel (`runCall`). Seuls les essais du paquet en inscrivent.
  */
-const SIMULATED_CONNECTORS: ReadonlySet<string> = new Set(["mail"])
-
 export function isSimulatedConnector(connector: string): boolean {
-  return SIMULATED_CONNECTORS.has(connector)
+  return simulatedFunctions().some((fn) => fn.connector === connector)
 }
 
 /**

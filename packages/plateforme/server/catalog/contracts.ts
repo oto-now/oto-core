@@ -43,7 +43,7 @@ const writeProcedure: Contract = {
         lines: [
           "1. A call block holds one exact call: a function name and its arguments as one JSON object. Nothing else in the block is read.",
           `2. Write it in the text of an operation, by section (add_section, append, replace_section…) or by block (insert_after, replace_block on the reference of a block read with refs: true), as a fence: a line \`\`\`call, then <function> <arguments JSON> (the JSON may span several lines; a name alone means {}; the fence may be indented under a numbered step), then a line \`\`\`. ${p}_read shows each call block as this same fence: what you read can be written back as is.`,
-          `3. The function name looks like table.rows or mail.create_draft: lowercase, one dot, never prefixed by the organisation nor written ${p}_call.`,
+          `3. The function name looks like table.rows or table.write: lowercase, one dot, never prefixed by the organisation nor written ${p}_call.`,
           `4. A string value that is exactly "<…>" (e.g. "<email du contact>", "<id>") is a placeholder filled in when the procedure runs: its key is checked, its value is not, at every level (nested objects and lists). A key is never a placeholder.`,
           `5. confirm, team and account are options of ${p}_call, never arguments in a block: say it in the step's text instead, e.g. « call again with the confirm_token of the summary after the user's explicit approval ».`,
           "6. Only call blocks are checked. A code block marked call, or a text line starting with a call fence, is refused: write a call block instead. Any other code block, or a sentence that names a function, is left as is.",
@@ -54,12 +54,12 @@ const writeProcedure: Contract = {
     ],
     examples: [
       "Create a procedure whose steps call functions:",
-      `${p}_write {"path": "ventes/relance_devis", "kind": "procedure", "title": "Relancer les devis en attente", "summary": "Relance par email les devis envoyés sans réponse depuis 7 jours. Se demande : « relance les devis en attente », « devis sans réponse », « relance devis ».", "ops": [{"op": "add_section", "section": "Étapes", "text": "1. Annonce en une phrase ce que tu vas faire.\\n2. Prépare un brouillon pour chaque devis :\\n\\n${callFence('mail.create_draft {\\"to\\": \\"<email du contact>\\", \\"subject\\": \\"Votre devis\\", \\"body\\": \\"<texte>\\"}')}\\n\\n3. Après l'accord explicite de la personne, envoie chaque brouillon ; rappelle avec le confirm_token du récapitulatif :\\n\\n${callFence('mail.send_draft {\\"id\\": \\"<id du brouillon>\\"}')}"}]}`,
+      `${p}_write {"path": "ventes/relance_devis", "kind": "procedure", "title": "Relancer les devis en attente", "summary": "Prépare la relance des devis envoyés sans réponse depuis 7 jours. Se demande : « relance les devis en attente », « devis sans réponse », « relance devis ».", "ops": [{"op": "add_section", "section": "Étapes", "text": "1. Annonce en une phrase ce que tu vas faire.\\n2. Lis les devis en attente :\\n\\n${callFence('table.rows {\\"table\\": \\"ventes/devis\\", \\"filter\\": {\\"statut\\": \\"en attente\\"}}')}\\n\\n3. Après l'accord explicite de la personne, note chaque relance :\\n\\n${callFence('table.write {\\"table\\": \\"ventes/devis\\", \\"rows\\": [{\\"key\\": \\"<numéro du devis>\\", \\"set\\": {\\"relance\\": {\\"value\\": \\"<date>\\"}}}]}')}"}]}`,
       "Add a step at the end of « Étapes »:",
       `${p}_write {"path": "ventes/relance_devis", "base_revision": 3, "ops": [{"op": "append", "section": "Étapes", "text": "4. Relis le suivi des prospects :\\n\\n${callFence('table.rows {\\"table\\": \\"ventes/suivi_prospects\\"}')}"}]}`,
       "Add a call block after a given block, by its reference:",
       `${p}_read {"path": "ventes/relance_devis", "section": "Étapes", "refs": true}`,
-      `${p}_write {"path": "ventes/relance_devis", "base_revision": 3, "ops": [{"op": "insert_after", "block": "3f9a2c1b", "text": "${callFence('mail.create_draft {\\"to\\": \\"<email du contact>\\", \\"subject\\": \\"Relance\\", \\"body\\": \\"<texte>\\"}')}"}]}`,
+      `${p}_write {"path": "ventes/relance_devis", "base_revision": 3, "ops": [{"op": "insert_after", "block": "3f9a2c1b", "text": "${callFence('table.rows {\\"table\\": \\"ventes/devis\\"}')}"}]}`,
     ],
     refusals: [
       "On write: a call fence that is not <function> followed by a JSON object, or that is never closed; nothing is written.",

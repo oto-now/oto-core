@@ -17,6 +17,7 @@ import { ACCOUNTS, CONTENT_AT, nodeId, ORG, PEOPLE, referenceTables, teamOf, TEA
 import { keysOf, seedReferenceTables, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
 import { namesOf, sqlConfigured, recordPeople, seedWithAdmin, type SeededData, portable } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const ORIGIN = "https://acme.test"
 const CTX = "7K3Q-M2XA"

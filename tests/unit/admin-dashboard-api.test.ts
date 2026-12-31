@@ -19,6 +19,7 @@ import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql
 import type { Row, Tables } from "../helpers/simulated-db"
 import { sqlConfigured, recordDb, seedWithAdmin, testAdminSql, type SeededData, type SentRequest, portable } from "../helpers/sql"
 import { outcomes } from "../helpers/issues-du-journal"
+import "../helpers/mail-simule"
 
 const base = vi.hoisted((): { current: PlatformDb | null } => ({ current: null }))
 

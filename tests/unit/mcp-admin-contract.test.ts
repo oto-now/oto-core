@@ -23,6 +23,7 @@ import { formatResult } from "../../packages/plateforme/mcp/result"
 import { connectAdminMcp, simulatedAdmin } from "../helpers/mcp-admin"
 import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import { sqlConfigured, seedWithAdmin, type SeededData, portable } from "../helpers/sql"
+import "../helpers/mail-simule"
 const NETWORK_TIMEOUT = 60_000
 const SETUP_TIMEOUT = 180_000
 
