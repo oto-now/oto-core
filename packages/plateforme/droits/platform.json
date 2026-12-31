@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261231100000_platform_commentaires_marques_lus",
+  "derniere_migration": "20261231120000_platform_texte_de_l_espace_prive",
   "roles": [
     "PUBLIC",
     "anon",
@@ -1088,12 +1088,6 @@
     "platform.lexicon_rebuild(uuid)": {},
     "platform.lexicon_sync()": {},
     "platform.lexicon_words(text)": {},
-    "platform.link_hosted_account(uuid,text,timestamp with time zone,text)": {
-      "platform_server": ["EXECUTE"]
-    },
-    "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer)": {
-      "platform_server": ["EXECUTE"]
-    },
     "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer,boolean)": {
       "platform_server": ["EXECUTE"]
     },

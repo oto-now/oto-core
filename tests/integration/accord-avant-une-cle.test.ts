@@ -18,6 +18,7 @@ import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { connectorDoor, type Answer, type Caller, type ConnectorDoor } from "../helpers/porte-d-un-connecteur"
 import { SQL_SKIP_REASON, sqlConfigured } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const VERSION = "20261230233100"
 const pending = (await pendingMigrations()).includes(VERSION)

@@ -61,6 +61,14 @@ tout membre du client. `staff_among_members(org)` le lit : `platform_staff` ne s
 que les membres de cette organisation, à qui en est. Aucun droit n'en dépend. Rien dans une organisation de l'équipe elle-même,
 ni pour qui a quitté l'équipe. Un accès sans place ne met personne dans cette liste.
 
+### L'écran de l'administrateur
+
+Dans « Équipes & accès », sous la liste des membres, une section montre à qui administre l'organisation tous les accès de l'équipe
+Oto, en cours et terminés : la personne, qui l'a accordé, le motif, le début et la fin. Il met fin à un accès en cours. Le droit existait
+(`listPlatformAccess`, `revokePlatformAccess`) ; l'écran le sert. Le motif se lit donc par le client. Au-dessous, les membres de
+l'équipe et ceux qu'elle a invités : pour qu'une personne n'entre plus, la retirer des membres, puis révoquer son accès. Un membre qui
+n'administre pas ne voit pas la section. Pas d'onglet à part (décidé par JB le 29/12/2026).
+
 ### Les connecteurs fermés
 
 - `staff_closed_connectors` liste les connecteurs dont un membre de l'équipe plateforme n'emploie, ne voit ni ne gère aucun
@@ -112,7 +120,7 @@ Aucun.
 ## Questions ouvertes
 
 - L'insertion directe sans motif se ferme à la version suivante, quand plus aucun hôte ne sert le paquet précédent.
-- Les autres connecteurs à fermer, et l'écran où le client voit les accès et ce qui a été lu.
+- Les autres connecteurs à fermer, et l'écran où le client voit ce qui a été lu.
 
 ## Historique
 

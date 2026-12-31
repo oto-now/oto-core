@@ -28,8 +28,6 @@ const PAGE_TOOLS: ReadonlySet<string> = new Set(["write", "read", "admin_node"])
 const NO_PAGE: ReadonlySet<string> = new Set([FUNCTIONS_PATH, HELP_PATH, "journal"])
 /** Un nom de fonction, que `read` décrit ou exécute. */
 const FUNCTION_NAME = /^[a-z0-9_]+\.[a-z0-9_.]+$/
-/** Une fonction du paquet qui envoie hors d'oto, comme un connecteur. */
-const SENDS_OUT = "mail"
 /** Un chemin tient en 1 000 caractères en base (`nodes_guard`). */
 const PATH_CHARS = 1000
 /** La page que nomment des arguments coupés : leur premier argument seulement, une cellule peut s'appeler `path`. */
@@ -57,7 +55,7 @@ function isConnectorCall({ tool, target, is_error }: Pick<JudgedLine, "tool" | "
   if (target === null || !FUNCTION_NAME.test(target)) return tool === "call"
   const [prefix] = target.split(".")
   const connector = prefix.endsWith(ACT_SUFFIX) ? prefix.slice(0, -ACT_SUFFIX.length) : prefix
-  return connector === SENDS_OUT || !packageFunctions().some((fn) => fn.connector === connector)
+  return !packageFunctions().some((fn) => fn.connector === connector)
 }
 
 /** Ce que la ligne dit toucher, et qu'il faut lire pour la voir ; `null` quand rien ne le prouve : une page tue, ou un envoi par un connecteur. */

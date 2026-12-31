@@ -12,6 +12,7 @@ import { functionCatalog } from "../../packages/plateforme/server/find"
 import type { ConnectorApiError, ConnectorView, ConnectorFunctionDefinition, ConnectorProbeBalance } from "../../packages/plateforme/server/connectors/definition"
 import { errorTable } from "../../packages/plateforme/server/connectors/error-table"
 import { describedConnector, markingConnector, timedConnector } from "../factories/described-connector"
+import "../helpers/mail-simule"
 
 afterEach(() => {
   registerConnectors([])

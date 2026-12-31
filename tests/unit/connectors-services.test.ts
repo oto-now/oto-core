@@ -24,6 +24,7 @@ import { ACCOUNTS, ORG, OTHER_ORG, PEOPLE, referenceTables, TEAMS, type Person }
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import type { Row } from "../helpers/simulated-db"
 import { namesOf, sqlConfigured, recordDb, recordPeople, seedWithAdmin, spyDb, type SeededData, type SentQuery, portable } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 // Le vrai catalogue, sauf quand un test le vide (« catalogue sans connecteur activable ») ; la vue de l'instance le lit
 // par ce double, comme les services.

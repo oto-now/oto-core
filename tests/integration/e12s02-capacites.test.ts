@@ -22,6 +22,7 @@ import { requestFileUpload } from "../../packages/plateforme/server/files/servic
 import { hex } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 import { pendingMigrations } from "../helpers/pending-migrations"
+import "../helpers/mail-simule"
 
 /** `org_usage` (migration de la 1.2.0) : son cas se saute tant qu'elle manque à la base visée. */
 const usagePending = (await pendingMigrations()).includes("20261001090000")

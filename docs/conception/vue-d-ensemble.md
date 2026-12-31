@@ -102,7 +102,7 @@ Ces choix ne changent pas sans décision écrite dans le document qui les porte.
 
 ### Portée V1 et suite
 
-La V1 est prête pour les connecteurs : catalogue avec origine et classe de chaque fonction ; chaîne de résolution du compte écrite ; `accounts.mode` exploité ; confirmation en deux temps ; un connecteur simulé, `mail`, déclaré comme tel. Restent pour la suite : connecteurs tiers réels ; comptes tiers et coffre ; écran Connecteurs ; sondes et alertes ; registre central des versions ; jetons de service hachés ; relance des devis réelle ; widgets dans la conversation. L'état de chaque exigence est dans le [PRD](../produit/prd.md).
+La V1 est prête pour les connecteurs : catalogue avec origine et classe de chaque fonction ; chaîne de résolution du compte écrite ; `accounts.mode` exploité ; confirmation en deux temps ; un connecteur simulé, `mail`, déclaré comme tel, réservé aux essais du paquet depuis le 2026-12-31. Restent pour la suite : connecteurs tiers réels ; comptes tiers et coffre ; écran Connecteurs ; sondes et alertes ; registre central des versions ; jetons de service hachés ; relance des devis réelle ; widgets dans la conversation. L'état de chaque exigence est dans le [PRD](../produit/prd.md).
 
 ### Oto : ce qui ne revient jamais
 

@@ -82,6 +82,57 @@ describe("db.tx configuration (AC-a6)", () => {
     expect(String(refusal)).toMatch(/caller/)
   })
 
+  it("should hold the connection of the host to the guards of the package pool: TLS outside the local machine, rows read as the services expect them", async () => {
+    // Aucune connexion ne s'ouvre : chaque refus précède la transaction, que ce `begin` remplace.
+    const verdictOf = async (options: postgres.Options<Record<string, postgres.PostgresType>>) => {
+      const sql = Object.assign(postgres(options), { begin: async () => ({ value: "opened" }) })
+      return createPlatformDb({ caller: CALLER, sql }).tx(async () => "ran").catch((error: unknown) => {
+        expect(error).toBeInstanceOf(PlatformConfigError)
+        expect(String(error)).not.toContain("db.example.invalid")
+        return /TLS|transform/.exec(String(error))?.[0]
+      })
+    }
+    const host = "db.example.invalid"
+    expect({
+      local: await verdictOf({ host: "localhost" }),
+      socket: await verdictOf({ host: "/var/run/postgresql" }),
+      required: await verdictOf({ host, ssl: "require" }),
+      verified: await verdictOf({ host, ssl: { rejectUnauthorized: true } }),
+      clear: await verdictOf({ host }),
+      fallsBackToClear: await verdictOf({ host, ssl: "prefer" }),
+      oneRemoteHost: await verdictOf({ host: `localhost,${host}` }),
+      camel: await verdictOf({ host: "localhost", transform: postgres.camel }),
+      camelColumns: await verdictOf({ host: "localhost", transform: { column: postgres.toCamel } }),
+      undefinedAsNull: await verdictOf({ host: "localhost", transform: { undefined: null } }),
+      ownTypes: await verdictOf({ host: "localhost", types: { bigint: postgres.BigInt } }),
+      arraysAsText: await verdictOf({ host: "localhost", fetch_types: false }),
+    }).toEqual({
+      local: "opened",
+      socket: "opened",
+      required: "opened",
+      verified: "opened",
+      clear: "TLS",
+      fallsBackToClear: "TLS",
+      oneRemoteHost: "TLS",
+      camel: "transform",
+      camelColumns: "transform",
+      undefinedAsNull: "transform",
+      ownTypes: "transform",
+      arraysAsText: "transform",
+    })
+  })
+
+  it("should serve as unknown an issued caller whose subject the table refuses, whatever copy of the driver raised the error", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    // L'erreur d'une autre copie de postgres.js : même code, autre classe.
+    const foreign = Object.assign(new Error("violates check constraint"), { name: "PostgresError", code: "23514" })
+    const begin = vi.fn().mockRejectedValueOnce(foreign).mockResolvedValueOnce({ value: "served" })
+    const caller = { issuer: "https://issuer.test", issuerKind: "oidc" as const, subject: "s".repeat(300) }
+    const db = createPlatformDb({ caller, sql: Object.assign(postgres({ host: "localhost" }), { begin }) })
+
+    await expect(db.tx(async () => "ran")).resolves.toBe("served")
+  })
+
   it("should let through fromDatabaseError and databaseFailure what does not come from the database: the configuration error of db.tx, a refusal already decided", async () => {
     vi.stubEnv("PLATFORM_DATABASE_URL", undefined)
     const db = createPlatformDb({ caller: CALLER })

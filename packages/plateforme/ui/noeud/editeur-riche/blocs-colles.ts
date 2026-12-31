@@ -4,11 +4,18 @@
 import { blockTypeSchema, type BlockType } from "../../../schemas/blocks"
 import { calloutTone, fenceLanguage } from "../../../schemas/blocks-words"
 import type { BlocEdite } from "../editeur/modele"
+import { sansInvisiblesPartout } from "./invisibles"
 
 type Donnees = Record<string, unknown>
 
-/** Les blocs retenus d'un collage, combien sont écartés, et si l'affichage choisi d'un contenu cité n'est pas repris. */
-export type BlocsColles = { blocs: BlocEdite[]; ecartes: number; vueRetiree: boolean }
+/**
+ * Les blocs retenus d'un collage, ceux qui attendent une confirmation (une image ou un cadre d'un autre site), combien
+ * sont écartés, et si l'affichage choisi d'un contenu cité n'est pas repris.
+ */
+export type BlocsColles = { blocs: BlocEdite[]; exterieurs: BlocEdite[]; ecartes: number; vueRetiree: boolean }
+
+/** Un cadre, ou une image sans fichier joint : la lire appelle un autre site, à chaque lecteur de la page. */
+const estExterieur = (bloc: BlocEdite): boolean => bloc.type === "embed" || (bloc.type === "image" && !bloc.data.file_id && typeof bloc.data.src === "string" && bloc.data.src !== "")
 
 const estObjet = (valeur: unknown): valeur is Donnees => typeof valeur === "object" && valeur !== null && !Array.isArray(valeur)
 
@@ -63,10 +70,10 @@ export function blocsColles(donnees: string, copie: string | undefined): BlocsCo
     return null
   }
   if (!Array.isArray(lus)) return null
-  if (donnees === copie) return { blocs: lus as BlocEdite[], ecartes: 0, vueRetiree: false }
-  const blocs = lus.map(blocRepris).filter((bloc) => bloc !== null)
+  if (donnees === copie) return { blocs: lus as BlocEdite[], exterieurs: [], ecartes: 0, vueRetiree: false }
+  const blocs = lus.map((lu) => blocRepris(sansInvisiblesPartout(lu))).filter((bloc) => bloc !== null)
   const vueRetiree = lus.some((lu) => estObjet(lu) && lu.type === "reference" && estObjet(lu.data) && lu.data.view !== undefined)
-  return { blocs, ecartes: lus.length - blocs.length, vueRetiree }
+  return { blocs: blocs.filter((bloc) => !estExterieur(bloc)), exterieurs: blocs.filter(estExterieur), ecartes: lus.length - blocs.length, vueRetiree }
 }
 
 /**

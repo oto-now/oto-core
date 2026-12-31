@@ -47,8 +47,8 @@ export function aQuoiSert(portee: Portee): string {
   if (portee.genre === "all") return "Ce que votre assistant IA (Claude, ChatGPT, Mistral…), comme celui de chaque membre de l'organisation, lit à chaque conversation."
   if (portee.genre === "equipe") return `Ce que votre assistant IA (Claude, ChatGPT, Mistral…), comme celui de chaque membre de l'équipe ${portee.nom}, lit à chaque conversation.`
   // « Mes instructions » : ce que suit l'assistant de la personne, quel qu'il soit.
-  if (portee.genre === "private") return "Ce que votre assistant IA (Claude, ChatGPT, Mistral…) suit pour vous ; vous seul le recevez."
-  return "Ce que l'assistant de la personne de cet espace lit à chaque conversation ; elle seule le reçoit."
+  if (portee.genre === "private") return "Ce que votre assistant IA (Claude, ChatGPT, Mistral…) suit pour vous."
+  return "Ce que l'assistant de la personne de cet espace lit à chaque conversation."
 }
 
 /**

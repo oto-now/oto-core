@@ -136,8 +136,8 @@ describe("/teams page reads (AC1, AC5)", () => {
     expect(listInvitations).toHaveBeenCalledWith(SESSION.db, identite("admin"), { state: "pending" })
     expect(invitationOptions).toHaveBeenCalledWith(SESSION.db, identite("admin"))
     expect(listTeams).toHaveBeenCalledWith(SESSION.db, identite("admin"))
+    expect(listPlatformAccess).toHaveBeenCalledWith(SESSION.db, identite("admin"))
     expect(listRuledNodes).not.toHaveBeenCalled()
-    expect(listPlatformAccess).not.toHaveBeenCalled()
     expect(screen.getByRole("heading", { level: 1, name: "Équipes & accès" })).toBeInTheDocument()
     expect(screen.getByRole("tab", { name: /^Membres/ })).toHaveAttribute("aria-selected", "true")
     expect(screen.getByRole("button", { name: "Inviter quelqu'un" })).toBeInTheDocument()
@@ -196,16 +196,27 @@ describe("/teams page reads (AC1, AC5)", () => {
   })
 })
 
-// E05-S13 (AC-5, fiche D127 b, c) : les deux onglets retirés ouvrent « Membres », et leurs lectures ne partent plus.
-describe("/teams page without the rules and platform access tabs (AC-5)", () => {
-  it("should open Membres for ?tab=regles, reading neither the rules nor the platform accesses", async () => {
+// E05-S13 (AC-5, fiche D127 b) : l'onglet des règles, retiré, ouvre « Membres », et ses lectures ne partent plus. Celui des
+// accès de l'équipe Oto l'ouvre aussi : ils sont une section de « Membres », lus pour qui administre seulement.
+describe("/teams page without the rules and platform access tabs, the accesses read for administrators only (AC-5)", () => {
+  it("should not read the platform accesses for a member, whatever the address asks", async () => {
+    vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte("member"))
+
+    render(await page({ tab: "platform-access" }))
+
+    expect(listPlatformAccess).not.toHaveBeenCalled()
+    expect(screen.getAllByRole("tab")).toHaveLength(2)
+    expect(screen.getByRole("tab", { name: /^Membres/ })).toHaveAttribute("aria-selected", "true")
+  })
+
+  it("should open Membres for ?tab=regles, without reading the rules", async () => {
     vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte("admin"))
 
     render(await page({ tab: "regles", noeud: "ventes" }))
 
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Membres1", "Équipes0"])
     expect(screen.getByRole("tab", { name: /^Membres/ })).toHaveAttribute("aria-selected", "true")
-    expect([listRuledNodes, listNodeRules, listPlatformAccess].map((lecture) => vi.mocked(lecture).mock.calls.length)).toEqual([0, 0, 0])
+    expect([listRuledNodes, listNodeRules].map((lecture) => vi.mocked(lecture).mock.calls.length)).toEqual([0, 0])
   })
 })
 

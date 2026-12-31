@@ -17,9 +17,11 @@ import { resolveAccount } from "../../packages/plateforme/server/connectors/reso
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { identityInOrg, resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { registerInvitation } from "../../packages/plateforme/server/invitations"
-import { listMembers, removeMember, updateMember } from "../../packages/plateforme/server/members"
+import { memberList } from "../../packages/plateforme/server/member-functions"
+import { listMembers, listPlatformAccess, removeMember, revokePlatformAccess, updateMember } from "../../packages/plateforme/server/members"
 import { setAccountRule } from "../../packages/plateforme/server/rules"
 import { asCaller, codeOf, portable, seedWithAdmin, sqlConfigured, type SeededData, type SeededOrg, type SeededPerson } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const FORBIDDEN = { code: "forbidden", details: { reason: "closed_to_platform_team" } }
 const STAFF_INVITE = { code: "forbidden", details: { reason: "staff_invite" } }
@@ -448,6 +450,11 @@ describe.skipIf(!sqlConfigured)(portable("the platform team's access to an organ
     expect(await marked(member)).toEqual([])
     await seed.addMember(org.id, staff, "admin")
     for (const person of [chief, member, staff]) expect(await marked(person)).toEqual([staff.id])
+    // L'assistant le dit aussi, à qui a le droit de lister, et ne le dit que de cette personne.
+    const { text, data } = await memberList.run({ db: dbOf(chief), identity: await identityOf(chief), ctx: null }, { offset: 0 } as never)
+    const people = (data as { people: { member_id: string; platform_team?: true }[] }).people
+    expect(people.filter((person) => "platform_team" in person).map((person) => person.member_id)).toEqual([staff.id])
+    expect(text.split("\n").filter((line) => line.includes("· platform team ·"))).toHaveLength(1)
     // Un accès sans place ne met personne dans la liste ; qui n'est pas de l'organisation n'apprend rien, l'équipe comprise.
     await grant(colleague)
     expect(await marked(member)).toEqual([staff.id])
@@ -459,6 +466,23 @@ describe.skipIf(!sqlConfigured)(portable("the platform team's access to an organ
     // Une organisation de l'équipe : aucune mention.
     await markOwnOrg(seed.admin, { org: elsewhere.slug, by: staff.email, apply: true })
     expect(await marked(colleague, elsewhere)).toEqual([])
+  })
+
+  it("should let an administrator of the client read the accesses and end one, and refuse a member", async () => {
+    await grant(staff)
+    await seed.addMember(org.id, colleague, "admin")
+    const administrator = await identityOf(chief)
+    const { accesses, addedByStaff } = await listPlatformAccess(dbOf(chief), administrator)
+    expect(accesses).toMatchObject([{ userId: staff.id, open: true, revokedAt: null }])
+    // Une place sans accès : dite aussi, une révocation ne la retirant pas.
+    expect(addedByStaff).toMatchObject([{ userId: colleague.id, via: "staff" }])
+    const id = accesses[0]?.id
+    const simple = await identityOf(member)
+    await expect(listPlatformAccess(dbOf(member), simple)).rejects.toMatchObject({ code: "forbidden" })
+    await expect(revokePlatformAccess(dbOf(member), simple, id)).rejects.toMatchObject({ code: "forbidden" })
+    await revokePlatformAccess(dbOf(chief), administrator, id)
+    await expect(identityOf(staff)).rejects.toMatchObject({ code: "not_member" })
+    expect((await listPlatformAccess(dbOf(chief), administrator)).accesses).toMatchObject([{ id, open: false, revokedByName: expect.any(String) }])
   })
 
   it("should serve the admin journal to the platform team only, in the base too", async () => {

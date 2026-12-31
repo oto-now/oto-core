@@ -7,7 +7,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import type { CatalogFunction, FunctionContext } from "../../packages/plateforme/server/catalog/define"
 import type { ResolvedAccount } from "../../packages/plateforme/server/connectors/resolution"
-import { mailCreateDraft, mailSendDraft } from "../../packages/plateforme/server/connectors/simulated/mail"
+import { mailCreateDraft, mailSendDraft } from "../helpers/mail-simule"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import type { Identity } from "../../packages/plateforme/server/identity"

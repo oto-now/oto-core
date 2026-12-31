@@ -1,22 +1,17 @@
-// Connecteur `mail` simulé (H80, H85, architecture § 9) : `mail.create_draft` écrit un brouillon,
-// `mail.send_draft` l'envoie en deux temps (récapitulatif, puis envoi), le tout dans `sim_outbox`,
-// sur le compte résolu. Rien ne sort du serveur. Sans lui, la V1 n'a aucune fonction de connecteur
-// à confirmer en deux temps, et le mode simulé ne se voit nulle part. Le niveau sur le compte se
-// décide ici, avant la requête (E01-S07 AC23) : la RLS n'est qu'un garde-fou. Face SQL (E01-S10,
-// lot d1) : chaque lecture ou écriture de `sim_outbox` dans une transaction `db.tx`, les décisions
-// d'`access.ts` hors d'elle.
-//
-// Repris de la maquette (`mcp-test/src/proto/functions/simulated.ts` l. 95-147) : schémas stricts,
-// `summarize` sans effet, garde contre le double envoi, texte « Not sent. ». Retiré : la table
-// `mail_drafts` (→ `sim_outbox`), `sellsy`, `slack`, `probe` (hors V1).
+// Le connecteur `mail` simulé des essais du paquet (H80, H85) : `mail.create_draft` écrit un brouillon, `mail.send_draft`
+// l'envoie en deux temps (récapitulatif, puis envoi), le tout dans `sim_outbox`, sur le compte résolu ; rien ne sort du
+// serveur. Importer ce module l'inscrit au catalogue (`catalog/simulated-source.ts`) ; aucune instance ne l'a. Sans lui,
+// les essais de l'activation, de la résolution d'un compte et de la confirmation n'auraient aucun connecteur sans tiers.
+// Le niveau sur le compte se décide ici, avant la requête (E01-S07 AC23) : la RLS n'est qu'un garde-fou.
 import * as z from "zod/v4"
-import { ACCESS_LEVELS, accountLevel, describeOwner } from "../../access"
-import { defineFunction, type FunctionContext } from "../../catalog/define"
-import type { Json } from "../../database"
-import { fromDatabaseError, inTransaction, isUniqueViolation, PlatformError } from "../../errors"
-import { isJsonObject } from "../../json"
-import { requireSimulated } from "../modes"
-import type { ResolvedAccount } from "../resolution"
+import { ACCESS_LEVELS, accountLevel, describeOwner } from "../../packages/plateforme/server/access"
+import { defineFunction, type FunctionContext } from "../../packages/plateforme/server/catalog/define"
+import type { Json } from "../../packages/plateforme/server/database"
+import { replaceSimulatedFunctions } from "../../packages/plateforme/server/catalog/simulated-source"
+import { fromDatabaseError, inTransaction, isUniqueViolation, PlatformError } from "../../packages/plateforme/server/errors"
+import { isJsonObject } from "../../packages/plateforme/server/json"
+import { requireSimulated } from "../../packages/plateforme/server/connectors/modes"
+import type { ResolvedAccount } from "../../packages/plateforme/server/connectors/resolution"
 
 /** Identifiant d'une ligne de `sim_outbox` (architecture § 4) : `sim_` et 8 chiffres hexadécimaux. */
 const DRAFT_ID_PATTERN = /^sim_[0-9a-f]{8}$/
@@ -204,3 +199,5 @@ export const mailSendDraft = defineFunction({
     }
   },
 })
+
+replaceSimulatedFunctions([mailCreateDraft, mailSendDraft])
