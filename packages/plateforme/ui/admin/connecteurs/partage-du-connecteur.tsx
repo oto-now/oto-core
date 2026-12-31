@@ -23,6 +23,7 @@ import { appelerPlateforme } from "../../api/client"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 import { LIEN } from "../../components/classes"
 import { replierLeFocusSur } from "../../components/focus"
+import { useFocusRendu } from "../../components/focus-rendu"
 import { AnimatedIcon } from "../../ds/react/icon"
 import { Avatar } from "../../ds/react/primitives"
 import type { SujetsDeRegle } from "../../equipes/types"
@@ -289,6 +290,7 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
   const [page, setPage] = useState<string | null>(null)
   const [enCours, setEnCours] = useState(false)
   const champ = useRef<HTMLInputElement>(null)
+  const retenirLeFocus = useFocusRendu(enCours)
   const lien = useRef<HTMLDivElement>(null)
   const vus = partagesVusDuProprietaire(compte.owner, partages)
   // La confirmation du premier partage engage l'autorisation de qui regarde : seulement sur son propre connecteur.
@@ -307,6 +309,7 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
   useEffect(() => () => queueMicrotask(() => replierLeFocusSur(ANCRE_DE_L_ETAT, null)), [])
 
   const envoyer: Envoyer = async (envoi, succes) => {
+    retenirLeFocus()
     setErreur("")
     setPage(null)
     setAnnonce("")

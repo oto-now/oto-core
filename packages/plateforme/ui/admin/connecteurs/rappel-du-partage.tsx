@@ -46,9 +46,10 @@ export type RegleDeCompte = { accountId: string; subject: AccountRuleSubject; le
 /**
  * Pose une règle de compte (`POST admin/account-rules`) ; l'avertissement de la gestion donnée à toute l'organisation, puis
  * un rappel de l'hôte, se montrent d'abord. `null` : la personne a renoncé. `ownerOnlyShare` : celui du compte (`AccountView`).
+ * `averti` : l'avertissement a déjà été confirmé (la fiche d'ajout le demande avant de créer le compte).
  */
-export async function poserLaRegle(corps: RegleDeCompte, demander: DemanderLeRappel, ownerOnlyShare?: boolean) {
-  const avertissement = orgManageWarning(corps, ownerOnlyShare)
+export async function poserLaRegle(corps: RegleDeCompte, demander: DemanderLeRappel, ownerOnlyShare?: boolean, averti = false) {
+  const avertissement = averti ? null : orgManageWarning(corps, ownerOnlyShare)
   if (avertissement && !(await demander(avertissement.fr))) return null
   const poser = (confirme: object) => appelerPlateforme({ methode: "POST", ressource: "admin/account-rules", corps: { ...corps, ...confirme } })
   const reponse = await poser({})

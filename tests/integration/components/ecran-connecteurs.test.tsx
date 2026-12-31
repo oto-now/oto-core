@@ -142,6 +142,13 @@ const ligneDe = (libelle: string) => {
   return within(ligne)
 }
 
+/** Ce que fait le navigateur, et pas jsdom, d'un contrôle devenu inerte : le focus tombe sur `<body>`. */
+function perdreLeFocus() {
+  const relais = document.body.appendChild(document.createElement("button"))
+  relais.focus()
+  relais.remove()
+}
+
 const detailDe = (compte: AccountView) => within(screen.getByRole("dialog", { name: compte.label }))
 
 /** Les groupes de fonctions du détail d'un compte, par le nom de leur ligne repliable. */
@@ -699,12 +706,15 @@ describe("EcranConnecteurs, the owner of a team or organisation connector", () =
       rafraichir.mockClear()
       rendre({ ...ADMINISTRE, accounts: [compte], partages: { [compte.id]: partages } }, { vue: { compte: compte.id } })
       const panneau = ouvrir(compte)
+      panneau.getByLabelText(ligne).focus()
       choisirDansLaListe(panneau.getByLabelText(ligne), "Gestion")
       const question = async () => within(await screen.findByRole("alertdialog", { name: "Partager ce compte ?" }))
       expect((await question()).getByText(texte)).toBeInTheDocument()
       expect(envois()).toEqual([])
+      perdreLeFocus()
       fireEvent.click((await question()).getByRole("button", { name: "Annuler" }))
       await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+      await waitFor(() => expect(panneau.getByLabelText(ligne)).toHaveFocus())
       expect(envois()).toEqual([])
       await waitFor(() => expect(panneau.getByLabelText(ligne)).toHaveTextContent(/^Lire$/))
 
@@ -1183,7 +1193,7 @@ describe("EcranConnecteurs, adding a connector", () => {
     })
   })
 
-  it("should warn before posing the management of the whole organisation chosen in the sheet, and not pose it on cancel", async () => {
+  it("should warn before posing the management of the whole organisation chosen in the sheet, create nothing on cancel and give the focus back, then ask once", async () => {
     parRoute({
       "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "Crm Pro" } } }),
       [`POST admin/accounts/${CREE}/secret`]: () => reponse(200, { data: { account: { id: CREE } } }),
@@ -1194,12 +1204,24 @@ describe("EcranConnecteurs, adding a connector", () => {
     const panneau = within(within(screen.getByRole("form", { name: "Ajouter Crm Pro" })).getByRole("region", { name: "Qui pourra s'en servir" }))
     fireEvent.click(panneau.getByRole("button", { name: "Ouvrir à toute l'organisation" }))
     choisirDansLaListe(panneau.getByLabelText("Accès de toute l'organisation"), "Gestion")
-    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
+    const ajouter = screen.getByRole("button", { name: "Ajouter le connecteur" })
+    ajouter.focus()
+    fireEvent.click(ajouter)
     const question = within(await screen.findByRole("alertdialog", { name: "Partager ce compte ?" }))
     expect(question.getByText("Chaque membre pourra partager ce compte avec d'autres et retirer leurs partages.")).toBeInTheDocument()
+    expect(envois()).toEqual([])
+    perdreLeFocus()
     fireEvent.click(question.getByRole("button", { name: "Annuler" }))
+    await waitFor(() => expect(ajouter).toHaveFocus())
+    expect(screen.getByRole("form", { name: "Ajouter Crm Pro" })).toBeInTheDocument()
+    expect(envois()).toEqual([])
+    expect(naviguer).not.toHaveBeenCalled()
+
+    fireEvent.click(ajouter)
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Partager ce compte ?" })).getByRole("button", { name: "Partager" }))
     await waitFor(() => expect(naviguer).toHaveBeenLastCalledWith(`${ICI}?connector=${CREE}`))
-    expect(envois().filter(({ url }) => String(url).endsWith("account-rules"))).toEqual([])
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(envois().filter(({ url }) => String(url).endsWith("account-rules"))).toHaveLength(1)
   })
 
   it("should share a key connector from its sheet: the subjects added with their level and the whole organisation, posed after its creation", async () => {

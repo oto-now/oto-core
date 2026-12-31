@@ -13,8 +13,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { FormProvider, useForm, useFormContext } from "react-hook-form"
 import type * as z from "zod/v4"
-import { ACCOUNT_DESCRIPTION_MAX, createAccountSchema, type AgreementAcceptance, type ConnectorAccountForm, type ConnectorProbeInput } from "../../../schemas"
+import { ACCOUNT_DESCRIPTION_MAX, createAccountSchema, orgManageWarning, type AgreementAcceptance, type ConnectorAccountForm, type ConnectorProbeInput } from "../../../schemas"
 import { appelerPlateforme, type ErreurPlateforme } from "../../api/client"
+import { useFocusRendu } from "../../components/focus-rendu"
 import { Field, Input } from "../../ds/react/forms"
 import { Alert, Button } from "../../ds/react/primitives"
 import { Textarea } from "../../ds/react/textarea"
@@ -178,6 +179,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
     defaultValues: { connector: outil.connecteur, ...proprietaireCree(proprietaire), label: nom?.nom ?? nomPropose, ...(formulaire ? saisieDeDepart(formulaire) : SANS_CHAMPS) },
   })
   const { errors, isSubmitting } = form.formState
+  const retenirLeFocus = useFocusRendu(isSubmitting)
   // Le compte créé (ses suites dites), le choix reste fermé : une autre façon remonterait le corps, et créerait un second compte.
   useEffect(() => {
     signalerLEnvoi?.(isSubmitting || reste !== null)
@@ -202,6 +204,9 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
   async function creer({ secret, effacer, settings, description = "", ...saisi }: Saisie) {
     if (!sansPartage && !deduit) return form.setError("root", { type: "client", message: SANS_PROPRIETAIRE })
     const compte = deduit ? { ...saisi, ...corpsDuProprietaire(deduit) } : saisi
+    // Avant toute écriture : « Annuler » laisse la fiche, rien n'est créé.
+    const avertissement = !sansPartage && partage.general ? orgManageWarning({ subject: { kind: "org" }, level: partage.general }) : null
+    if (avertissement && !(await demander(avertissement.fr))) return
     const cree = await appelerPlateforme<{ account: { id: string; label: string } }>({ methode: "POST", ressource: "admin/accounts", corps: { ...compte, mode: outil.mode, ...(outil.acces ? { access: outil.acces.nom } : {}), ...(accord ? { terms: accord } : {}) } })
     if (cree.erreur) {
       if (estNomPris(cree.erreur)) {
@@ -219,7 +224,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
     const dire = (quoi: string, erreur: ErreurPlateforme | undefined) => erreur && suites.push(`${quoi} : ${refusDuConnecteur(erreur)}`)
     const pose = charge ? await appelerPlateforme({ methode: "POST", ressource: `${adresse}/secret`, corps: charge }) : null
     dire("Sa clé n'est pas posée", pose?.erreur)
-    suites.push(...(await poserLePartage({ id }, partage, demander, deduit)).echecs)
+    suites.push(...(await poserLePartage({ id, averti: avertissement !== null }, partage, demander, deduit)).echecs)
     if (description.trim()) dire("Sa description n'est pas enregistrée", (await appelerPlateforme({ methode: "PATCH", ressource: adresse, corps: { description: description.trim() } })).erreur)
     if (sonde && pose && !pose.erreur) dire("Il n'a pas été testé", (await appelerPlateforme({ methode: "POST", ressource: `${adresse}/probe`, corps: {} })).erreur)
     rafraichir()
@@ -259,7 +264,10 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
   }
   return (
     <FormProvider {...form}>
-      <form id={idDuFormulaire} noValidate aria-label={`Ajouter ${outil.libelle}`} onSubmit={(evenement) => void form.handleSubmit(ajouter)(evenement)} className="flex flex-col gap-3">
+      <form id={idDuFormulaire} noValidate aria-label={`Ajouter ${outil.libelle}`} onSubmit={(evenement) => {
+        retenirLeFocus()
+        void form.handleSubmit(ajouter)(evenement)
+      }} className="flex flex-col gap-3">
         {formulaire && (
           <div className="flex flex-col gap-3" onBlur={essayerSiPrete}>
             <ChampsDuCompte formulaire={formulaire} />
@@ -289,7 +297,10 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
         {question && (
           <div role="group" aria-label="Ajouter quand même ?" className="flex flex-wrap items-center gap-3">
             <span className="text-sm text-ink">Le test a échoué. Ajouter quand même ?</span>
-            <Button type="button" variant="secondary" disabled={isSubmitting} onClick={(evenement) => void form.handleSubmit(ajouterQuandMeme)(evenement)}>
+            <Button type="button" variant="secondary" disabled={isSubmitting} onClick={(evenement) => {
+              retenirLeFocus()
+              void form.handleSubmit(ajouterQuandMeme)(evenement)
+            }}>
               Ajouter quand même
             </Button>
           </div>
