@@ -204,7 +204,10 @@ Pour une application Next 15 (App Router) sur Supabase.
    `oto-now/oto-core`, `pnpm auth:settings --to <ref> --site-url <url> --redirect <motif>`
    montre l'écart avec les réglages de la plateforme (hook d'inscription, serveur OAuth, adresses,
    emails, SMTP hors mot de passe) ; `--apply` l'écrit, et la commande liste ce qui reste à poser à
-   la main.
+   la main. Un hôte dont l'inscription est ouverte, ou dont l'ERP crée lui-même les comptes, ajoute
+   `--open-signup` à chaque passage (sans elle, le script remet le hook) : le hook d'inscription est
+   désactivé, « Confirm email » reste actif, car l'email vérifié protège l'inscription libre et l'entrée
+   automatique.
 
 8. Data API du projet Supabase : `platform` n'y est pas exposé. Le paquet le lit par
    `PLATFORM_DATABASE_URL` ; exposé, le schéma resterait lisible et modifiable par PostgREST sous le
@@ -1271,7 +1274,8 @@ Une personne connectée crée une organisation, autant qu'elle en veut, et en de
   alors `accepted_terms: true`, qu'`admit` reçoit (`acceptedTerms`) pour refuser sans elle et en garder la preuve.
 - **Comptes** : l'inscription marche dans les deux modes d'émetteur. En mode OIDC (Logto, Keycloak), l'inscription chez l'émetteur est la sienne, et l'inscription au paquet
   crée l'identité de la personne. En mode Supabase, `hook_before_user_created` refuse tout compte sans
-  invitation : l'hôte qui ouvre l'inscription retire ce hook de ses réglages d'Auth. Le lien magique d'une invitation
+  invitation : l'hôte qui ouvre l'inscription, ou dont l'ERP crée lui-même les comptes, le désactive par
+  `pnpm auth:settings … --open-signup --apply` (§ Installer dans une application, étape 7). Le lien magique d'une invitation
   porte un jeton dans les métadonnées du compte créé (`user_metadata.platform_invitation`) : une invitation qui en garde
   l'empreinte n'admet que ce jeton, jamais la seule présence de la métadonnée. Un hôte qui écrit son propre hook (rôle
   `supabase_auth_admin`) appelle `platform.verify_invitation_token(email, jeton)`, vrai pour une invitation ouverte de

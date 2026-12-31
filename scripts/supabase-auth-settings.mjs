@@ -7,9 +7,12 @@
  * Ce que ça empêche : des réglages posés à la main, projet par projet, que rien ne relit, et un projet
  * d'hôte où l'invitation, le consentement des assistants ou les emails échouent faute de l'un d'eux.
  *
- * Usage : `pnpm auth:settings --to <ref> --site-url <url> [--redirect <motif>]… [--from <ref>] [--apply]`.
+ * Usage : `pnpm auth:settings --to <ref> --site-url <url> [--redirect <motif>]… [--from <ref>] [--open-signup] [--apply]`.
  * Valeurs voulues : celles du projet `--from` (le nôtre), sinon celles de `MANAGED` ; l'adresse du site
- * et les adresses de retour viennent des seuls paramètres, jamais d'un autre projet. Sans `--apply`,
+ * et les adresses de retour viennent des seuls paramètres, jamais d'un autre projet. `--open-signup`,
+ * pour un hôte dont l'inscription est ouverte ou qui crée lui-même les comptes : le hook qui refuse tout
+ * compte sans invitation est voulu désactivé, « Confirm email » reste actif ; l'option se redonne à
+ * chaque passage. Sans `--apply`,
  * rien n'est écrit : chaque réglage géré, valeur actuelle de la cible et valeur voulue. Avec, un seul
  * envoi des réglages gérés qui changent, puis une relecture. Le jeton de gestion
  * (`SUPABASE_ACCESS_TOKEN`, environnement ou `.env.local`) n'est jamais affiché ni écrit ; hors des
@@ -24,7 +27,7 @@ import { envFileTexts, maskValues, messageOf, missingVariables, resolveVariables
 
 /** @typedef {(url: string, init?: RequestInit) => Promise<Response>} FetchLike */
 /** @typedef {{ log: (line: string) => void, error: (line: string) => void }} Output */
-/** @typedef {{ to: string, from: string | null, siteUrl: string, redirects: string[], apply: boolean }} Options */
+/** @typedef {{ to: string, from: string | null, siteUrl: string, redirects: string[], openSignup: boolean, apply: boolean }} Options */
 /**
  * Une ligne du plan : `wanted` absente, le réglage reste tel quel pour la raison `note`.
  * @typedef {{ key: string, current: unknown, wanted?: unknown, source?: string, note?: string }} Row
@@ -36,7 +39,7 @@ const TOKEN = 'SUPABASE_ACCESS_TOKEN'
 const TOKEN_STEPS =
   "Créer un jeton d'accès personnel sur supabase.com (Account → Access Tokens), le poser dans " +
   `${TOKEN} (environnement, ou .env.local, jamais commité), puis relancer.`
-const USAGE = 'Usage : pnpm auth:settings --to <ref> --site-url <url> [--redirect <motif>]… [--from <ref>] [--apply]'
+const USAGE = 'Usage : pnpm auth:settings --to <ref> --site-url <url> [--redirect <motif>]… [--from <ref>] [--open-signup] [--apply]'
 
 const HOOK_URI = 'pg-functions://postgres/platform/hook_before_user_created'
 const HOOK_FUNCTION = /create (?:or replace )?function platform\.hook_before_user_created\(/i
@@ -86,6 +89,17 @@ export const MANAGED = [
   { key: 'smtp_sender_name', source: SMTP_SOURCE },
 ]
 
+/**
+ * Ce que `--open-signup` remplace dans `MANAGED` ; une valeur posée ici l'emporte sur `--from`. Sans le
+ * hook, l'email vérifié est ce qui protège l'inscription libre et l'entrée automatique.
+ * @type {Map<string, { value?: unknown, source: string }>}
+ */
+const OPEN_SIGNUP = new Map([
+  ['disable_signup', { source: 'fiche D1 B : inscription ouverte, sans le hook' }],
+  ['hook_before_user_created_enabled', { value: false, source: '--open-signup : aucun filtre sur invitation' }],
+  ['mailer_autoconfirm', { value: false, source: "--open-signup : « Confirm email » gardé, l'email vérifié protège l'inscription" }],
+])
+
 // Fournisseurs (E09-S03) : activés seulement quand la cible porte leur identifiant et leur secret, posés
 // à la main ; sinon le bouton de connexion mènerait à une page d'erreur. Jamais éteints, jamais lus
 // d'un autre projet : leurs identifiants sont propres à chaque projet (adresse de rappel).
@@ -110,6 +124,7 @@ const OPTIONS = {
   from: { type: 'string' },
   'site-url': { type: 'string' },
   redirect: { type: 'string', multiple: true },
+  'open-signup': { type: 'boolean' },
   apply: { type: 'boolean' },
 }
 
@@ -125,8 +140,8 @@ export function catchAll(pattern) {
 }
 
 /**
- * `--to <ref> --site-url <url> [--redirect <motif>]… [--from <ref>] [--apply]` ; toute autre forme lève
- * l'usage ou la raison du refus, avant toute requête.
+ * `--to <ref> --site-url <url> [--redirect <motif>]… [--from <ref>] [--open-signup] [--apply]` ; toute
+ * autre forme lève l'usage ou la raison du refus, avant toute requête.
  * @param {string[]} argv
  * @returns {Options}
  */
@@ -144,7 +159,7 @@ function parseArgs(argv) {
   if (refused !== undefined) {
     throw new Error(`--redirect refusé : « ${refused} » (http:// ou https://, sans virgule ni espace, jamais un motif attrape-tout : E02-S01 N2).`)
   }
-  return { to: values.to, from: values.from ?? null, siteUrl, redirects, apply: values.apply ?? false }
+  return { to: values.to, from: values.from ?? null, siteUrl, redirects, openSignup: values['open-signup'] ?? false, apply: values.apply ?? false }
 }
 
 /** Les motifs d'une liste `uri_allow_list` (séparés par des virgules). */
@@ -179,11 +194,12 @@ function redirectsRow(current, redirects) {
 function planSettings(target, source, options) {
   /** @type {Row[]} */
   const rows = MANAGED.map(({ key, value, source: why }) => {
-    const wanted = source ? source[key] : value
+    const open = options.openSignup ? OPEN_SIGNUP.get(key) : undefined
+    const wanted = open?.value ?? (source ? source[key] : value)
     if (wanted === undefined || wanted === null) {
       return { key, current: target[key], note: source ? 'sans valeur dans le projet de référence' : 'copié de --from seulement' }
     }
-    return { key, current: target[key], wanted, source: why }
+    return { key, current: target[key], wanted, source: open?.source ?? why }
   })
   rows.push({ key: 'site_url', current: target.site_url, wanted: options.siteUrl, source: '--site-url (H16 : page de consentement ; E02-S01 N2)' })
   rows.push(redirectsRow(target.uri_allow_list, options.redirects))
@@ -366,6 +382,9 @@ async function runSettings(deps, options, out) {
   const plan = planSettings(target, source, options)
   const origin = options.from ? `celles du projet ${options.from}` : 'celles du script'
   out.log(`Réglages d'Auth gérés du projet ${options.to} (valeurs voulues : ${origin}) :`)
+  if (options.openSignup) {
+    out.log("Option --open-signup : hook d'inscription voulu désactivé, aucune invitation n'est exigée ; « Confirm email » voulu actif.")
+  }
   for (const line of planLines(plan.rows)) out.log(line)
   const hookOk = await hookReady({ api, migrationsDir: deps.migrationsDir }, plan.rows, options, out)
   const code = await writeChanges({ api, patch: plan.patch, hookOk }, options, out)
