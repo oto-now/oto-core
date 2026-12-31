@@ -9,7 +9,7 @@
 import { randomBytes } from 'node:crypto'
 
 /**
- * @typedef {{ orgId: string } | { personId: string }} Doomed  de qui les comptes partent
+ * @typedef {{ orgId: string } | { personId: string } | { accountId: string }} Doomed  de qui les comptes partent, ou le compte seul
  * @typedef {{ held: number, blocked: number, reasons: string[], unmarked: number | null }} GrantSurvey  autorisations tenues ;
  *   celles qui ne peuvent pas être révoquées d'ici, et pourquoi ; comptes connectés avant l'empreinte (`null` : inconnu)
  * @typedef {{ confirmed: number, kept: number, left: number }} GrantOutcome  révoquées ; gardées, un compte qui reste y
@@ -19,13 +19,15 @@ import { randomBytes } from 'node:crypto'
  */
 
 /** Le filtre des comptes condamnés, sur `platform.accounts a`. */
-export const doomedAccounts = (sql, doomed) => ('orgId' in doomed ? sql`a.org_id = ${doomed.orgId}` : sql`a.owner_user_id = ${doomed.personId}`)
+export const doomedAccounts = (sql, doomed) =>
+  'orgId' in doomed ? sql`a.org_id = ${doomed.orgId}` : 'personId' in doomed ? sql`a.owner_user_id = ${doomed.personId}` : sql`a.id = ${doomed.accountId}`
 
 /** Un compte qui tient encore une autorisation : son empreinte, et un secret ou un jeton. */
 const live = (row) => row.provider_grant !== null && row.holds
 
-/** Le filtre des autorisations à révoquer de ceux qui partent, sur `platform.pending_revocations r`. */
-export const doomedRevocations = (sql, doomed) => ('orgId' in doomed ? sql`r.org_id = ${doomed.orgId}` : sql`r.user_id = ${doomed.personId}`)
+/** Le filtre des autorisations à révoquer de ceux qui partent, sur `platform.pending_revocations r` ; aucune n'est à un compte. */
+export const doomedRevocations = (sql, doomed) =>
+  'orgId' in doomed ? sql`r.org_id = ${doomed.orgId}` : 'personId' in doomed ? sql`r.user_id = ${doomed.personId}` : sql`false`
 
 /** Vrai quand l'autorisation `grant` est tenue par ce qui reste : un compte, ou une autorisation à révoquer, qui compte comme un compte. */
 export const heldByOthers = (sql, doomed, grant) => sql`(

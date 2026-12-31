@@ -12,6 +12,7 @@ import { isSealed, type SealedErasure } from "../../packages/plateforme/cli/eras
 import { erasuresSendCommand, sendErasures } from "../../packages/plateforme/cli/erasures-send.mjs"
 import { erasureKey } from "../../packages/plateforme/cli/erasures-store.mjs"
 import { KINDS } from "../../packages/plateforme/cli/erasures-kinds.mjs"
+import { ACCESS_KINDS } from "../../packages/plateforme/cli/erasures-kinds-access.mjs"
 import { hasFields } from "../../packages/plateforme/cli/erasures-list.mjs"
 import { purgeCommand } from "../../packages/plateforme/cli/purge.mjs"
 import { disableAccount } from "../../packages/plateforme/server/connectors/account-changes"
@@ -412,14 +413,19 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       before: /^\d{4}-\d{2}-\d{2}T[\d:.]+([+-][\d:]+|Z)$/,
       version: /^\d+$/,
       connector: /^[a-z][a-z0-9_]{0,39}$/,
+      created_at: /^\d{4}-\d{2}-\d{2}T[\d:.]+([+-][\d:]+|Z)$/,
+      expires_at: /^\d{4}-\d{2}-\d{2}T[\d:.]+([+-][\d:]+|Z)$/,
+      alone: /^(true|false)$/,
     }
     // Les gestes des essais ci-dessus, sur des lignes qui ont, elles, un nom, une adresse, un titre.
     const lines = await fx.admin<{ kind: string; subject: Record<string, unknown> }[]>`select kind, subject from platform.erasures`
     const unfit = lines.flatMap(({ kind, subject }) => Object.entries(subject).filter(([field, value]) => !(words[field] ?? ID).test(String(value))).map(([field, value]) => `${kind}.${field} : ${String(value)}`))
     expect(unfit).toEqual([])
     const kinds = "access_rule account account_disabled account_enabled account_secret connector_closed invitation journal member member_exclusion member_role node_left node_moved node_restored node_share node_share_reduced node_trashed open_entry_reduced org person platform_access_allowed platform_access_blocked platform_grant platform_staff private_connector private_connector_version second_factor_lifted second_factor_required team team_member team_member_role"
-    expect([...new Set(lines.map(({ kind }) => kind))].sort().join(" ")).toBe(kinds)
+    // Celles de `ACCESS_KINDS` ont leurs gestes dans `effacements-acces.test.ts`, sur la même base.
+    const access = Object.keys(ACCESS_KINDS)
+    expect([...new Set(lines.map(({ kind }) => kind))].filter((kind) => !access.includes(kind)).sort().join(" ")).toBe(kinds)
     // Et `erasures replay` les lit toutes, chacune avec ses champs.
-    expect([Object.keys(KINDS).sort().join(" "), lines.filter((line) => !hasFields(line))]).toEqual([kinds, []])
+    expect([Object.keys(KINDS).sort(), lines.filter((line) => !hasFields(line))]).toEqual([[...kinds.split(" "), ...access].sort(), []])
   })
 })

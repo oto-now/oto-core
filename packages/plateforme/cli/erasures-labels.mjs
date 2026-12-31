@@ -18,6 +18,10 @@ const TABLES = {
   account_enabled: 'accounts',
   account_secret: 'accounts',
   private_connector: 'private_connectors',
+  org_application_removed: 'org_oauth_applications',
+  org_application_replaced: 'org_oauth_applications',
+  platform_grant_shortened: 'platform_grants',
+  revocation_settled: 'pending_revocations',
 }
 
 /** L'adresse d'une personne, ou `null` : la base n'en a pas. @param {any} sql @param {string} id @returns {Promise<string | null>} */
@@ -59,7 +63,7 @@ async function orgIdOf(sql, { kind, subject }) {
     ? ['teams', subject.team_id]
     : kind === 'access_rule'
       ? [subject.target_kind === 'node' ? 'nodes' : 'accounts', subject.target_id]
-      : kind === 'private_connector_version'
+      : subject.private_connector_id
         ? ['private_connectors', subject.private_connector_id]
         : [TABLES[kind], subject.id]
   if (!table) return null

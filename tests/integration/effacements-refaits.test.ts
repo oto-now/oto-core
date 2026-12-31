@@ -305,6 +305,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     // Le compte parti dans le même passage lève le refus de l'organisation, que personne n'a nommée : elle attend le suivant.
     lost(store, "account", { id: account }, new Date(Date.parse(AT) - HOUR).toISOString())
     const run = await redo(store, { bucket: org.bucket })
+    // Seul, un compte se refait ; ce qu'il tient se dit, à blanc déjà.
+    expect(run.dry.lines).toContainEqual(expect.stringMatching(new RegExp(`à refaire : account, .*\\(il tient une autorisation chez un tiers, laissée sans révocation`)))
     expect([run.code, await org.exists(), await isMember(person.id)]).toEqual([1, true, true])
     expect(await count(admin`select 1 from platform.accounts where id = ${account}`)).toBe(0)
 

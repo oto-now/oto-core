@@ -14,7 +14,7 @@ const SAID = {
 
 /**
  * @typedef {import('./erasures-seal.mjs').SealedErasure} SealedErasure
- * @typedef {import('./erasures-kinds.mjs').Outcome} Outcome
+ * @typedef {import('./erasures-gestures.mjs').Outcome} Outcome
  * @typedef {{ org: string | null, team: string | null, person: string | null }} Label
  * @typedef {Omit<Outcome, 'state'> & { erasure: SealedErasure, label: Label, state: Outcome['state'] | 'refused' }} Replayed
  */

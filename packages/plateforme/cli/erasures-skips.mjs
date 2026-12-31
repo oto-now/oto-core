@@ -4,7 +4,7 @@
  * aux passages suivants pour la même liste et le même instant de la perte ; un autre `--until` en juge de nouveau.
  */
 import { createHash } from 'node:crypto'
-import { ReplayRefusal } from './erasures-kinds.mjs'
+import { ReplayRefusal } from './erasures-gestures.mjs'
 import { MOTIVES, OTHER_SECRET } from './erasures-list.mjs'
 import { PREVIOUS_SIGNING_VARIABLE } from './erasures-seal.mjs'
 import { erasureKey } from './erasures-store.mjs'

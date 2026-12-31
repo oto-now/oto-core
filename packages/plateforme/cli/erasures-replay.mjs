@@ -12,7 +12,8 @@
  */
 import { createHash } from 'node:crypto'
 import postgres from 'postgres'
-import { KINDS, ReplayRefusal, reviewOf } from './erasures-kinds.mjs'
+import { ReplayRefusal } from './erasures-gestures.mjs'
+import { KINDS, reviewOf } from './erasures-kinds.mjs'
 import { labelOf } from './erasures-labels.mjs'
 import { daysOf, readList } from './erasures-list.mjs'
 import { countsOf, lateLine, namesOf, nextLine, replayLines } from './erasures-report.mjs'
@@ -21,6 +22,7 @@ import { idOf, setAside, skippedBefore } from './erasures-skips.mjs'
 import { erasuresStore } from './erasures-store.mjs'
 import { WITHOUT_CONNECTORS } from './live-grants.mjs'
 import { mask, urlPassword } from './masking.mjs'
+import { failureOf } from './not-migrated.mjs'
 import { commandStore, deleteOrg, OrgDeleteRefusal, orgKeys, staffOf, sweepObjects } from './org-delete.mjs'
 import { sslOption } from './ssl-option.mjs'
 
@@ -32,7 +34,7 @@ const LAST = ['person', 'org']
 
 /**
  * @typedef {import('./erasures-seal.mjs').SealedErasure} SealedErasure
- * @typedef {import('./erasures-kinds.mjs').Outcome} Outcome
+ * @typedef {import('./erasures-gestures.mjs').Outcome} Outcome
  * @typedef {import('./erasures-report.mjs').Label} Label
  * @typedef {import('./erasures-report.mjs').Replayed} Replayed
  */
@@ -82,15 +84,21 @@ function grantsNote(held, accepted) {
   throw new ReplayRefusal(`ses comptes tiennent ${held} autorisation(s) chez un tiers, que cette commande ne révoque pas : passer par deleteOrganization ou forgetPerson (/operator), puis relancer ; ou les laisser, par --accept-unrevoked, si elles ont été révoquées avant la perte`)
 }
 
+/** De qui les comptes partent avec cet effacement ; `null` : d'aucun. @returns {import('./live-grants.mjs').Doomed | null} */
+const doomedBy = ({ kind, subject }) => (kind === 'person' ? { personId: subject.user_id } : kind === 'account' ? { accountId: subject.id } : null)
+
+/** Un compte supprimé seul se refait : le service avait demandé la révocation avant de le supprimer. Ce qu'il tient se dit. */
+const accountNote = 'il tient une autorisation chez un tiers, laissée sans révocation : à retirer chez lui si elle ne l\'a pas été avant la perte'
+
 /** Refait un effacement ordinaire dans sa transaction, ou relit ce qui est à revoir ; à blanc, l'annule. */
 async function replayRow(sql, erasure, { apply, reviewed, acceptUnrevoked }) {
   let outcome
   await sql
     .begin(async (tx) => {
-      const { redo } = KINDS[erasure.kind]
-      const { held } = erasure.kind === 'person' ? await WITHOUT_CONNECTORS.survey(tx, { personId: erasure.subject.user_id }) : { held: 0 }
-      outcome = redo ? await redo(tx, erasure.subject, erasure.at) : await reviewOf(tx, erasure, reviewed.includes(erasure.id))
-      if (outcome.state === 'done' && held > 0) outcome.note = `${outcome.note}${grantsNote(held, acceptUnrevoked)}`
+      const doomed = doomedBy(erasure)
+      const { held } = doomed ? await WITHOUT_CONNECTORS.survey(tx, doomed) : { held: 0 }
+      outcome = (await reviewOf(tx, erasure, reviewed.includes(erasure.id))) ?? (await KINDS[erasure.kind].redo(tx, erasure.subject, erasure.at))
+      if (outcome.state === 'done' && held > 0) outcome.note = erasure.kind === 'account' ? accountNote : `${outcome.note}${grantsNote(held, acceptUnrevoked)}`
       if (!apply) throw new DryRun()
       if (outcome.state !== 'review' && !outcome.unsettled) await settle(tx, erasure)
     })
@@ -274,7 +282,7 @@ export async function erasuresReplayCommand({ dbUrl, since, until, origin, skip 
     const { refused, review } = countsOf(report.replayed)
     return refused > 0 || (yes && review > 0) ? 1 : 0
   } catch (error) {
-    printError(mask(`erasures replay : ${error?.message ?? error}`, secrets))
+    printError(mask(`erasures replay : ${failureOf(error)}`, secrets))
     return 1
   } finally {
     await sql.end({ timeout: 5 }).catch((error) => printError(mask(`erasures replay : connexion mal fermée : ${error?.message ?? error}`, secrets)))

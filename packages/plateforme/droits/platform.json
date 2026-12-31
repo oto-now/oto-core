@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261231200000_platform_effacements_acces_de_l_equipe",
+  "derniere_migration": "20261231201500_platform_effacements_acces",
   "roles": [
     "PUBLIC",
     "anon",
@@ -1302,9 +1302,11 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.record_erasure()": {},
+    "platform.record_forgotten_origin()": {},
     "platform.record_forgotten_person()": {},
     "platform.record_node_move()": {},
     "platform.record_node_trash()": {},
+    "platform.record_org_domain()": {},
     "platform.record_terms_agreement(uuid,text,text,text[],text,text)": {
       "platform_server": ["EXECUTE"]
     },

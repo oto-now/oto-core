@@ -3,38 +3,22 @@
  * base) : les identifiants qu'elle porte, puis `redo`, le geste, dans la transaction qu'on lui donne, ou `review`, ce qu'une
  * personne doit revoir et que rien ne refait. Chaque geste relit d'abord la ligne : partie, il ne fait rien (`absent`) ; née
  * après l'effacement, il la laisse (`newer`) ; sinon il le refait (`done`). Les natures sont celles des déclencheurs de
- * `20261231190000` et `20261231200000`, et d'`empty_journal` ; `org`, qui touche le stockage et tient sa propre transaction, est dans
- * `erasures-replay.mjs`. `topic` : deux effacements du même sujet, seul le dernier compte. Une ligne à revoir le reste tant que la
- * base relue n'est pas dans l'état voulu ; une équipe, un secret et une entrée réduite ne se relisent pas entièrement : la
+ * `20261231190000`, de `20261231200000` et d'`empty_journal`, puis celles de `20261231201500` (`erasures-kinds-access.mjs`) ;
+ * `org`, qui touche le stockage et tient sa propre transaction, est dans `erasures-replay.mjs`.
+ * `topic` : deux effacements du même sujet, seul le dernier compte. Une ligne à revoir le reste tant que la base relue n'est pas dans l'état voulu ; une équipe, un secret et une entrée réduite ne se relisent pas entièrement : la
  * personne les acquitte (`--reviewed`).
  */
 import { connector, date, instant, oneOf, uuid, version } from './erasures-fields.mjs'
+import { onRow, ReplayRefusal } from './erasures-gestures.mjs'
+import { ACCESS_KINDS } from './erasures-kinds-access.mjs'
 import { accountName, emailOf, nodeName, subjectName } from './erasures-labels.mjs'
 import { platform_access_allowed, platform_access_blocked } from './erasures-platform-access.mjs'
 
 /**
- * @typedef {import('postgres').TransactionSql} Tx
- * @typedef {{ state: 'done' | 'absent' | 'newer' | 'review', note?: string, confirm?: string, unsettled?: boolean }} Outcome
- *   `confirm` : ce que la personne doit nommer ; `unsettled` : rien à faire aujourd'hui, à relire au passage suivant
- * @typedef {{ fields: Record<string, (value: unknown) => boolean>, topic?: (subject: any) => string,
- *   redo?: (tx: Tx, subject: any, at: string) => Promise<Outcome>, review?: (tx: Tx, subject: any) => Promise<string | null | Outcome> }} Kind
+ * @typedef {import('./erasures-gestures.mjs').Tx} Tx
+ * @typedef {import('./erasures-gestures.mjs').Outcome} Outcome
+ * @typedef {import('./erasures-gestures.mjs').Kind} Kind
  */
-
-/** Un effacement que la commande ne peut pas refaire : la raison, et quoi faire à la place. */
-export class ReplayRefusal extends Error {}
-
-/**
- * Le geste ordinaire : la ligne à effacer, relue et verrouillée avec sa date de naissance (`born`), puis `act`.
- * @param {(tx: Tx, subject: any) => import('postgres').PendingQuery<any>} find  rend `born`
- * @param {(tx: Tx, subject: any) => Promise<unknown>} act  rend une note, ou rien
- */
-const onRow = (find, act) => async (tx, subject, at) => {
-  const [row] = await tx`select f.born > ${instant(tx, at)} as newer from (${find(tx, subject)}) f`
-  if (!row) return { state: 'absent' }
-  if (row.newer) return { state: 'newer' }
-  const note = await act(tx, subject)
-  return typeof note === 'string' ? { state: 'done', note } : { state: 'done' }
-}
 
 /** Une organisation qu'un retrait laisse sans administrateur : la copie peut ignorer celui nommé depuis. */
 async function adminNote(tx, orgId) {
@@ -42,10 +26,17 @@ async function adminNote(tx, orgId) {
   return alone ? "l'organisation n'a plus d'administrateur : en nommer un (admin_org add_admin)" : undefined
 }
 
-/** @type {(tx: Tx, erasure: { kind: string, subject: any }, reviewed: boolean) => Promise<Outcome>} */
-export async function reviewOf(tx, { kind, subject }, reviewed) {
-  const said = await KINDS[kind].review(tx, subject)
-  if (said === null) return { state: 'absent' }
+/**
+ * Ce qu'une personne doit revoir d'un effacement, ou `null` : rien, et le geste peut se refaire. Une ligne acquittée (`reviewed`)
+ * qui se refait désormais seule est refusée : un acquit ne vaut que pour ce qui était à revoir.
+ * @type {(tx: Tx, erasure: { kind: string, subject: any, at: string }, reviewed: boolean) => Promise<Outcome | null>}
+ */
+export async function reviewOf(tx, { kind, subject, at }, reviewed) {
+  const { review, redo } = KINDS[kind]
+  if (!review) return null
+  const said = await review(tx, subject, at)
+  if (said === null && redo && reviewed) throw new ReplayRefusal('--reviewed : cette ligne n\'est plus à revoir, elle se refait seule ; relancer sans')
+  if (said === null) return redo ? null : { state: 'absent' }
   if (typeof said !== 'string') return said
   return reviewed ? { state: 'absent', note: `${said} ; revu, laissé ainsi` } : { state: 'review', note: said }
 }
@@ -347,4 +338,5 @@ export const KINDS = {
       return { state: 'done', note: said || "plus rien à elle ; ce qui la nomme encore s'efface", confirm }
     },
   },
+  ...ACCESS_KINDS,
 }

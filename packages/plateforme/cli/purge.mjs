@@ -16,6 +16,7 @@
 import postgres from 'postgres'
 import { droppedLine, dropOldErasures } from './erasures-send.mjs'
 import { mask, urlPassword } from './masking.mjs'
+import { failureOf, isNotMigrated } from './not-migrated.mjs'
 import { connectTask, taskSession } from './server-task.mjs'
 
 /** Une durée en jours : un entier de 1 à 36 500, comme la fonction SQL l'exige. */
@@ -78,14 +79,8 @@ const atTerm = (tx, role) =>
     ? tx`select disconnected, never_connected, sends from platform.purge_at_term()`
     : tx`select t.disconnected, t.never_connected, platform.purge_connector_sends() as sends from platform.purge_terms_agreements() t`
 
-/** `undefined_function` et `invalid_schema_name` : la base n'a pas les migrations de ce paquet. */
-const NOT_MIGRATED = new Set(['42883', '3F000'])
-
-/** L'échec, tel que l'hôte le lit : une base en retard sur le paquet dit quoi faire, pas l'erreur SQL. @param {any} error */
-const failure = (error) =>
-  NOT_MIGRATED.has(error?.code)
-    ? "la base n'a pas toutes les migrations de ce paquet : appliquez-les (« oto-platform migrations apply » ou « supabase db push »), puis relancez. Ce qui est dit purgé plus haut l'est"
-    : (error?.message ?? error)
+/** L'échec, tel que l'hôte le lit : ce qui a été purgé avant une étape sans sa migration l'est. @param {any} error */
+const failure = (error) => `${failureOf(error)}${isNotMigrated(error) ? ". Ce qui est dit purgé plus haut l'est" : ''}`
 
 /**
  * Purge. `role` : le rôle de la connexion (`taskDbUrl`) ; `connect` : le client postgres.js (remplacé par les tests).
