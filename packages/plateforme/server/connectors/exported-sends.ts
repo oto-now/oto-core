@@ -9,6 +9,7 @@ import type { PlatformDb } from "../db"
 import { isPlatformError } from "../errors"
 import { resolveIdentity, resolveOrg, type Identity } from "../identity"
 import type { Tx } from "../sql"
+import { hiddenAmong, openingsIn } from "./openings"
 import { listSends } from "./sends"
 
 const RESULTS: Record<SendView["result"], string> = { sent: "envoyé", refused: "refusé", uncertain: "issue inconnue" }
@@ -46,7 +47,10 @@ function lineOf(connector: string, send: SendView): string {
 
 /** Ce que l'export d'une organisation lit des comptes hébergés (`exportOrganization`, `/operator`). */
 export const exportedSends: HostedSends = {
-  connectors: () => openHosted().map(({ definition }) => ({ label: definition.label, listed: definition.sendLimits !== undefined })),
+  async connectors(sql, org) {
+    const hidden = hiddenAmong(await openingsIn(sql as unknown as Tx, org))
+    return openHosted().flatMap(({ definition }) => (hidden.has(definition.name) ? [] : [{ label: definition.label, listed: definition.sendLimits !== undefined }]))
+  },
   async read(sql, { org, person }) {
     // L'appelant que voient `auth.uid()` et les fonctions qui l'interrogent, le temps de cette transaction (`inSession`).
     await sql`select pg_catalog.set_config('request.jwt.claims', ${JSON.stringify({ sub: person, role: "authenticated" })}, true),

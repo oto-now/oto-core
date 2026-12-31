@@ -5,15 +5,15 @@
 // perdent leurs jetons ensemble ; sinon ils les gardent tous, de quoi la redemander à la relance. Rien n'en sort que des
 // nombres et des noms de connecteurs. Sans ce module, une suppression laisserait ces autorisations vivantes chez le tiers.
 import type { Sql } from "postgres"
-import { doomedAccounts, type Authorizations, type Doomed } from "../../cli/live-grants.mjs"
+import { doomedAccounts, doomedRevocations, heldByOthers, type Authorizations, type Doomed } from "../../cli/live-grants.mjs"
 import { declaredConnector } from "../catalog/connector-source"
 import { changedMeanwhile, PlatformError } from "../errors"
 import { PlatformConfigError, type Tx } from "../sql"
-import { canRevoke, consentOf, revokeAndRemove, tokenToRevoke, type ConsentAccount, type GrantSession, type Opened, type Outcome } from "./disconnect"
+import { canRevoke, consentOf, resolved, revokeAndRemove, tokenToRevoke, type ConsentAccount, type GrantSession, type Opened, type Outcome } from "./disconnect"
 import { TOKEN_EXCHANGE_TIMEOUT_MS } from "./token-endpoint"
 
-type DoomedRow = { id: string; connector: string; access: string | null; provider_grant: string | null; secret: string | null; token: string | null; private: boolean }
-/** Un compte condamné ; `blocked` : pourquoi son autorisation ne se révoque pas d'ici, `null` si elle le peut. */
+type DoomedRow = { id: string; connector: string; access: string | null; provider_grant: string | null; secret: string | null; token: string | null; application_id: string | null; private: boolean; pending: boolean }
+/** Un compte condamné, ou une autorisation à révoquer de la même personne ou organisation (`pending`), qui compte comme un compte ; `blocked` : pourquoi son autorisation ne se révoque pas d'ici, `null` si elle le peut. */
 type DoomedAccount = { row: DoomedRow; consent: ConsentAccount | null; blocked: string | null }
 
 /** Pourquoi l'autorisation de ce compte ne peut pas être révoquée par ce processus, ou `null`. */
@@ -30,18 +30,25 @@ function blockedReason(row: DoomedRow, consent: ConsentAccount | null): string |
   }
 }
 
-/** Les comptes condamnés qui tiennent un secret ou un jeton. */
+/** Les comptes condamnés qui tiennent un secret ou un jeton, et les autorisations à révoquer. */
 async function doomedOf(sql: Sql, doomed: Doomed): Promise<DoomedAccount[]> {
   const rows = await sql<DoomedRow[]>`
-    select a.id, a.connector, a.access, a.provider_grant, a.secret_ciphertext as secret, a.token_ciphertext as token,
-           exists (select 1 from platform.private_connectors p where p.org_id = a.org_id and p.name = a.connector) as private
+    select a.id, a.connector, a.access, a.provider_grant, a.secret_ciphertext as secret, a.token_ciphertext as token, a.application_id,
+           exists (select 1 from platform.private_connectors p where p.org_id = a.org_id and p.name = a.connector) as private, false as pending
       from platform.accounts a
      where ${doomedAccounts(sql, doomed)} and (a.secret_ciphertext is not null or a.token_ciphertext is not null)
-     order by a.id`
-  return rows.map((row) => {
+    union all
+    select r.id, r.connector, r.access, r.provider_grant, null, r.token_ciphertext, r.application_id, false, true
+      from platform.pending_revocations r where ${doomedRevocations(sql, doomed)} and r.token_ciphertext is not null
+     order by pending, id`
+  const accounts: DoomedAccount[] = []
+  for (const row of rows) {
     const consent = consentOf(declaredConnector(row.connector), row.private, row)
-    return { row, consent, blocked: row.provider_grant === null ? null : blockedReason(row, consent) }
-  })
+    // L'application de l'organisation relue comme sous les verrous : partie ou à ressaisir, l'opérateur le lit avant d'écrire.
+    const own = consent?.byOrganisation ? await sql.begin((tx) => resolved(tx, consent, row)) : consent
+    accounts.push({ row, consent, blocked: row.provider_grant === null ? null : blockedReason(row, own) })
+  }
+  return accounts
 }
 
 /**
@@ -55,24 +62,27 @@ const operatorGrants = (sql: Sql, doomed: Doomed): GrantSession => ({
   },
   async read(tx, id) {
     const [row] = await tx<Opened[]>`
-      select o.provider_grant, o.secret_ciphertext as secret, o.token_ciphertext as token,
-             o.provider_grant is not null and exists (
-               select 1 from platform.accounts a
-                where a.provider_grant = o.provider_grant and a.id <> o.id and (${doomedAccounts(tx, doomed)}) is not true
-                  and (a.secret_ciphertext is not null or a.token_ciphertext is not null)) as shared
-        from platform.accounts o where o.id = ${id}`
+      select o.provider_grant, o.secret_ciphertext as secret, o.token_ciphertext as token, o.application_id,
+             ${heldByOthers(tx, doomed, tx`o.provider_grant`)} as shared, false as pending
+        from platform.accounts o where o.id = ${id}
+      union all
+      select o.provider_grant, null, o.token_ciphertext, o.application_id, ${heldByOthers(tx, doomed, tx`o.provider_grant`)}, true
+        from platform.pending_revocations o where o.id = ${id} and o.token_ciphertext is not null`
     return row ?? null
   },
 })
 
-/** Les comptes condamnés d'une autorisation perdent leurs jetons et restent à reconnecter ; leurs lignes partent avec la suppression. */
-const emptyAccounts = (tx: Tx, doomed: Doomed, grant: string | null) => tx`
+/** Les comptes condamnés d'une autorisation perdent leurs jetons et restent à reconnecter ; leurs lignes partent avec la suppression. Elle n'est plus à révoquer. */
+async function emptyAccounts(tx: Tx, doomed: Doomed, grant: string | null): Promise<void> {
+  await tx`delete from platform.pending_revocations r where r.provider_grant = ${grant} and ${doomedRevocations(tx, doomed)}`
+  await tx`
   update platform.accounts a
      set secret_ciphertext = null, secret_fields = '{}'::text[], secret_updated_at = now(),
-         token_ciphertext = null, token_expires_at = null, token_obtained_at = null, granted_scopes = null, provider_grant = null,
+         token_ciphertext = null, token_expires_at = null, token_obtained_at = null, granted_scopes = null, provider_grant = null, application_id = null,
          status_reason = case when a.status = 'active' then 'its authorization was withdrawn before a deletion' else a.status_reason end,
          status = case when a.status = 'active' then 'error' else a.status end
    where a.provider_grant = ${grant} and ${doomedAccounts(tx, doomed)}`
+}
 
 /** `kept` : un compte qui reste y tient, rien n'est demandé ; `not asked` : personne d'autre n'y tient, mais rien ne permet de demander. */
 type Settled = Outcome | "kept"
@@ -83,7 +93,7 @@ type Settled = Outcome | "kept"
  * accepte de la laisser vivre (`accepted`).
  */
 async function settle(sql: Sql, doomed: Doomed, { row, consent, blocked }: DoomedAccount, { release, accepted }: { release: boolean; accepted: boolean }): Promise<Settled> {
-  const account = consent && blocked === null ? consent : { said: { provider: row.connector, application: null }, revocation: null, timeoutMs: TOKEN_EXCHANGE_TIMEOUT_MS }
+  const account = consent && blocked === null ? consent : { said: { provider: row.connector, application: null }, revocation: null, byOrganisation: false, timeoutMs: TOKEN_EXCHANGE_TIMEOUT_MS }
   let kept = false
   try {
     const outcome = await revokeAndRemove(operatorGrants(sql, doomed), {

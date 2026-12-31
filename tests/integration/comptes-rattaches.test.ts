@@ -72,13 +72,14 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   }
 
   /** `opened` : les organisations à qui l'hôte donne sa clé (un connecteur qu'il paie) ; sans elle, à toutes. */
-  const register = (options: { host?: boolean; port?: boolean; opened?: readonly string[] } = {}) =>
+  const register = (options: { host?: boolean; port?: boolean; opened?: readonly string[]; onOpening?: readonly string[] } = {}) =>
     registerConnectors([hostedConnector(CONNECTOR)], {
       ...(options.host === false
         ? {}
         : { hostCredentials: { [CONNECTOR]: ({ org }) => (!options.opened || options.opened.includes(org.slug) ? { api_key: KEY } : null) } }),
       ...(options.port === false ? {} : { hostedLinks: { [CONNECTOR]: fake.port } }),
       agreement: AGREEMENT,
+      onOpening: options.onOpening ?? [],
     })
 
   async function gate(caller: Caller, org: SqlReferenceOrg, path: string, body?: unknown): Promise<Response> {
@@ -210,6 +211,30 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       expect((await start("lea", o2, { connector: CONNECTOR, terms: accepted(CONNECTOR) })).status).toBe(200)
     } finally {
       await admin`update platform.connector_activations set state = 'active' where org_id = ${o.org.id} and connector = ${CONNECTOR}`
+    }
+  })
+
+  it("should answer for a connector that is not open to the organisation as for an unknown name, at the departure and at the return", async () => {
+    await start("lea", o, { connector: CONNECTOR, terms: accepted(CONNECTOR) })
+    const request = await lastRequest("lea")
+    fake.state.accounts = [{ id: accountId("lea"), createdAt: near(request, 1), probe: "alive", who: who("lea") }]
+    fake.calls.length = 0
+    register({ onOpening: [CONNECTOR] })
+    const asked = async (connector: string) => {
+      const { status, url, error } = await start("lea", o, { connector, terms: accepted(CONNECTOR) })
+      return { status, url, error: JSON.stringify(error).replaceAll(connector, "<name>") }
+    }
+    const closed = await asked(CONNECTOR)
+    expect(closed).toEqual(await asked("nowhere"))
+    expect(closed).toMatchObject({ status: 400, url: "", error: expect.stringContaining("invalid_arguments") })
+    const location = await back("lea", { request: request.id, account_id: fake.state.accounts[0].id })
+    expect([location.searchParams.get("hosted"), location.searchParams.get("reason")]).toEqual(["failed", "invalid_arguments"])
+    expect([fake.calls, await accountsOf("lea")]).toEqual([[], []])
+    await admin`insert into platform.connector_openings (org_id, connector, application) values (${o.org.id}, ${CONNECTOR}, 'host')`
+    try {
+      expect((await start("lea", o, { connector: CONNECTOR, terms: accepted(CONNECTOR) })).status).toBe(200)
+    } finally {
+      await admin`delete from platform.connector_openings where connector = ${CONNECTOR}`
     }
   })
 

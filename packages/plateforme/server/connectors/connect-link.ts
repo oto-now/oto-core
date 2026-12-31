@@ -17,9 +17,9 @@ import { memberDirectory, teamsWithLeads } from "../directory"
 import { inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { orgLimits } from "../limits"
-import { applicationGap, type ApplicationGap } from "../private-connectors/application"
+import type { ApplicationGap } from "../private-connectors/application"
 import { connectorScopeFor } from "../private-connectors/served"
-import { applicationMissing, hasAccesses, lacksApplication, openAccesses, requestedAccess } from "./accesses"
+import { applicationMissing, byHostApplication, hasAccesses, lacksApplication, openAccesses, requestedAccess } from "./accesses"
 import { admittedOwnerKinds, formOwnerKinds, type OwnerKind } from "./account-owners"
 import type { AccountOwner } from "./account-rows"
 import { requireActivable } from "./activations"
@@ -27,6 +27,7 @@ import { checkedOrigin, connectionUrl, spaceParam, type ConnectSpace } from "./c
 import { mayCreateAccountFor } from "./creation-right"
 import { HOST_CONSENT_CONNECTOR } from "./definition"
 import { accountFieldNames } from "./host-fields"
+import { missingApplication } from "./org-application"
 import { paidByHostKey } from "./adoption"
 import { mayOpenProvider } from "./provider-notice"
 
@@ -54,7 +55,7 @@ export type ConnectWhere = { db: PlatformDb; identity: Identity; origin?: string
 export function connectAccess(connector: string, access?: string | null, scope: ConnectorScope = instanceScope): DeclaredAccess | null {
   const declared = scope.declared(connector)
   if (!declared) return null
-  const shared = scope.secretOrigin(connector) === null
+  const shared = byHostApplication(scope, connector)
   const open = openAccesses(declared, shared)
   const chosen = access ? requestedAccess(declared, access, open) : (open.find((candidate) => candidate.auth.kind === "user_consent") ?? open.at(0))
   if (!chosen || (shared && lacksApplication(chosen))) throw applicationMissing(declared.definition.label)
@@ -78,7 +79,7 @@ export function gestureOf(connector: string, access: DeclaredAccess | null): Exc
 export function accessChoices(connector: string, except: string | null = null, scope: ConnectorScope = instanceScope): ConnectAccessChoice[] {
   const declared = scope.declared(connector)
   if (!declared || !hasAccesses(declared)) return []
-  return openAccesses(declared, scope.secretOrigin(connector) === null).flatMap((access) =>
+  return openAccesses(declared, byHostApplication(scope, connector)).flatMap((access) =>
     access.name === null || access.label === null || access.name === except ? [] : [{ name: access.name, label: access.label, gesture: gestureOf(connector, access) }],
   )
 }
@@ -181,7 +182,7 @@ export type ConnectionPlan = {
    * personne (« Léa Petit », « the administrators of Acme (Ada Martin) », « team Ventes (lead: Claire Morel) »).
    */
   account?: { id: string; label: string; managers: string }
-  /** L'application OAuth qui manque à un connecteur privé, ou qui est à ressaisir : nul ne s'y connecte avant (`applicationGap`). */
+  /** L'application OAuth qui manque à un connecteur privé, ou à l'organisation chez le tiers, ou qui est à ressaisir : nul ne s'y connecte avant (`applicationGap`). */
   application?: ApplicationGap
 }
 
@@ -211,9 +212,8 @@ export async function planConnection(where: ConnectWhere, input: { connector: st
   const base = gestureOf(connector, access)
   // Ouvert par défaut : seul un connecteur bloqué, ou payé par la clé de l'hôte et jamais adopté, demande un administrateur.
   const off = state === "closed" || (state === "never" && paidByHostKey(connector))
-  const served = off || base !== "oauth" ? null : scope.secretOrigin(connector)
   const label = connectorLabel(connector, scope)
-  const application = served === null ? null : await applicationGap(db, identity, { key: connector, origin: served, label }, () => checkedOrigin(origin))
+  const application = off || base !== "oauth" ? null : await missingApplication(where, scope, { connector, label }, () => checkedOrigin(origin))
   const gesture: ConnectGesture = off ? "admin_activation" : application ? "admin_application" : base
   // Un connecteur dont l'hôte nomme le prestataire a sa propre règle, que juge la base.
   const opens = off && providerOf(connector) ? await inTransaction(db, "planConnection: may_open_provider", (sql) => mayOpenProvider(sql, identity)) : isOrgAdmin(identity)

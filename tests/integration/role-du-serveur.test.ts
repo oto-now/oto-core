@@ -141,6 +141,13 @@ const RESERVED: Record<string, string> = {
   "platform.account_disconnection(uuid)": "the ciphertexts of an account and whether another one, in any organisation, holds the same authorization, which the caller must never learn (disconnectAccount)",
   "platform.delete_disconnected_account(uuid)": "the deletion of an account whose authorization the server has just dealt with at the third party (disconnectAccount)",
   "platform.forget_provider_grant(uuid,text)": "the revocation confirmed by the third party, on every account that held the authorization (withdrawAuthorization)",
+  // L'application OAuth d'une organisation (`20261231090000`).
+  "platform.application_holders(uuid)": "the number of accounts an application still connects, personal ones the administrator cannot see included (setOrgOauthApplication)",
+  "platform.opened_accounts(uuid,text,boolean)": "the live authorizations of a connector in an organisation, with their ciphertexts once it is closed, for the platform team (openingImpact)",
+  "platform.empty_closed_account(uuid,uuid,text)": "the revocation confirmed by the third party, on an account of a closed connector",
+  "platform.due_revocations(integer)": "the authorizations to withdraw of every organisation, in a server session without a person",
+  "platform.open_revocation(uuid)": "the sealed token of an authorization to withdraw and whether an account of any organisation still holds it, in a server session without a person",
+  "platform.settle_revocation(uuid,boolean)": "the answer of the third party to a withdrawal, in a server session without a person",
   "platform.signup_org(text,text,text,text[])": "the addresses given by the host",
   // Le grand livre de la clé de l'hôte (`20261217105132`) : en session du serveur sans personne seule (42501 sinon).
   "platform.hold_usage(uuid,uuid,uuid,uuid,text,text,text[],numeric[],integer)": "the person, the account and the worst case of a call, decided by the server",
@@ -219,6 +226,8 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "terms_agreements",
     // L'empreinte de l'autorisation chez le tiers (`20261229170900`), écrite avec les jetons du consentement.
     "provider_grant",
+    // L'application de l'organisation qui a connecté le compte (`20261231090000`), écrite avec ses jetons.
+    "application_id",
     "label",
     "description",
   ],
@@ -228,6 +237,11 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
   // L'application OAuth d'un connecteur privé (`20261222165359`), écrite une fois décidé que l'appelant administre
   // l'organisation (`setConnectorApplication`) : son client et son secret chiffré viennent de sa saisie, sa liaison du service.
   private_connector_applications: ["client_id", "client_secret_ciphertext", "secret_origin"],
+  // L'application OAuth de l'organisation chez un tiers (`20261231090000`) : écrite pour un administrateur
+  // (`setOrgOauthApplication`), son groupe et ses adresses viennent de la déclaration de l'hôte.
+  org_oauth_applications: ["client_id", "client_secret_ciphertext", "revocation_group", "bound_to"],
+  // L'ouverture d'un connecteur (`20261231090000`), écrite pour l'équipe plateforme (`openConnector`).
+  connector_openings: ["application", "domains"],
 }
 
 /**
@@ -256,6 +270,8 @@ const DELETED_BY_AUTHENTICATED: Record<string, string> = {
 
 /** Les tables où `platform_server` supprime en plus d'`authenticated` : une désignation se retire par `release_seat_accounts`, hors d'ici. */
 const DELETED_BY_SERVER_ONLY: Record<string, string> = {
+  connector_openings: "closeConnector (server/connectors/opening-changes.ts): the platform team; the policy requires is_staff (20261231090000)",
+  org_oauth_applications: "removeOrgOauthApplication (server/connectors/org-application-admin.ts): an administrator, once no account depends on it; the policy requires may_open_provider (20261231090000)",
   private_connector_applications:
     "removeConnectorApplication (server/private-connectors/application.ts): an administrator; removePrivateConnector (server/private-connectors/service.ts): the platform team removes the connector and its application; the policy requires the same (20261222165359)",
 }

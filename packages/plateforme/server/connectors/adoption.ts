@@ -11,9 +11,10 @@ import { inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import type { Tx } from "../sql"
 import { takesHostKey } from "./host-fields"
+import { isOnOpening, openingIn, unknownConnector } from "./openings"
 
-/** Ce qui arrête un connecteur : bloqué par un administrateur, ou payé par l'hôte et pas encore adopté. */
-export type ConnectorBarrier = "closed" | "not_adopted"
+/** Ce qui arrête un connecteur : bloqué par un administrateur, payé par l'hôte et pas encore adopté, ou jamais ouvert à l'organisation. */
+export type ConnectorBarrier = "closed" | "not_adopted" | "not_opened"
 
 /**
  * Vrai pour un connecteur dont un accès sort sur la clé de l'hôte : chaque appel de cet accès est payé par
@@ -45,6 +46,7 @@ export async function lockActivation(sql: Tx, orgId: string, connector: string, 
  */
 export async function barrierIn(sql: Tx, orgId: string, connector: string): Promise<ConnectorBarrier | null> {
   await lockActivation(sql, orgId, connector, "shared")
+  if (isOnOpening(connector) && !(await openingIn(sql, orgId, connector))) return "not_opened"
   const [row] = await sql<{ state: string }[]>`
     select state from platform.connector_activations where org_id = ${orgId} and connector = ${connector}`
   if (row) return row.state === "active" ? null : "closed"
@@ -72,10 +74,12 @@ export async function askAdministrators(db: PlatformDb, identity: Identity): Pro
 
 /**
  * Le refus d'un connecteur arrêté (`not_enabled`, `reason` : `closed` ou `not_adopted`), qui nomme les administrateurs à
- * qui demander, par leur nom seulement. Sans barrière donnée, elle est relue (`closed` si rien ne l'arrête plus).
+ * qui demander, par leur nom seulement. Sans barrière donnée, elle est relue (`closed` si rien ne l'arrête plus). Un
+ * connecteur qui n'est pas ouvert à l'organisation : le refus d'un nom inconnu, aucun administrateur ne peut l'ouvrir.
  */
 export async function closedConnector(db: PlatformDb, identity: Identity, connector: string, barrier?: ConnectorBarrier): Promise<PlatformError> {
   const reason = barrier ?? (await connectorBarrier(db, identity, connector)) ?? "closed"
+  if (reason === "not_opened") return unknownConnector(connector)
   const { who, admins } = await askAdministrators(db, identity)
   const message =
     reason === "closed"

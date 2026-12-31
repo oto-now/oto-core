@@ -46,6 +46,7 @@
           ],
           "SELECT": [
             "access",
+            "application_id",
             "connector",
             "created_at",
             "created_by",
@@ -78,6 +79,7 @@
             "terms_agreements"
           ],
           "UPDATE": [
+            "application_id",
             "description",
             "granted_scopes",
             "label",
@@ -271,15 +273,43 @@
         },
         "platform_server": {
           "INSERT": [
+            "application_id",
             "client_id",
             "origin",
             "secret_origin",
             "terms_agreement_id"
           ],
           "SELECT": [
+            "application_id",
             "client_id",
             "secret_origin",
             "terms_agreement_id"
+          ]
+        }
+      }
+    },
+    "platform.connector_openings": {
+      "platform_server": ["DELETE"],
+      "colonnes": {
+        "authenticated": {
+          "SELECT": [
+            "application",
+            "connector",
+            "domains",
+            "org_id",
+            "updated_at"
+          ]
+        },
+        "platform_server": {
+          "INSERT": [
+            "application",
+            "connector",
+            "domains",
+            "org_id"
+          ],
+          "UPDATE": [
+            "application",
+            "domains"
           ]
         }
       }
@@ -588,8 +618,71 @@
     "platform.org_domains": {
       "authenticated": ["DELETE", "INSERT", "SELECT"]
     },
+    "platform.org_oauth_applications": {
+      "platform_server": ["DELETE"],
+      "colonnes": {
+        "authenticated": {
+          "SELECT": [
+            "bound_to",
+            "id",
+            "org_id",
+            "provider",
+            "updated_at"
+          ]
+        },
+        "platform_server": {
+          "INSERT": [
+            "bound_to",
+            "client_id",
+            "client_secret_ciphertext",
+            "id",
+            "org_id",
+            "provider",
+            "revocation_group"
+          ],
+          "SELECT": [
+            "client_id",
+            "client_secret_ciphertext",
+            "revocation_group"
+          ],
+          "UPDATE": [
+            "bound_to",
+            "client_id",
+            "client_secret_ciphertext",
+            "revocation_group"
+          ]
+        }
+      }
+    },
     "platform.orgs": {
       "authenticated": ["INSERT", "SELECT", "UPDATE"]
+    },
+    "platform.pending_revocations": {
+      "colonnes": {
+        "authenticated": {
+          "SELECT": [
+            "access",
+            "connector",
+            "created_at",
+            "failed_at",
+            "id",
+            "org_id",
+            "user_id"
+          ]
+        },
+        "platform_server": {
+          "INSERT": [
+            "access",
+            "application_id",
+            "connector",
+            "id",
+            "org_id",
+            "provider_grant",
+            "token_ciphertext",
+            "user_id"
+          ]
+        }
+      }
     },
     "platform.platform_grants": {
       "colonnes": {
@@ -810,6 +903,9 @@
     "platform.accounts_reset_terms()": {},
     "platform.accounts_settle_terms()": {},
     "platform.accounts_update_guard()": {},
+    "platform.application_holders(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.applied_migrations()": {
       "authenticated": ["EXECUTE"]
     },
@@ -896,8 +992,17 @@
     "platform.disconnect_account(uuid)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.due_revocations(integer)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.duplicate_subtree(uuid,uuid[],text,text,double precision)": {
       "authenticated": ["EXECUTE"]
+    },
+    "platform.email_in_domains(text,text[])": {
+      "authenticated": ["EXECUTE"]
+    },
+    "platform.empty_closed_account(uuid,uuid,text)": {
+      "platform_server": ["EXECUTE"]
     },
     "platform.enqueue_job(uuid,text,uuid,text,uuid,text,text,integer,text,text,numeric,text)": {
       "platform_server": ["EXECUTE"]
@@ -1066,6 +1171,12 @@
     "platform.open_platform_access(uuid,uuid,text)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.open_revocation(uuid)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.opened_accounts(uuid,text,boolean)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.org_by_host(text)": {
       "anon": ["EXECUTE"],
       "authenticated": ["EXECUTE"]
@@ -1102,6 +1213,7 @@
     "platform.preview_host_seats(uuid,text,integer)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.provider_grant_held(text,uuid)": {},
     "platform.pseudonym_org(uuid,text,text)": {
       "platform_server": ["EXECUTE"]
     },
@@ -1191,6 +1303,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.settle_hosted_return(uuid,boolean)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.settle_revocation(uuid,boolean)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.settle_send(uuid,text)": {

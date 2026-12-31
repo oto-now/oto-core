@@ -154,7 +154,7 @@ async function exportFolder({ sql, objects, hosted, sealer }, { org, dir, person
     org: { id: org.id, slug: org.slug, name: org.name },
     snapshot: at,
     left: { ...left, feedback: tables.some((table) => table.name === 'feedback') ? 0 : feedback },
-    hosted: hosted?.connectors() ?? [],
+    hosted: hosted ? await hosted.connectors(sql, org.id) : [],
     sends: person ? await sendsOf(sql, hosted, { org: org.id, person }) : null,
   }
   const clear = join(dir, 'clair')

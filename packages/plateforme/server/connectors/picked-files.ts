@@ -16,12 +16,13 @@ import {
 } from "../../schemas/picked-files"
 import type { AccountView } from "../../schemas/connectors"
 import { checkArguments } from "../catalog/arguments"
-import { declaredAccess, declaredConnector, type DeclaredConnector } from "../catalog/connector-source"
+import { declaredAccess, type ConnectorScope, type DeclaredConnector } from "../catalog/connector-source"
 import type { PlatformDb } from "../db"
-import { invalidInput, isPlatformError, PlatformError } from "../errors"
+import { inTransaction, invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { isJsonObject } from "../json"
-import type { AccountOwner } from "./account-rows"
+import { connectorScopeFor } from "../private-connectors/served"
+import { accountRows, type AccountOwner } from "./account-rows"
 import { liveCredential, type CallAccount } from "./account-secret"
 import { listOwnAccounts } from "./accounts"
 import { requireUsableConnector } from "./adoption"
@@ -36,9 +37,9 @@ const CHECKS_AT_ONCE = 5
 
 type PickerConnector = DeclaredConnector & { filePicker: FilePicker }
 
-/** Le connecteur de l'instance qui ouvre un sélecteur, ou `null` : sans configuration de l'hôte, rien ne se sert. */
-function pickerConnector(name: string): PickerConnector | null {
-  const connector = declaredConnector(name)
+/** Le connecteur qui ouvre un sélecteur, dans la vue de l'organisation, ou `null` : sans configuration de l'hôte, ou sans ouverture, rien ne se sert. */
+function pickerConnector(scope: ConnectorScope, name: string): PickerConnector | null {
+  const connector = scope.declared(name)
   return connector?.filePicker ? { ...connector, filePicker: connector.filePicker } : null
 }
 
@@ -46,6 +47,20 @@ function pickerConnector(name: string): PickerConnector | null {
 function opensPicker(connector: DeclaredConnector, account: AccountView): boolean {
   return account.connector === connector.definition.name && account.mode === "reel" && declaredAccess(connector, account.access ?? null)?.auth.kind === "user_consent"
 }
+
+/** Les comptes de la personne connectés par l'application OAuth de l'organisation : le sélecteur, configuré pour celle de l'hôte, n'y ouvre rien. */
+async function byOwnApplication(db: PlatformDb, identity: Identity): Promise<ReadonlySet<string>> {
+  const rows = await inTransaction(db, "byOwnApplication: accounts", (sql) => accountRows(sql, identity.org.id, { ownerUserId: identity.user.id }))
+  return new Set(rows.flatMap((row) => (row.application_id === null ? [] : [row.id])))
+}
+
+/** Le refus d'un compte sans sélecteur : jamais celui de l'hôte à sa place. `again` : une reconnexion passerait par celle de l'hôte. */
+const noPicker = (label: string, again: boolean) =>
+  new PlatformError(
+    "not_enabled",
+    `An account of ${label} connected through the organisation's own OAuth application has no file picker.${again ? " Connect it again first." : ""}`,
+    { reason: "organisation_application" },
+  )
 
 /** L'état du compte pour la page : `reconnect` aussi pour une autorisation que le tiers vient de refuser. */
 function stateOf(account: AccountView): FilePickerAccount["state"] {
@@ -57,16 +72,22 @@ function stateOf(account: AccountView): FilePickerAccount["state"] {
  * Ce que montre la page du choix des fichiers d'un connecteur : les comptes de la personne connectée, les siens seuls, et la
  * configuration publique du sélecteur. Lecture seule : rien ne part chez le tiers. `email` : l'adresse sous laquelle elle
  * a consenti, lue dans le libellé du compte ; `null` si le libellé a été changé. Refus : un connecteur inconnu ou sans
- * sélecteur, de la même réponse ; un connecteur bloqué (`not_enabled`).
+ * sélecteur, de la même réponse ; un connecteur bloqué (`not_enabled`) ; aucun compte de l'application de l'hôte, quand les
+ * siens ou les prochains tiennent à celle de l'organisation (`not_enabled`, `organisation_application`).
  */
 export async function filePickerStep(db: PlatformDb, identity: Identity, input: unknown): Promise<FilePickerStepView> {
   const parsed = filePickerStepSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
-  const connector = pickerConnector(parsed.data.connector)
+  const scope = await connectorScopeFor(db, identity, parsed.data.connector)
+  const connector = pickerConnector(scope, parsed.data.connector)
   if (!connector) throw new PlatformError("not_found", `No file picker for ${parsed.data.connector}.`)
   const { name, label } = connector.definition
   await requireUsableConnector(db, identity, name)
-  const accounts = (await listOwnAccounts(db, identity)).filter((account) => opensPicker(connector, account))
+  const mine = (await listOwnAccounts(db, identity)).filter((account) => opensPicker(connector, account))
+  const byOwn = await byOwnApplication(db, identity)
+  const accounts = mine.filter((account) => !byOwn.has(account.id))
+  const ownNow = scope.byOrgApplication?.(name) ?? false
+  if (accounts.length === 0 && (ownNow || mine.length > 0)) throw noPicker(label, !ownNow)
   const { clientId, apiKey, appId } = connector.filePicker
   return {
     connector: name,
@@ -86,14 +107,16 @@ type OpenAccount = {
 /**
  * Ouvre le compte `id` de la personne. Refus, avant tout appel au tiers : inconnu, d'un autre ou d'un connecteur sans
  * sélecteur, du même `not_found` ; connecteur bloqué ; compte désactivé (`not_enabled`) ; à reconnecter (`reason:
- * reconnect`, avec l'adresse de la connexion).
+ * reconnect`, avec l'adresse de la connexion) ; connecté par l'application de l'organisation (`organisation_application`).
  */
 async function openOwnAccount(db: PlatformDb, identity: Identity, id: string, origin: string): Promise<OpenAccount> {
   const account = (await listOwnAccounts(db, identity)).find((candidate) => candidate.id === id)
-  const connector = account ? pickerConnector(account.connector) : null
+  const scope = account ? await connectorScopeFor(db, identity, account.connector) : null
+  const connector = account && scope ? pickerConnector(scope, account.connector) : null
   if (!account || !connector || !opensPicker(connector, account)) throw new PlatformError("not_found", `Unknown account ${id}.`)
-  const { name } = connector.definition
+  const { name, label } = connector.definition
   await requireUsableConnector(db, identity, name)
+  if ((await byOwnApplication(db, identity)).has(id)) throw noPicker(label, !(scope?.byOrgApplication?.(name) ?? false))
   if (account.status === "disabled") throw new PlatformError("not_enabled", `Account « ${account.label} » is disabled: enable it first.`, { reason: "disabled" })
   const where = { db, identity, origin }
   const owner: AccountOwner = { kind: "user", teamId: null, userId: identity.user.id, description: "personal" }

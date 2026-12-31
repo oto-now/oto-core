@@ -26,7 +26,8 @@ export type ApplicationState = "missing" | "stale" | "ready"
 /** Un connecteur privé et la liaison de sa version servie : ce qu'il faut pour juger de son application. */
 export type BoundConnector = { key: string; origin: string }
 
-const stateOf = (secretOrigin: string | undefined, served: string): ApplicationState => (secretOrigin === undefined ? "missing" : secretOrigin === served ? "ready" : "stale")
+/** L'état d'une application saisie pour `secretOrigin`, face aux adresses servies. */
+export const stateOf = (secretOrigin: string | undefined, served: string): ApplicationState => (secretOrigin === undefined ? "missing" : secretOrigin === served ? "ready" : "stale")
 
 /**
  * Pourquoi nul ne peut se connecter à un connecteur privé `oauth2_user`, tel qu'un refus, `connector.connect` et la page de
@@ -47,9 +48,13 @@ const CONNECTORS_SCREEN = "/admin/connectors"
 /** Ce qui manque à l'application de ce connecteur privé pour que quelqu'un s'y connecte ; `null` : rien. `address` : celle de l'organisation. */
 export async function applicationGap(db: PlatformDb, identity: Identity, served: BoundConnector & { label: string }, address: () => string): Promise<ApplicationGap | null> {
   const state = (await connectorApplicationStates(db, identity, [served])).get(served.key) ?? "missing"
-  if (state === "ready") return null
+  return state === "ready" ? null : gapOf({ db, identity }, served.label, state, address)
+}
+
+/** Ce qu'un refus et la page de connexion disent d'une application absente ou à ressaisir, privée ou de l'organisation. */
+export async function gapOf({ db, identity }: { db: PlatformDb; identity: Identity }, label: string, state: ApplicationGap["state"], address: () => string): Promise<ApplicationGap> {
   const { admins } = await askAdministrators(db, identity)
-  return { state, reason: `application_${state}`, said: applicationSaid(served.label, state), url: new URL(CONNECTORS_SCREEN, address()).toString(), administrators: admins }
+  return { state, reason: `application_${state}`, said: applicationSaid(label, state), url: new URL(CONNECTORS_SCREEN, address()).toString(), administrators: admins }
 }
 
 /** Ce que dit une application qui ne peut pas servir, en une phrase. */
@@ -73,6 +78,9 @@ export async function connectorApplicationStates(db: PlatformDb, identity: Ident
   return new Map(served.map((item) => [item.key, hostPrivateApplication(item) ? "ready" : stateOf(bound.get(item.key), item.origin)]))
 }
 
+/** Ce qu'il faut faire quand le tiers refuse une application que l'organisation a saisie. */
+export const ORG_APPLICATION_REMEDY = "ask an administrator of the organisation to check its client id and secret in the Connectors screen"
+
 /** Un connecteur servi et son application en base, dont les trois colonnes sont nulles ensemble sans elle. */
 type ApplicationIn = { id: string } & ({ client_id: string; client_secret_ciphertext: string; secret_origin: string } | { client_id: null; client_secret_ciphertext: null; secret_origin: null })
 
@@ -93,7 +101,7 @@ export async function applicationIn(sql: Tx, orgId: string, served: BoundConnect
   return {
     clientId: row.client_id,
     clientSecret: decryptApplicationSecret(row.id, row.client_secret_ciphertext),
-    remedy: "ask an administrator of the organisation to check its client id and secret in the Connectors screen",
+    remedy: ORG_APPLICATION_REMEDY,
   }
 }
 
@@ -103,7 +111,7 @@ export function openConnectorApplication(db: PlatformDb, identity: Identity, ser
 }
 
 /** Le refus d'une pose ou d'un retrait à qui n'administre pas l'organisation, les administrateurs nommés. */
-async function requireApplicationRight(db: PlatformDb, identity: Identity): Promise<void> {
+export async function requireApplicationRight(db: PlatformDb, identity: Identity): Promise<void> {
   if (isOrgAdmin(identity)) return
   const { who, admins } = await askAdministrators(db, identity)
   throw new PlatformError("forbidden", `Only an administrator of ${identity.org.name} registers or removes the OAuth application of a connector. Ask ${who}.`, { administrators: admins })

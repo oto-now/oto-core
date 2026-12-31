@@ -64,8 +64,8 @@ export type { AgreementAcceptance, AgreementDetails, AgreementShare, AgreementVi
 // L'écran « Connecteur personnalisé » de l'équipe plateforme : ses envois et ce que ses portes rendent.
 export { OPENAPI_DOCUMENT_BYTES_MAX, privateConnectorRestoreSchema, privateConnectorSourceSchema, privateConnectorWriteSchema } from "./private-connectors"
 export type { ConnectorProblem, PrivateConnectorChanges, PrivateConnectorDraft, PrivateConnectorHost, PrivateConnectorProposal, PrivateConnectorRestore, PrivateConnectorSheet, PrivateConnectorSource, PrivateConnectorSummary, PrivateConnectorVerdict, PrivateConnectorWrite, PrivateConnectorWritten, ProposedFunction } from "./private-connectors"
-export { PICKED_FILES_MAX } from "./picked-files"
-export type { FilePickerAccount, FilePickerStepView, PickedFile, PickedFilesCheck, PickedFilesPage } from "./picked-files"
+export type { OrgOauthApplication, OrgOauthApplicationInput, UnrevokedAuthorization } from "./connector-opening"
+export { PICKED_FILES_MAX, type FilePickerAccount, type FilePickerStepView, type PickedFile, type PickedFilesCheck, type PickedFilesPage } from "./picked-files"
 export type { ConnectorSeat, ConnectorSeatRemoval, ConnectorSeats, DepartedAccountsView, DepartedAccountView, HostedRelease, HostSeatsPreview, HostSeatsSync, OrgConnectorApplication, OrgConnectorSeats, SendsPage, SendView, SpendRefusal, UnsharedAccountView } from "./connectors"
 export { createTeamSchema, equipesSearchSchema, teamMemberSchema, teamRoleSchema, updateMemberSchema, updateTeamSchema } from "./teams"
 export { teamFromFolderSchema, type TeamFromFolderArgs, type TeamFromFolderImpact, type TeamFromFolderInput } from "./team-from-folder"

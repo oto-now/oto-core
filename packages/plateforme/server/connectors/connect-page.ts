@@ -15,7 +15,7 @@ import { invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { connectorScopeFor } from "../private-connectors/served"
 import { providerOf, type ConnectorScope } from "../catalog/connector-source"
-import { accountAccess, openAccesses } from "./accesses"
+import { accountAccess, byHostApplication, openAccesses } from "./accesses"
 import { connectorForms } from "./account-secret"
 import { accountOwner } from "./account-rows"
 import { accountView, managedAccount } from "./accounts"
@@ -91,7 +91,7 @@ function openRequest(scope: ConnectorScope, { connector, access, space }: Connec
   const declared = scope.declared(connector)
   const named = declared?.accesses.find((candidate) => candidate.name === access)
   if (!declared || !named) return { access, space }
-  const open = openAccesses(declared, scope.secretOrigin(connector) === null)
+  const open = openAccesses(declared, byHostApplication(scope, connector))
   return open.length > 0 && !open.includes(named) ? {} : { access, space }
 }
 
