@@ -27,7 +27,12 @@ import { EDITEUR_RICHE } from "./libelles"
 export const MIME_DES_BLOCS = "application/x-oto-blocs+json"
 
 /** Ce que le collage demande à la vue : joindre un fichier après le bloc de rang `rang` (`image` : collée), et dire un refus. */
-export type GestesDuCollage = { joindre: (fichier: File, rang: number, image: boolean) => void; annoncer: (message: string, annulable?: boolean) => void }
+export type GestesDuCollage = {
+  joindre: (fichier: File, rang: number, image: boolean) => void
+  annoncer: (message: string, annulable?: boolean) => void
+  /** Une annonce avec un geste à confirmer. */
+  proposer: (message: string, libelle: string, faire: () => void) => void
+}
 
 /** Les blocs d'un morceau du document, sans identité ; un bloc ouvert (coupé par la sélection) garde ce qui en est pris. */
 export function blocsDuMorceau(morceau: Slice): BlocEdite[] {
@@ -88,6 +93,12 @@ function morceauDesNoeuds(noeuds: readonly Noeud[]): Slice {
   return new Slice(Fragment.from(noeuds), ouvert(0), ouvert(noeuds.length - 1))
 }
 
+/** Insère des blocs collés à la place de la sélection. */
+function insererLesBlocs(vue: EditorView, blocs: readonly BlocEdite[]): void {
+  const morceau = morceauDesNoeuds(blocs.map((bloc) => noeudDuBloc(bloc, vue.state.schema)))
+  vue.dispatch(vue.state.tr.replaceSelection(morceau).scrollIntoView().setMeta("uiEvent", "paste"))
+}
+
 /** Le texte brut (Ctrl+Maj+V) : une ligne par Texte, tel quel, sans lecture du markdown. */
 export function morceauBrut(texte: string, schema: Schema): Slice {
   const lignes = texte.replace(/\r\n?/g, "\n").split("\n")
@@ -124,14 +135,14 @@ export function coller(vue: EditorView, evenement: ClipboardEvent, brut: boolean
     return true
   }
   const colles = blocsColles(donnees.getData(MIME_DES_BLOCS), COPIES.get(vue))
-  if (colles && (colles.blocs.length > 0 || colles.ecartes > 0)) {
+  if (colles && (colles.blocs.length > 0 || colles.exterieurs.length > 0 || colles.ecartes > 0)) {
     evenement.preventDefault()
-    if (colles.blocs.length > 0) {
-      const morceau = morceauDesNoeuds(colles.blocs.map((bloc) => noeudDuBloc(bloc, vue.state.schema)))
-      vue.dispatch(vue.state.tr.replaceSelection(morceau).scrollIntoView().setMeta("uiEvent", "paste"))
-    }
-    if (colles.ecartes > 0) gestes.annoncer(EDITEUR_RICHE.blocsNonColles(colles.ecartes))
-    else if (colles.vueRetiree) gestes.annoncer(EDITEUR_RICHE.vueNonCollee)
+    const { blocs, exterieurs, ecartes, vueRetiree } = colles
+    if (blocs.length > 0) insererLesBlocs(vue, blocs)
+    // La confirmation d'abord : sans elle, ce qui est retenu serait perdu sans le dire.
+    if (exterieurs.length > 0) gestes.proposer(EDITEUR_RICHE.exterieursRetenus(exterieurs.length), EDITEUR_RICHE.collerQuandMeme, () => insererLesBlocs(vue, exterieurs))
+    else if (ecartes > 0) gestes.annoncer(EDITEUR_RICHE.blocsNonColles(ecartes))
+    else if (vueRetiree) gestes.annoncer(EDITEUR_RICHE.vueNonCollee)
     return true
   }
   if (chars(texte) > OP_TEXT_MAX) {
