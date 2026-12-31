@@ -1,0 +1,4 @@
+## [2026-12-31] — Le type montré à l'assistant est celui du contenu, plus celui du nom
+**Quoi :** `read {file}` montre une image sous le type que son contenu porte ; un autre contenu sous un nom d'image ou de PDF vient en lien de téléchargement, et la réponse le dit ; la description de `read` l'annonce.
+**Pourquoi :** le type montré se déduisait de la seule extension ; une page HTML nommée `photo.png`, déposée avant le contrôle du dépôt, partait en `image/png`.
+**Fichiers :** `packages/plateforme/server/files/content.ts`, `packages/plateforme/server/nodes/read-file-media.ts`, `packages/plateforme/schemas/nodes.ts`, `docs/conception/lecture-des-fichiers.md`, `tests/integration/lecture-fichiers-media.test.ts`, `tests/unit/schemas/nodes.test.ts`, `tests/unit/__snapshots__/mcp-tools.test.ts.snap`.

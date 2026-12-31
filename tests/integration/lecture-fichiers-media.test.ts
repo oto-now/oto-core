@@ -5,8 +5,9 @@
 // `raw` d'un binaire, une URL signée de 5 minutes en téléchargement, sans que le serveur lise l'objet ; le source d'un
 // format texte sur `raw`, un `svg` compris, jamais rendu ; `raw` exclusif de `section` et de `cursor` ; un type sans
 // lecteur refusé avec `raw` proposé ; le contenu retenu par l'hôte et la pseudonymisation refusent les octets ; l'URL
-// n'entre pas au journal. Le bucket est l'adaptateur en mémoire, à la place de `fileStore()` et de `fetch` : aucun
-// service extérieur. Suite portable.
+// n'entre pas au journal ; une image part sous le type de son contenu, tout autre
+// désaccord avec l'extension vient en URL. Le bucket est
+// l'adaptateur en mémoire, à la place de `fileStore()` et de `fetch` : aucun service extérieur. Suite portable.
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { registerDataPolicy } from "../../packages/plateforme/server/data-policy"
@@ -141,6 +142,57 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
     const logged = JSON.stringify(mcp.journal)
     for (const leaked of [base64Of(PNG), base64Of(PDF), data.url, data.url_expires_at]) expect(logged).not.toContain(leaked)
     expect(mcp.journal.filter((entry) => entry.tool?.endsWith("_read")).every((entry) => !("result" in entry) && !("structured_content" in entry))).toBe(true)
+  })
+
+  it("should show an image under the type it holds whatever its name, and give any other mismatch as a download link that says so, none of its bytes in the result", async () => {
+    stubFetch()
+    const mcp = await session()
+    const jpeg = Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 0, 16, ...bytesOf("JFIF")])
+    const own: Record<string, Uint8Array> = {
+      "a.png": PNG,
+      "a.jpg": jpeg,
+      "a.jpeg": jpeg,
+      "a87.gif": bytesOf("GIF87a fin"),
+      "a89.gif": bytesOf("GIF89a fin"),
+      "a.webp": bytesOf("RIFF1234WEBPVP8 "),
+      "a.pdf": PDF,
+      // Des octets avant l'en-tête : un PDF que le dépôt admet.
+      "precede.pdf": bytesOf("\r\n%PDF-1.4"),
+    }
+    const names = Object.keys(own)
+    // Des noms qui mentent, que le contrôle du dépôt admet : une image part sous son vrai type.
+    const renamed: Record<string, [Uint8Array, string]> = { "renomme.png": [jpeg, "image/jpeg"], "image.pdf": [Uint8Array.from([...PNG, ...PDF]), "image/png"] }
+    // Une page qui cite `%PDF-`, admise au dépôt sous un nom de PDF : elle ne se montre pas.
+    const quoting = bytesOf("<!doctype html><p>%PDF-1.7</p>")
+    const { path, ids } = await pageWith(mcp, { ...own, ...Object.fromEntries(Object.entries(renamed).map(([name, [bytes]]) => [name, bytes])), "page.pdf": quoting, "document.png": PNG })
+    const read = (name: string) => mcp.call("read", { path, file: ids[name] })
+    const shown = async (name: string) => (await read(name)).result.content as { data?: string; mimeType?: string; resource?: { blob: string } }[]
+
+    for (const name of names) {
+      const [, media] = await shown(name)
+      expect(media?.data ?? media?.resource?.blob, name).toBe(base64Of(own[name]))
+    }
+    for (const [name, [bytes, mime]] of Object.entries(renamed)) {
+      expect((await shown(name))[1], name).toEqual({ type: "image", data: base64Of(bytes), mimeType: mime })
+    }
+
+    // Des objets que le contrôle du dépôt n'a pas vus (déposés avant lui) : une page HTML sous chaque extension, un PDF sous un nom d'image.
+    const html = bytesOf("<!doctype html><title>Page</title>")
+    const replace = (name: string, bytes: Uint8Array) => {
+      for (const [key, object] of memory.objects) if (key.includes(ids[name])) memory.objects.set(key, { ...object, bytes })
+    }
+    for (const name of names) replace(name, html)
+    replace("document.png", PDF)
+    for (const [name, bytes] of [...names.map((name) => [name, html] as const), ["page.pdf", quoting] as const, ["document.png", PDF] as const]) {
+      const { isError, text, result } = await read(name)
+      const { url } = result.structuredContent as { url: string }
+      expect([isError, (result.content as { type: string }[]).map((part) => part.type)], name).toEqual([false, ["text"]])
+      expect(text, name).toContain(`Its content does not match its .${name.split(".")[1]} extension, so it is not shown here.`)
+      expect(text, name).toContain(`[Download ${name}](${url})`)
+      expect(signed(url).disposition, name).toBe(`attachment; filename*=UTF-8''${name}`)
+      expect(JSON.stringify(result), name).not.toContain(base64Of(bytes))
+      expect(JSON.stringify(result), name).not.toContain("<!doctype")
+    }
   })
 
   it("should serve the original on raw: a download link for a binary, the source of a text format (svg included, never shown), and keep the URL out of the journal", async () => {
