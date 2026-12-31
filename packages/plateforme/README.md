@@ -1490,6 +1490,9 @@ encore ouvert.
 7. La liste ne porte rien des tables propres à votre application. Elle ne porte pas non plus ce qui a été retiré avant la
    migration qui inscrit sa nature : avant `20261231201500`, les connecteurs refermés, les applications OAuth et les
    adresses retirées, les droits de l'équipe raccourcis. Vérifiez-les avant de rouvrir.
+   Le rejeu peut refermer ce qui avait été rouvert avant la perte : un connecteur rendu à l'équipe, une application
+   privée saisie de nouveau, un accès prolongé, une adresse rattachée de nouveau. Vérifiez-le avec les administrateurs et
+   rouvrez à la main.
    Demandez aux administrateurs les réglages changés depuis la sauvegarde : la liste ne les porte pas tous. Puis
    `journal purge` et `transit purge`, et rouvrez, tâches planifiées comprises. Les lignes de tableau, commentaires et
    fichiers supprimés un par un depuis la sauvegarde sont revenus sans être nommés : prévenez les administrateurs des
