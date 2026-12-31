@@ -24,7 +24,12 @@ export const platform_access_blocked = {
       insert into platform.platform_access_blocks as b (org_id, blocked_at, origin) values (${s.org_id}, ${instant(tx, at)}, ${s.origin})
       on conflict (org_id) where (lifted_at is null)
       do update set blocked_at = excluded.blocked_at, blocked_by = null, origin = excluded.origin where b.origin = 'history' and excluded.origin <> 'history'`
-    return { state: count === 0 ? 'absent' : 'done' }
+    if (count === 0) return { state: 'absent' }
+    // Le blocage empêche une ouverture, il ne ferme rien : un accès ouvert avant le rejeu reste à fermer.
+    const [{ left }] = await tx`
+      select count(*)::int as left from platform.platform_grants
+       where org_id = ${s.org_id} and revoked_at is null and (expires_at is null or expires_at > now())`
+    return left === 0 ? { state: 'done' } : { state: 'done', note: `${left} accès de l'équipe plateforme en cours, que le blocage ne ferme pas : à fermer avant de rouvrir, sauf ceux que le rejeu retire` }
   },
 }
 
