@@ -98,9 +98,9 @@ export type HostOptions = {
    */
   agreement?: Agreement
   /**
-   * Ce que ce texte ajoute pour un connecteur `oauth2_user`, par nom de connecteur : ce qui est lu, ce qui est modifié
-   * (`null` : rien), pourquoi, à qui les données vont, et l'adresse `https` de la politique de confidentialité, dans la langue
-   * des écrans. Exige `agreement`.
+   * Ce que ce texte ajoute pour un connecteur, par son nom, dans la langue des écrans. `oauth2_user` : ce qui est lu, ce qui
+   * est modifié (`null` : rien), pourquoi, à qui les données vont, et l'adresse `https` de la politique de confidentialité.
+   * À `accountIdentity` : `{ note }`, une phrase au-dessus des cases. Exige `agreement`.
    */
   agreementDetails?: Readonly<Record<string, AgreementDetails>>
   /**

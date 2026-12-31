@@ -1,0 +1,4 @@
+## [2026-12-31] — Accord avant de brancher : une note pour un compte rattaché
+**Quoi :** `agreementDetails` accepte un connecteur à `accountIdentity`, avec `{ note }`, une phrase montrée entre le texte et les cases. Elle fait partie de ce que la personne accepte. Le texte et l'empreinte des autres connecteurs ne changent pas.
+**Pourquoi :** un hôte doit pouvoir dire quels comptes un service accepte avant que la personne rattache le sien.
+**Fichiers :** `packages/plateforme/server/connectors/{agreement-declaration,host-declaration}.ts`, `packages/plateforme/schemas/agreement.ts`, `packages/plateforme/ui/connexion-d-un-connecteur/precisions-du-texte.tsx`, `docs/conception/connecteurs-et-comptes.md`, `tests/unit/connector-agreement.test.ts`, `tests/integration/components/ecran-connexion-d-un-connecteur.test.tsx`

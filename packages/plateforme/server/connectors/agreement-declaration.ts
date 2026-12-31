@@ -3,7 +3,7 @@
 // ou un compte rattaché ; le paquet n'en contient aucun. Contrôlée ici, au montage, avec ce que l'hôte y ajoute par
 // connecteur (`agreementDetails`, `sharesKeep`) ; composée pour chacun dans `agreement-text.ts`, exigée dans
 // `agreement.ts`. Module à part : la déclaration des connecteurs ne lit ni la base ni le registre des connexions.
-import type { AgreementDetails } from "../../schemas/agreement"
+import type { AgreementDetails, ConsentDetails, LinkedAccountDetails } from "../../schemas/agreement"
 import { CatalogRegistrationError } from "../catalog/registration-error"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition } from "./definition"
@@ -109,25 +109,43 @@ const isPageAddress = (value: unknown): value is string => {
   return protocol === "https:" && username === "" && password === ""
 }
 
+/** Les précisions d'un connecteur à consentement, tout ou rien. */
+function consentDetails(head: string, detail: Readonly<Record<string, unknown>>): ConsentDetails {
+  const unknown = Object.keys(detail).find((key) => !DETAIL_KEYS.has(key))
+  if (unknown !== undefined) throw new CatalogRegistrationError(`${head}: unknown key ${unknown}.`)
+  const { reads, purpose, recipients, changes, privacyUrl } = detail
+  if (!isDetail(reads) || !isDetail(purpose) || !isDetail(recipients)) {
+    const empty = DETAIL_TEXTS.find((key) => !isDetail(detail[key]))
+    throw new CatalogRegistrationError(`${head} needs ${empty}, a text of 1 to ${DETAIL_MAX} characters.`)
+  }
+  if (changes !== null && !isDetail(changes)) throw new CatalogRegistrationError(`${head} needs changes, a text of 1 to ${DETAIL_MAX} characters, or null when nothing is changed.`)
+  if (!isPageAddress(privacyUrl)) throw new CatalogRegistrationError(`${head} needs privacyUrl, an https address.`)
+  return { reads, changes, purpose, recipients, privacyUrl }
+}
+
+/** La note d'un connecteur à compte rattaché, seule. */
+function linkedAccountDetails(head: string, detail: Readonly<Record<string, unknown>>): LinkedAccountDetails {
+  const unknown = Object.keys(detail).find((key) => key !== "note")
+  if (unknown !== undefined) throw new CatalogRegistrationError(`${head}: unknown key ${unknown}, a connector with an accountIdentity takes a note alone.`)
+  if (!isDetail(detail.note)) throw new CatalogRegistrationError(`${head} needs note, a text of 1 to ${DETAIL_MAX} characters.`)
+  return { note: detail.note }
+}
+
 /**
- * Ce que l'hôte ajoute au texte pour un connecteur à consentement : ce qui est lu, ce qui est modifié (`null` : rien),
- * pourquoi, à qui vont les données, et sa politique de confidentialité, dans la langue de ses écrans. Tout ou rien.
+ * Ce que l'hôte ajoute au texte pour un connecteur, dans la langue de ses écrans : pour un consentement, ce qui est lu, ce
+ * qui est modifié (`null` : rien), pourquoi, à qui vont les données et sa politique de confidentialité ; pour un compte
+ * rattaché, une note.
  */
 export function checkedAgreementDetails(definitions: readonly ConnectorDefinition[], given: Readonly<Record<string, AgreementDetails>> | undefined): Map<string, AgreementDetails> {
   const details = new Map<string, AgreementDetails>()
   for (const [name, detail] of Object.entries(given ?? {})) {
     const head = `agreementDetails for ${name}`
-    const consents = accessesOf(definitions.find((candidate) => candidate.name === name)).some((access) => access.auth?.kind === "oauth2_user")
-    if (!consents) throw new CatalogRegistrationError(`${head}: no connector of this name with an oauth2_user access is declared.`)
+    const definition = definitions.find((candidate) => candidate.name === name)
+    const linked = definition?.accountIdentity !== undefined
+    const consents = accessesOf(definition).some((access) => access.auth?.kind === "oauth2_user")
+    if (!linked && !consents) throw new CatalogRegistrationError(`${head}: no connector of this name with an oauth2_user access or an accountIdentity is declared.`)
     if (!isJsonObject(detail)) throw new CatalogRegistrationError(`${head} must be an object.`)
-    const unknown = Object.keys(detail).find((key) => !DETAIL_KEYS.has(key))
-    if (unknown !== undefined) throw new CatalogRegistrationError(`${head}: unknown key ${unknown}.`)
-    const empty = DETAIL_TEXTS.find((key) => !isDetail(detail[key]))
-    if (empty) throw new CatalogRegistrationError(`${head} needs ${empty}, a text of 1 to ${DETAIL_MAX} characters.`)
-    const { reads, purpose, recipients, changes, privacyUrl } = detail
-    if (changes !== null && !isDetail(changes)) throw new CatalogRegistrationError(`${head} needs changes, a text of 1 to ${DETAIL_MAX} characters, or null when nothing is changed.`)
-    if (!isPageAddress(privacyUrl)) throw new CatalogRegistrationError(`${head} needs privacyUrl, an https address.`)
-    details.set(name, { reads, changes, purpose, recipients, privacyUrl })
+    details.set(name, linked ? linkedAccountDetails(head, detail) : consentDetails(head, detail))
   }
   return details
 }

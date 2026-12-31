@@ -176,11 +176,26 @@ describe("what the host adds for one connector", () => {
     ["a page with a password", { ...DETAILS, privacyUrl: `https://a:${"b"}@acme.example.test/` }, /needs privacyUrl/],
     ["an unknown key", { ...DETAILS, note: "x" }, /unknown key note/],
     ["no object", "text", /must be an object/],
-    ["a connector with a key alone", DETAILS, /no connector of this name with an oauth2_user access/, "other"],
+    ["a connector with a key alone", DETAILS, /no connector of this name with an oauth2_user access or an accountIdentity/, "other"],
     ["an unknown connector", DETAILS, /no connector of this name with an oauth2_user access/, "absent"],
   ])("should refuse %s, and declare nothing", (_, details, message, name) => {
     expect(() => add(details, name)).toThrow(message)
     expect(declaredConnector("crm")).toBeNull()
+  })
+
+  it("should keep the note of a connector with a linked account in its text, and ask again for that connector alone", () => {
+    const note = (details?: unknown) =>
+      declare(AGREEMENT, [hostedConnector("reseau"), crm(TERMS)], details === undefined ? {} : { agreementDetails: { reseau: details as AgreementDetails } })
+    note()
+    const before = [agreementOf("reseau").version, agreementOf("crm").version]
+    note({ note: "Comptes ordinaires seulement." })
+    expect(agreementOf("reseau").content.details).toEqual({ note: "Comptes ordinaires seulement." })
+    expect(agreementOf("reseau").version).not.toBe(before[0])
+    expect(agreementOf("crm").version).toBe(before[1])
+    expect(() => note({ note: " " })).toThrow("agreementDetails for reseau needs note")
+    expect(() => note({ note: "x".repeat(501) })).toThrow("agreementDetails for reseau needs note")
+    expect(() => note({ ...DETAILS, note: "x" })).toThrow("unknown key reads")
+    expect(() => note("text")).toThrow("must be an object")
   })
 
   it("should keep apart from the text the functions a share in place keeps, none included, and refuse any other", () => {
