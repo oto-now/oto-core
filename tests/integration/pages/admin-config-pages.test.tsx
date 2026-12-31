@@ -20,9 +20,11 @@ import {
   listShares,
   listTeams,
   loadNode,
+  orgConnectorAccountForms,
   orgConnectorApplications,
   platformPrivateConnectors,
   orgConnectorSeats,
+  orgLimitsView,
   previewContext,
   type Identity,
   type PlatformDb,
@@ -62,6 +64,8 @@ vi.mock("@otomata_tech/oto_platform/server", async (importOriginal) => ({
   orgConnectorAccountForms: vi.fn(async () => (await importOriginal<typeof import("@otomata_tech/oto_platform/server")>()).connectorAccountForms()),
   // Les sièges des services payés par l'application : aucun ici, sauf pour leurs propres cas.
   orgConnectorSeats: vi.fn(async () => []),
+  // Les capacités de l'organisation : aucune limite ici, sauf pour leur propre cas.
+  orgLimitsView: vi.fn(async () => ({ members: null, teams: null, connectors: null, hostSeats: {}, raiseUrl: null })),
   // L'application OAuth des connecteurs privés : aucune ici, sauf pour son propre cas.
   orgConnectorApplications: vi.fn(async () => []),
   // Les connecteurs personnalisés : `null` hors de l'équipe plateforme, ce que le service décide.
@@ -286,6 +290,24 @@ describe("/admin/* pages of the dashboard (AC1)", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Connecteurs")
     expect(errors.mock.calls.flat().join(" ")).toContain("[admin/connectors] the seats could not be read")
     errors.mockRestore()
+  })
+
+  it("should read the ceiling of connectors per owner for a member too, and grey nothing when the limits cannot be read", async () => {
+    vi.mocked(getPlatformIdentitySafely).mockResolvedValue(connecte("member"))
+    const boutonDAjout = async () => {
+      vi.mocked(orgConnectorAccountForms).mockResolvedValueOnce([{ connector: "mail", label: "mail", ownerKinds: ["user"], probe: { available: false, balance: false }, fields: [], settings: [] }])
+      render(await ConnecteursPage({}))
+      fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+      fireEvent.click(within(screen.getByRole("dialog", { name: "Ajouter un connecteur" })).getByRole("button", { name: /^mail/ }))
+      return screen.getByRole("button", { name: "Ajouter le connecteur" })
+    }
+    vi.mocked(orgLimitsView).mockResolvedValueOnce({ members: null, teams: null, connectors: null, hostSeats: {}, raiseUrl: null, accountsPerOwnerMax: 0 })
+    expect(await boutonDAjout()).toBeDisabled()
+    expect(orgLimitsView).toHaveBeenLastCalledWith(SESSION.db, identite("member"))
+    cleanup()
+
+    vi.mocked(orgLimitsView).mockRejectedValueOnce(new Error("source down"))
+    expect(await boutonDAjout()).toBeEnabled()
   })
 
   it("should read the OAuth applications of the private connectors with the public address of the request, or none when it is not known, and show each to the administrator", async () => {

@@ -1263,6 +1263,88 @@ describe("EcranConnecteurs, several connectors of one tool", () => {
     expect(await fenetre.findByRole("alert")).toHaveTextContent("Vous avez déjà 2 connecteurs Crm Pro actifs, le maximum. Désactivez-en un pour en ajouter un autre, ou demandez à un administrateur.")
   })
 
+  describe("at the ceiling of connectors of a tool for one owner (accounts_per_owner_max)", () => {
+    const LIMITES = { members: null, teams: null, connectors: null, hostSeats: {}, raiseUrl: "/billing", accountsPerOwnerMax: 2 }
+    const SANS_TEST = { ...FORMULAIRE_CRM, probe: { available: false, balance: false } }
+    const DE_L_ORGANISATION: AccountView = { ...BANQUE_2, owner: { kind: "org" } }
+
+    function ouvrirLaFiche(donnees: Partial<DonneesDesConnecteurs>) {
+      rendre({ formulaires: [SANS_TEST], limites: LIMITES, ...donnees })
+      fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+      const fenetre = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+      fireEvent.click(fenetre.getByRole("button", { name: /^Crm Pro/ }))
+      return fenetre
+    }
+
+    /** Vrai quand la fiche laisse ajouter ; l'écran est retiré ensuite. */
+    function ajoutOuvert(donnees: Partial<DonneesDesConnecteurs>): boolean {
+      const bouton = ouvrirLaFiche(donnees).getByRole<HTMLButtonElement>("button", { name: "Ajouter le connecteur" })
+      const ouvert = !bouton.disabled
+      cleanup()
+      return ouvert
+    }
+
+    it("should disable the creation and say the limit before anything is sent, a member sent to an administrator", () => {
+      const fenetre = ouvrirLaFiche({ accounts: [BANQUE, BANQUE_2] })
+      expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).toBeDisabled()
+      expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).toHaveAccessibleDescription("Limite de connecteurs atteinte : désactivez-en un pour en ajouter un autre.")
+      expect(fenetre.getByText("Limite de connecteurs atteinte")).toBeInTheDocument()
+      expect(
+        fenetre.getByText("2 connecteurs sur 2 inclus dans votre offre, pour un même outil et un même propriétaire, désactivés non compris. Pour en ajouter, adressez-vous à un administrateur de l'organisation."),
+      ).toBeInTheDocument()
+      expect(fenetre.queryByRole("link", { name: "Voir les offres" })).toBeNull()
+      expect(fetchMock).not.toHaveBeenCalled()
+    })
+
+    it("should count what the service counts: the same tool and owner, neither a disabled account nor one its connector set aside", () => {
+      const avec = (seconde: Partial<AccountView>) => ajoutOuvert({ accounts: [BANQUE, { ...BANQUE_2, ...seconde }] })
+      expect({
+        disabled: avec({ status: "disabled" }),
+        setAside: avec({ outdated: "mode" }),
+        otherAddress: avec({ outdated: "origin" }),
+        inError: avec({ status: "error" }),
+        otherTool: avec({ connector: "mail" }),
+        otherPerson: avec({ owner: A_PAUL }),
+        organisation: avec({ owner: { kind: "org" } }),
+        noLimit: ajoutOuvert({ accounts: [BANQUE, BANQUE_2], limites: { ...LIMITES, accountsPerOwnerMax: undefined } }),
+        notRead: ajoutOuvert({ accounts: [BANQUE, BANQUE_2], limites: undefined }),
+        zero: ajoutOuvert({ accounts: [AGENDA], limites: { ...LIMITES, accountsPerOwnerMax: 0 } }),
+      }).toEqual({ disabled: true, setAside: true, otherAddress: false, inError: false, otherTool: true, otherPerson: true, organisation: true, noLimit: true, notRead: true, zero: false })
+    })
+
+    it("should follow the owner the sharing decides, and lead an administrator to the offers", () => {
+      const fenetre = ouvrirLaFiche({ ...ADMINISTRE, accounts: [DE_L_ORGANISATION], limites: { ...LIMITES, accountsPerOwnerMax: 1 } })
+      expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).toBeEnabled()
+      expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).not.toHaveAccessibleDescription()
+      fireEvent.click(fenetre.getByRole("button", { name: "Ouvrir à toute l'organisation" }))
+      expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).toHaveAccessibleDescription("Limite de connecteurs atteinte : désactivez-en un pour en ajouter un autre.")
+      expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).toBeDisabled()
+      expect(fenetre.getByRole("link", { name: "Voir les offres" })).toHaveAttribute("href", "/billing?capacity=accounts_per_owner_max")
+    })
+
+    it("should close « Ajouter quand même » too when the sharing reaches the ceiling after a failed test", async () => {
+      fetchMock.mockImplementation(async () => reponse(200, { data: { probe: { healthy: false, code: "credential_rejected", reason: "Refused.", balance: null } } }))
+      const fenetre = ouvrirLaFiche({ ...ADMINISTRE, formulaires: [FORMULAIRE_CRM], accounts: [DE_L_ORGANISATION], limites: { ...LIMITES, accountsPerOwnerMax: 1 } })
+      fireEvent.change(fenetre.getByLabelText("Clé d'API"), { target: { value: ["cle", "de", "test"].join("-") } })
+      fireEvent.click(fenetre.getByRole("button", { name: "Ajouter le connecteur" }))
+      const quandMeme = await fenetre.findByRole("button", { name: "Ajouter quand même" })
+      await waitFor(() => expect(quandMeme).toBeEnabled())
+      fireEvent.click(fenetre.getByRole("button", { name: "Ouvrir à toute l'organisation" }))
+      expect(quandMeme).toBeDisabled()
+    })
+
+    it("should tell two teams of the same name apart by their identifier", () => {
+      // Un outil qu'aucune personne ne porte part ouvert à la première équipe que la personne dote (Finance, ici).
+      const donnees: Partial<DonneesDesConnecteurs> = {
+        proprietaires: { user: true, org: false, teams: [{ id: FINANCE, name: "Ventes" }, { id: VENTES, name: "Ventes" }] },
+        formulaires: [{ ...SANS_TEST, ownerKinds: ["team"] }],
+        limites: { ...LIMITES, accountsPerOwnerMax: 1 },
+      }
+      const de = (teamId: string) => ajoutOuvert({ ...donnees, accounts: [{ ...BANQUE, owner: { kind: "team", teamId, teamName: "Ventes" } }] })
+      expect({ own: de(FINANCE), namesake: de(VENTES) }).toEqual({ own: false, namesake: true })
+    })
+  })
+
   it("should show one line per connector in the list, each with its own state", () => {
     rendre({ accounts: [BANQUE, { ...BANQUE_2, mark: { reason: "credential_rejected", at: "2026-11-05T09:00:00.000Z" } }] })
     expect(ligneDe("Banque").getByText("Non testé")).toBeInTheDocument()
