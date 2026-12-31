@@ -47,7 +47,7 @@ async function forward(payload: unknown, files: Parameters<typeof mailService>[1
   const hosted = definition.credential?.some(({ holder }) => holder === "host")
   registerConnectors([definition], hosted ? { hostCredentials: { fw: () => ({ api_key: "k" }) } } : {})
   const context = { db: {}, identity: { org: { id: "o-1" }, user: { id: "u-1" } }, account: { id: "a-1" }, credential: { fields: { api_key: "k" }, settings: {}, tokens: memoryTokens() } } as unknown as FunctionContext
-  const run = findFunction(catalogFunctions(), "fw.forward_draft")?.run(context, { ...TO, ...args } as never)
+  const run = findFunction(catalogFunctions(), "fw_act.forward_draft")?.run(context, { ...TO, ...args } as never)
   const outcome = await Promise.resolve(run).then((output) => ({ output, error: null }), (error: unknown) => ({ output: undefined, error: error as { message: string; code: string; details?: Record<string, unknown> } }))
   return { ...service, ...outcome }
 }
@@ -203,7 +203,7 @@ describe("a message that cannot be forwarded whole", () => {
     registerConnectors([forwardingConnector()])
     vi.stubGlobal("fetch", () => new Promise(() => undefined))
     const context = { db: {}, identity: { org: { id: "o-1" }, user: { id: "u-1" } }, account: { id: "a-1" }, credential: { fields: { api_key: "k" }, settings: {} } } as unknown as FunctionContext
-    const run = expect(findFunction(catalogFunctions(), "fw.forward_draft")?.run(context, TO as never)).rejects.toMatchObject({ code: "upstream_error" })
+    const run = expect(findFunction(catalogFunctions(), "fw_act.forward_draft")?.run(context, TO as never)).rejects.toMatchObject({ code: "upstream_error" })
     await vi.advanceTimersByTimeAsync(FORWARD_READS_MS + 1)
     await run
     expect(service.sent).toEqual([])
@@ -240,11 +240,10 @@ describe("the declaration of a forward", () => {
     const files = (change: Partial<ConnectorForward["files"]>) => withForward({ ...good, files: { ...good.files, ...change } })
     const refusals: [string, ConnectorFunctionDefinition][] = [
       ["message_forward_sends", withForward(good, { class: "sensitive" })],
-      ["message_forward_sends", withForward(good, { act: true })],
       ["message_forward_sends", withForward(good, { sends: true })],
       ["message_forward_to", withForward(good, { schema: { ...draft.schema, required: ["message_id"] } })],
       ["message_forward_reply", withForward(good, {}, { inReplyTo: "subject" })],
-      ["message_max_bytes", withForward(good, {}, { maxBytes: undefined })],
+      ["message_forward_bound", withForward(good, {}, { maxBytes: undefined })],
       ["message_forward_files", files({ max: 21 })],
       ["message_forward_read", message({ function: "other.get_message" })],
       ["message_forward_read", message({ function: "fw.forward_draft" })],

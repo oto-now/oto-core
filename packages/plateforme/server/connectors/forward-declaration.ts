@@ -55,10 +55,10 @@ export function forwardProblem(definition: Pick<ConnectorDefinition, "functions"
   if (message === undefined || forward === undefined) return null
   const at = `${fn.name}: request.message.forward`
   if (!shared) return `${at} is for the connectors of the catalogue only (message_forward_private).`
-  if (fn.class !== "write" || fn.act || fn.send !== undefined || fn.sends !== undefined) return `${at} writes a draft: it is refused on a function that sends or commits (message_forward_sends).`
+  if (fn.class !== "write" || fn.send !== undefined || fn.sends !== undefined) return `${at} writes a draft: it is refused on a function that is sensitive or sends (message_forward_sends).`
   if (message.to === undefined || !requiredOf(fn).includes(message.to)) return `${at}: to is a required argument: a recipient never comes from the message forwarded (message_forward_to).`
   if (message.inReplyTo !== undefined || message.references !== undefined) return `${at}: a message forwarded is not a reply: inReplyTo and references are refused (message_forward_reply).`
-  if (message.maxBytes === undefined) return `${at} needs attachments and maxBytes, which bounds the texts and every file together (message_max_bytes).`
+  if (message.maxBytes === undefined) return `${at} needs attachments and maxBytes, which bounds the texts and every file together (message_forward_bound).`
   if (!onlyKeys(forward, ["message", "files"])) return `${at} needs message and files, and nothing else.`
   if (!onlyKeys(forward.message, ["function", "arguments", "mail"]) || !isPath(forward.message.mail)) return `${at}.message needs function, arguments and mail, a dotted path.`
   if (!onlyKeys(forward.files, ["function", "arguments", "max"])) return `${at}.files needs function, arguments and max.`

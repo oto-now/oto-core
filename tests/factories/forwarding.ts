@@ -26,7 +26,7 @@ export function forwardingConnector(name = "fw"): ConnectorDefinition {
       output: { file: { from: "base64url", path: "data", types: { pdf: ["application/pdf"] }, name: { template: "{file_name}" } } },
     },
     {
-      name: `${name}.forward_draft`, class: "write", act: false, description: "Forward in a draft.", refusals: [], examples: [{ title: "One", input: { message_id: "m-1", to: ["jane@example.test"] } }],
+      name: `${name}.forward_draft`, class: "write", act: true, description: "Forward in a draft.", refusals: [], examples: [{ title: "One", input: { message_id: "m-1", to: ["jane@example.test"] } }],
       schema: { type: "object", additionalProperties: false, required: ["message_id", "to"], properties: { message_id: ID, to: LIST, cc: LIST, subject: { type: "string" }, text: { type: "string" }, html: { type: "string" }, attachments: LIST } },
       request: {
         method: "POST", path: "/drafts", pathParams: [], query: {}, body: {}, headers: {},
