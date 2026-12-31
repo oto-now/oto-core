@@ -78,8 +78,10 @@ export type OrgSheet = {
   rulesVersion: number
   administrators: { name: string; email: string }[]
   contact: { name: string; email: string } | null
-  /** Les accès en cours, puis les cinq derniers révoqués. */
+  /** Les accès en cours, puis les derniers clos (`REVOKED_SHOWN` au plus). */
   accesses: PlatformAccessView[]
+  /** Tous les accès clos, montrés ou non. */
+  endedAccesses: number
 }
 
 export type OrgDraft = { slug: string; name: string; prefix: string; host: string | null }
@@ -91,7 +93,7 @@ export type OrgChange = { field: string; before: string | number | null; after: 
 const endOf = (access: PlatformAccessView) => access.revokedAt ?? access.expiresAt ?? ""
 
 /** Accès clos (révoqués ou échus) montrés par la fiche (AC14). */
-const REVOKED_SHOWN = 5
+const REVOKED_SHOWN = 20
 
 /**
  * Une ligne `members` ou un accès de l'appelant, avec les colonnes de son organisation, jointe sous RLS :
@@ -224,6 +226,7 @@ export async function getOrg(db: PlatformDb, identity: Identity): Promise<OrgShe
     administrators: directory.filter((person) => person.role === "admin").map((person) => ({ name: person.name, email: person.email })),
     contact,
     accesses: [...platform.accesses.filter((access) => access.open), ...revoked.slice(0, REVOKED_SHOWN)],
+    endedAccesses: revoked.length,
   }
 }
 

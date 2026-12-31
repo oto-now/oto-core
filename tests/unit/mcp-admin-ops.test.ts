@@ -366,7 +366,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
           `Administrators: Ada Martin <${ada.email}>.`,
           `Contact (oldest administrator): Ada Martin <${ada.email}>.`,
           `Platform accesses in progress: ${sam.email} since 2026-09-20 (granted by Théo Staff, ends ${new Date(Date.now() + 7 * 24 * HOUR).toISOString().slice(0, 10)}).`,
-          "Ended platform accesses (last 5): none.",
+          "Ended platform accesses (0): none.",
         ].join("\n"),
       )
       // Slug et adresse jetables : aucune organisation du projet partagé ne les porte.
