@@ -43,6 +43,14 @@ export async function seedPrivateSpace(fx: SqlFixtures, org: SqlReferenceOrg, { 
     values (${orgId}, ${account}, 'mail', 'mail.create_draft', ${admin.json({ to: word })}, ${person.id})`
   // Un lien d'une page partagée vers la page privée, et les journaux qui la nomment.
   await fx.publishBlocks(org.nodes.faq, [{ type: "paragraph", text: "Voir la suite." }, { type: "paragraph", text: faq }], { links: [{ block: 0, path: `${folder}/dessous` }] })
+  // Des sources, dans les deux sens : la page partagée cite la page privée et son fichier, puis une adresse ; la page privée cite la page partagée.
+  await admin`
+    insert into platform.citations (org_id, node_id, state, position, target_node_id, target_file_id, target_url, label)
+    select ${orgId}, s.node_id, 'published', s.rank + (select count(*) from platform.citations c where c.node_id = s.node_id), s.page, s.file, s.url, s.label
+      from (values (${org.nodes.faq}::uuid, 1, ${middle}::uuid, null::uuid, null, ${word}),
+                   (${org.nodes.faq}, 2, null, ${files[1]}::uuid, null, ${word}),
+                   (${org.nodes.faq}, 3, null, null, ${`https://sources.example.test/${who}`}, null),
+                   (${middle}, 1, ${org.nodes.faq}, null, null, ${word})) s (node_id, rank, page, file, url, label)`
   await admin`
     insert into platform.journal (org_id, user_id, method, tool, target, args, error, is_error, host, user_agent)
     values (${orgId}, ${person.id}, 'tools/call', 't_read', ${`${folder}/dessous`}, ${admin.json({ path: word })}, ${word}, true, ${word}, ${word}),

@@ -257,6 +257,11 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(rowsIn(files, "nodes").filter((row) => String(row.path).startsWith("partagee")).map((row) => row.path).sort()).toEqual(["partagee", "partagee/suite", "partagee_2", "partagee_2/suite"])
     expect(rowsIn(files, "links").filter((row) => row.source_node_id === ada.shared).map((row) => row.target_path)).toEqual(["partagee_2/suite"])
     expect(rowsIn(files, "links").filter((row) => row.source_node_id === a.nodes.faq)).toEqual([])
+    // Des six sources de la page partagée, quatre mènent à du Privé : les deux autres seules partent, leur rang recompté.
+    expect(await fx.admin`select 1 from platform.citations where node_id = ${a.nodes.faq}`).toHaveLength(6)
+    expect(rowsIn(files, "citations").filter((row) => row.node_id === a.nodes.faq).map((row) => [row.position, row.target_url])).toEqual([[1, "https://sources.example.test/lea"], [2, "https://sources.example.test/ada"]])
+    expect(rowsIn(files, "citations").filter((row) => row.node_id === ada.nodes[1])).toEqual([])
+    expect(rowsIn(files, "citations").find((row) => row.target_file_id === attached)).toMatchObject({ state: "published", position: 2, dated_on: "2026-03-04" })
     expect(rowsIn(files, "nodes").find((row) => row.id === ada.moved)).toMatchObject({ path: "ventes/sortie_ada" })
     expect(rowsIn(files, "node_aliases").map((row) => row.old_path)).toEqual(["support/offre"])
     const journal = rowsIn(files, "journal")
@@ -288,7 +293,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
       select c.relname as table, a.attname as name, format_type(a.atttypid, null) as type
         from pg_attribute a join pg_class c on c.oid = a.attrelid where c.relnamespace = 'platform'::regnamespace and c.relkind = 'r' and a.attnum > 0`
     const READ: Record<string, string[]> = {
-      uuid: ["identifiant"], text: ["texte"], integer: ["nombre"], bigint: ["nombre"], numeric: ["nombre"], "double precision": ["nombre"], boolean: ["vrai ou faux"],
+      uuid: ["identifiant"], text: ["texte"], smallint: ["nombre"], integer: ["nombre"], bigint: ["nombre"], numeric: ["nombre"], "double precision": ["nombre"], boolean: ["vrai ou faux"],
       "timestamp with time zone": ["date et heure"], date: ["jour"], jsonb: ["objet", "liste"], "uuid[]": ["liste"], "text[]": ["liste"],
     }
     const typeOf = new Map(columns.map((column) => [`${column.table}.${column.name}`, column.type]))

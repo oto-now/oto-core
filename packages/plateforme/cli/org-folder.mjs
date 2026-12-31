@@ -142,6 +142,7 @@ export const ABOUT = {
   node_versions: 'les versions publiées',
   node_aliases: 'les anciennes adresses des pages',
   links: 'les liens entre les pages',
+  citations: 'les sources des pages : une page, un fichier joint ou une adresse',
   comment_threads: 'les fils de commentaires',
   comments: 'les commentaires',
   access_rules: 'les règles d’accès',

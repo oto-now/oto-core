@@ -210,6 +210,9 @@ ADDED.push("account_share_proofs_select_none")
 // Les prestataires autorisés à l'ouverture d'un connecteur (`20261230233100`) : lus par les administrateurs de l'organisation,
 // ajoutés sous le rôle du serveur par qui peut les ouvrir (`ROLE_REQUIRED`) ; jamais modifiés ni retirés.
 ADDED.push("provider_authorizations_select_admin", "provider_authorizations_insert_admin")
+// Les sources d'une page (`20261231140000`) : lues par qui lit la page et la cible (`ROLE_REQUIRED`), jamais écrites par une session
+// (`set_citations` et le cycle du brouillon, `security definer`).
+ADDED.push("citations_select_reader")
 
 /** Portée plateforme : les seules policies où `is_staff()` reste (HN-E01S08-3). */
 const PLATFORM_SCOPE = [
@@ -286,6 +289,8 @@ const ROLE_REQUIRED: Record<string, string> = {
   node_drafts_select_writer: "loadDraft (server/nodes/store.ts) behind level >= write (server/nodes/read.ts, server/procedures.ts), requireNodeLevel write: node_level_for >= 2",
   node_versions_select_level: "the revisions of read (server/nodes/read.ts), the news (server/context/blocks/news.ts, server/home-contents.ts), the ctx (server/ctx.ts): node_level_for >= 1",
   links_select_level: "the outgoing links of a node read, the incoming links filtered by nodeLevels (server/nodes/link-lines.ts), the links of the Contextes read: node_level_for >= 1",
+  citations_select_reader:
+    "no service yet: the sources of a page, node_level_for >= 1 on the page (>= 2 for its draft) and on the page cited or holding the cited file, both out of the trash (20261231140000)",
   files_select_member:
     "readableFile (server/files/service.ts): node_level_for >= 1, in the trash too (20261021140000: the purge goes through purge_trash and erase_team_trash); its author (pendingFile, a transit file)",
   files_insert_member:
@@ -356,6 +361,7 @@ const LEVEL_REQUIRED_FUNCTIONS: Record<string, string> = {
   "open_draft(p_node uuid)": "openDraft (server/nodes/store.ts), after requireNodeLevel write (edit, write.ts) or the write level of the parent of a creation (create): node_level_for >= 2",
   "publish_node(p_node uuid, p_base_revision integer, p_draft_stamp timestamp with time zone, p_links jsonb)":
     "publishNode (server/nodes/publish.ts): requireNodeLevel publish, node_level_for >= 2",
+  "set_citations(p_node uuid, p_set jsonb, p_remove jsonb)": "no service yet: the sources of an open draft, node_level_for >= 2; its targets, node_level_for >= 1 (20261231140000)",
   "discard_draft(p_node uuid, p_draft_stamp timestamp with time zone)": "discardPlan (server/nodes/discard.ts): requireNodeLevel write, node_level_for >= 2; a page never published refused",
   "duplicate_subtree(p_source uuid, p_nodes uuid[], p_segment text, p_title text, p_position double precision)":
     "duplicateNode (server/nodes/duplicate.ts): findNode and copiedDescendants, node_level_for >= 1; its parent, node_level_for >= 2; no copied rule naming the person of a private copy (20261218100938)",
