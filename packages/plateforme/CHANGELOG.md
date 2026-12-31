@@ -19,6 +19,11 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 7.0.1 — 2026-12-31
+
+### Hosts
+- A key is entered for the address it goes to: when a setting changes the scheme, host or port (a server address, a region, an environment), `setAccountSecret` asks for the secret fields again with it (`invalid_arguments`, `details.reason: "key_for_new_address"`, `details.fields`) and writes nothing. Another path, or an identifier after the host, keeps the key.
+
 ## 7.0.0 — 2026-12-31
 
 ### Assistants
