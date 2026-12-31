@@ -43,7 +43,7 @@ const CALLABLE: Record<string, string> = {
   "platform.may_open_provider(uuid)": "read: may the caller open a connector whose provider the host names in this organisation",
   "platform.my_closed_connectors(uuid)": "read: the connectors closed to the caller in this organisation",
   "platform.open_platform_access(uuid,uuid,text)": "a platform team member who administers the organisation opens 7 days; staff and access read in the base",
-  "platform.allow_platform_access(uuid)": "an administrator who is not of the platform team, read in the base, allows it again (20261231130000)",
+  "platform.allow_platform_access(uuid)": "an administrator who is not of the platform team, read in the base, allows it again (20261231133000)",
   "platform.staff_among_members(uuid)": "read: which members of an organisation of the caller are of the platform team (20261229101500)",
   "platform.staff_invite_refused(uuid,text,text)": "read: whether the caller's invitation or promotion of this person is refused",
   "platform.staff_last_admin_refused(uuid,uuid)": "read: whether the caller may not remove or demote this last administrator",
@@ -140,7 +140,7 @@ const RESERVED: Record<string, string> = {
   "platform.account_disconnection(uuid)": "the ciphertexts of an account and whether another one, in any organisation, holds the same authorization, which the caller must never learn (disconnectAccount)",
   "platform.delete_disconnected_account(uuid)": "the deletion of an account whose authorization the server has just dealt with at the third party (disconnectAccount)",
   "platform.forget_provider_grant(uuid,text)": "the revocation confirmed by the third party, on every account that held the authorization (withdrawAuthorization)",
-  // L'application OAuth d'une organisation (`20261231090000`).
+  // L'application OAuth d'une organisation (`20261231133000`).
   "platform.application_holders(uuid)": "the number of accounts an application still connects, personal ones the administrator cannot see included (setOrgOauthApplication)",
   "platform.opened_accounts(uuid,text,boolean)": "the live authorizations of a connector in an organisation, with their ciphertexts once it is closed, for the platform team (openingImpact)",
   "platform.empty_closed_account(uuid,uuid,text)": "the revocation confirmed by the third party, on an account of a closed connector",
@@ -225,7 +225,7 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "terms_agreements",
     // L'empreinte de l'autorisation chez le tiers (`20261229170900`), écrite avec les jetons du consentement.
     "provider_grant",
-    // L'application de l'organisation qui a connecté le compte (`20261231090000`), écrite avec ses jetons.
+    // L'application de l'organisation qui a connecté le compte (`20261231133000`), écrite avec ses jetons.
     "application_id",
     "label",
     "description",
@@ -236,10 +236,10 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
   // L'application OAuth d'un connecteur privé (`20261222165359`), écrite une fois décidé que l'appelant administre
   // l'organisation (`setConnectorApplication`) : son client et son secret chiffré viennent de sa saisie, sa liaison du service.
   private_connector_applications: ["client_id", "client_secret_ciphertext", "secret_origin"],
-  // L'application OAuth de l'organisation chez un tiers (`20261231090000`) : écrite pour un administrateur
+  // L'application OAuth de l'organisation chez un tiers (`20261231133000`) : écrite pour un administrateur
   // (`setOrgOauthApplication`), son groupe et ses adresses viennent de la déclaration de l'hôte.
   org_oauth_applications: ["client_id", "client_secret_ciphertext", "revocation_group", "bound_to", "address", "provider_org_id"],
-  // L'ouverture d'un connecteur (`20261231090000`), écrite pour l'équipe plateforme (`openConnector`).
+  // L'ouverture d'un connecteur (`20261231133000`), écrite pour l'équipe plateforme (`openConnector`).
   connector_openings: ["application", "domains"],
 }
 
@@ -269,8 +269,8 @@ const DELETED_BY_AUTHENTICATED: Record<string, string> = {
 
 /** Les tables où `platform_server` supprime en plus d'`authenticated` : une désignation se retire par `release_seat_accounts`, hors d'ici. */
 const DELETED_BY_SERVER_ONLY: Record<string, string> = {
-  connector_openings: "closeConnector (server/connectors/opening-changes.ts): the platform team; the policy requires is_staff (20261231090000)",
-  org_oauth_applications: "removeOrgOauthApplication (server/connectors/org-application-admin.ts): an administrator, once no account depends on it; the policy requires may_open_provider (20261231090000)",
+  connector_openings: "closeConnector (server/connectors/opening-changes.ts): the platform team; the policy requires is_staff (20261231133000)",
+  org_oauth_applications: "removeOrgOauthApplication (server/connectors/org-application-admin.ts): an administrator, once no account depends on it; the policy requires may_open_provider (20261231133000)",
   private_connector_applications:
     "removeConnectorApplication (server/private-connectors/application.ts): an administrator; removePrivateConnector (server/private-connectors/service.ts): the platform team removes the connector and its application; the policy requires the same (20261222165359)",
 }

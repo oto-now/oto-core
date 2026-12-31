@@ -34,7 +34,7 @@ vi.mock("node:https", async (importOriginal) => {
   return { ...original, request, default: { ...original, request } }
 })
 
-const VERSION = "20261231125000"
+const VERSION = "20261231133000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SUITE = "the login address of an organisation's OAuth application"
 const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE

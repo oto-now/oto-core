@@ -368,7 +368,7 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`
     insert into platform.private_connector_applications (private_connector_id, org_id, client_id, client_secret_ciphertext, secret_origin)
     select id, org_id, 'client', 'v2:sealed', ${ERP_BINDING} from platform.private_connectors where org_id = ${b.id}`
-  // L'application OAuth de B chez un tiers, l'ouverture d'un connecteur et une autorisation à révoquer (`20261231090000`),
+  // L'application OAuth de B chez un tiers, l'ouverture d'un connecteur et une autorisation à révoquer (`20261231133000`),
   // dont le nouvel essai a échoué : sans jeton, l'exécutant des travaux d'une autre suite ne la réclame pas.
   await admin`
     insert into platform.org_oauth_applications (org_id, provider, client_id, client_secret_ciphertext, revocation_group, bound_to)

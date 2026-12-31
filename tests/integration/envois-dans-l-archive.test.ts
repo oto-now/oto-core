@@ -24,7 +24,7 @@ import { hex } from "../helpers/plateforme"
 import { connectorDoor, type Caller, type ConnectorDoor } from "../helpers/porte-d-un-connecteur"
 import { SQL_SKIP_REASON, sqlConfigured, type SqlUser } from "../helpers/sql"
 
-const VERSIONS = ["20261229170500", "20261231090000"]
+const VERSIONS = ["20261229170500", "20261231133000"]
 const missing = await pendingMigrations()
 const pending = VERSIONS.some((version) => missing.includes(version))
 const CONNECTOR = `t${hex(4)}`

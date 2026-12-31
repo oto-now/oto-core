@@ -18,7 +18,7 @@ import { hex } from "./plateforme"
 import { createLocalFixtures } from "./session-locale"
 import { testAdminSql, type SqlReferenceOrg } from "./sql"
 
-export const VERSION = "20261231090000"
+export const VERSION = "20261231133000"
 export const PROVIDER = "tiers"
 /** Le domaine des personnes de test (`createUser`) : celui de l'ouverture. */
 export const DOMAIN = "example.invalid"

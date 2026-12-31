@@ -136,8 +136,8 @@ La version d'avant ne connaît pas l'application d'une organisation : elle renou
 
 ## Historique
 
-- 2026-12-28 : première rédaction, avec l'ouverture, l'application d'une organisation et la règle de prêt (migration `20261231090000`).
+- 2026-12-28 : première rédaction, avec l'ouverture, l'application d'une organisation et la règle de prêt (migration `20261231133000`).
 - 2026-12-28 : une reconnexion par une autre application révoque l'ancienne autorisation, aussitôt ou plus tard ; refermer un connecteur peut révoquer ses comptes.
 - 2026-12-30 : pas de révocation par l'équipe plateforme pour un connecteur qui lui est fermé ; pas de sélecteur de fichiers pour un compte de l'application de l'organisation ; l'application saisie par un administrateur hors de l'équipe plateforme.
 - 2026-12-31 : la saisie à l'écran Connecteurs.
-- 2026-12-31 : l'adresse de connexion saisie avec l'application, chez un tiers où chaque organisation a son hôte (migration `20261231125000`).
+- 2026-12-31 : l'adresse de connexion saisie avec l'application, chez un tiers où chaque organisation a son hôte (migration `20261231133000`).
