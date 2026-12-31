@@ -9,6 +9,7 @@ import { orgOauthApplications, removeOrgOauthApplication } from "@otomata_tech/o
 import { connectorForms } from "../../packages/plateforme/server/connectors/account-secret"
 import { declaredConnector } from "../../packages/plateforme/server/catalog/connector-source"
 import { openConnector } from "../../packages/plateforme/server/connectors/opening-changes"
+import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { runJobs } from "../../packages/plateforme/server/jobs/runner"
 import { ACME, ADDRESSED, addressedSetup, clientOf, hostOf, pathOf, SANDBOX, type AddressedOrganisation, type AddressedSetup } from "../helpers/application-adressee"
@@ -217,6 +218,22 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     }
     expect((await refusal(my.call(here.lea))).details?.reason).toBe("application_changed")
     expect([paths(), hosts()]).toEqual([["/services/data/contacts"], [ACME]])
+  })
+
+  it("should send nothing when the address changed between its reading and the token's", async () => {
+    await my.connect(here.lea)
+    net.wire.requests = []
+    let moved = false
+    const tx: PlatformDb["tx"] = async (run, as) => {
+      const read = await here.lea.db.tx(run, as)
+      if (!moved && (read as { address?: unknown } | null)?.address === ACME) {
+        moved = true
+        await my.admin`update platform.org_oauth_applications set address = ${SANDBOX}, bound_to = replace(bound_to, ${ACME}, ${SANDBOX}) where org_id = ${here.orgId}`
+      }
+      return read
+    }
+    const refused = await refusal(my.call({ ...here.lea, db: { ...here.lea.db, tx } }))
+    expect([moved, refused.details?.reason, net.wire.requests]).toEqual([true, "application_changed", []])
   })
 
   describe("between the departure and the return", () => {
