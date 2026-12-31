@@ -149,8 +149,11 @@ export function useEditeur({ blocs, revisionServie, focusALOuverture = false, re
   useLayoutEffect(() => {
     if (!focus) return
     const rangee = racine.current?.querySelector(`[data-cle="${focus.cle}"]`)
-    // Une rangée cachée ne prend pas le focus : ses titres s'ouvrent.
-    if (rangee instanceof HTMLElement && rangee.hidden && reveler) return reveler(focus.cle, modeleLu.current)
+    // Une rangée cachée ne prend pas le focus : ses titres s'ouvrent, et une demande neuve l'y pose au rendu suivant.
+    if (rangee instanceof HTMLElement && rangee.hidden && reveler) {
+      reveler(focus.cle, modeleLu.current)
+      return setFocus({ ...focus })
+    }
     // Le champ de la rangée ; sinon sa poignée (AC4).
     const champ = focus.cible === "rangee" ? null : rangee?.querySelector<HTMLElement>("[data-champ]")
     if (!champ) return void rangee?.querySelector<HTMLButtonElement>('[data-geste="poignee"]')?.focus()
@@ -159,7 +162,7 @@ export function useEditeur({ blocs, revisionServie, focusALOuverture = false, re
     // Le curseur d'un geste est une place de la source ; le champ montre ses liens réduits (story `liens-en-edition`).
     const position = Math.min(placeDansLeChamp(champ, focus.curseur), champ.value.length)
     champ.setSelectionRange(position, position)
-  }, [focus, reveler])
+  }, [focus, reveler, setFocus])
 
   // Après chaque rendu : ce qui n'est pas parti se lit dans `retenues`, que pose l'effet de mise en page ci-dessus.
   useEffect(() => {

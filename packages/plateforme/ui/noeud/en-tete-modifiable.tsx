@@ -63,16 +63,19 @@ function useChampDEnTete({ champ, valeur, revisionServie, tamponServi }: Servi &
   const [erreur, setErreur] = useState<string | null>(null)
   const [garde, setGarde] = useState<string | null>(null)
   const [relecture, setRelecture] = useState<Relecture | null>(null)
+  // La valeur envoyée dont le service n'a pas confirmé l'écriture : partie, ou refusée. Elle reste une saisie.
+  const [partie, setPartie] = useState<string | null>(null)
   // Une relecture qui sert une autre valeur la remet dans le champ, sauf pendant une saisie (`portage-ecrans.md § 2`).
   if (valeur !== vue) {
     setVue(valeur)
-    if (saisie === vue) setSaisie(valeur)
+    if (saisie === vue && saisie !== partie) setSaisie(valeur)
   }
   const lecture = `${revisionServie}:${tamponServi ?? ""}`
   // La page relue après un refus (AC16 d'E05-S02) : changée ailleurs, la saisie se garde à copier ; sinon, elle repart (plus bas).
   const relue = relecture !== null && lecture !== relecture.lecture
   if (relue && valeur !== relecture.depart) {
     setRelecture(null)
+    setPartie(null)
     setSaisie(valeur)
     setErreur(EN_TETE.changeAilleurs)
     setGarde(relecture.saisi)
@@ -82,7 +85,8 @@ function useChampDEnTete({ champ, valeur, revisionServie, tamponServi }: Servi &
   const lus = useRef({ saisie, envoyee: valeur, vue, lecture, relecture, invalide: false })
   const differe = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   useLayoutEffect(() => {
-    const servie = lus.current.vue !== vue || lus.current.relecture !== relecture
+    // Servie : une autre valeur lue, ou un refus clos (la relecture a remis au champ la valeur enregistrée).
+    const servie = lus.current.vue !== vue || (relecture === null && lus.current.relecture !== null)
     const envoyee = servie && saisie === vue ? vue : lus.current.envoyee
     // Une valeur que le schéma refuse, pas encore partie, retient la publication seule.
     const invalide = saisie !== envoyee && !enTeteSchema.shape[champ].safeParse(saisie).success
@@ -98,13 +102,18 @@ function useChampDEnTete({ champ, valeur, revisionServie, tamponServi }: Servi &
     if (!lu.success) return setErreur(INVALIDES[champ])
     const depart = lus.current.envoyee
     lus.current.envoyee = saisi
+    setPartie(saisi)
     setErreur(null)
     setGarde(null)
     file.envoyer({
       tampon: true,
       corps: () => ({ [champ]: lu.data }),
       issue: (issue) => {
-        if (!issue.erreur) return rafraichir()
+        if (!issue.erreur) {
+          // Un envoi plus récent, encore en attente, garde la sienne.
+          setPartie((courante) => (courante === saisi ? null : courante))
+          return rafraichir()
+        }
         // Un refus de l'en-tête n'arrête pas l'édition des blocs : il sort de la file ; la valeur reste à envoyer.
         file.remplacerLArret(null)
         lus.current.envoyee = depart
