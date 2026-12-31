@@ -1,15 +1,16 @@
 // L'onglet « Membres » (E05-S03, AC4 à AC9 ; porté sur oto-frontend par E05-S09 partie d1) : la recherche et la
 // puce des invitations en attente quand elles servent, le tableau des personnes, où chaque invitation en attente est
-// une ligne, puis, pour qui administre, la carte de l'accès par domaine email.
+// une ligne, puis, pour qui administre, les accès de l'équipe Oto et la carte de l'accès par domaine email.
 // Server Component : il lit les données reçues, les cherche, filtre et trie selon l'adresse de l'hôte, et ne
 // passe aux îlots que des données et des adresses. Porté d'oto-frontend (`members-table.tsx`, `MembersTable`) :
 // un seul conteneur, cible du repli du focus hors de la tabulation. Changé : une lecture dont dépendent les
 // invitations (elles-mêmes, ou les équipes qui les nomment) se dit par son alerte, et le tableau montre alors les
 // membres seuls, sans filtre d'invitations (on ne sait pas), jamais « Équipe inconnue » (AC2). Retiré : les
 // tuiles de comptes, qui redisaient le compte de l'en-tête et de l'onglet. Retiré : TanStack Query et `useMe` (qui regarde est servi par la page).
-import type { MemberView, OpenEntry, ReglagesDesListes, TeamView } from "../../schemas"
+import type { MemberView, OpenEntry, PlatformAccessOverview, ReglagesDesListes, TeamView } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
+import { AccesPlateforme } from "./acces-plateforme"
 import type { ActionSurUnMembre } from "./action-de-l-hote"
 import { EntreeSansInvitation } from "./entree-sans-invitation"
 import { lignesDesPersonnes, type InvitationsLues } from "./lignes-des-personnes"
@@ -31,6 +32,8 @@ export type OngletMembresProps = {
   navigation: Navigation
   /** L'adresse de l'onglet sous d'autres réglages ; un réglage absent y prend son défaut. */
   adresseAvec: (reglages: Partial<ReglagesDesListes>) => string
+  /** Les accès de l'équipe Oto, pour qui administre ; absents : pas de section. */
+  accesPlateforme?: Resultat<PlatformAccessOverview>
   /** L'entrée sans invitation, pour qui administre ; absente : aucun réglage montré. */
   entreeSansInvitation?: OpenEntry
   /** Le geste de l'hôte sur un membre ; absent : aucun. */
@@ -87,6 +90,7 @@ export function OngletMembres(props: OngletMembresProps) {
         actionDeLHote={props.actionSurUnMembre}
         ancre={ANCRE_DES_PERSONNES}
       />
+      {props.accesPlateforme && <AccesPlateforme resultat={props.accesPlateforme} nomOrganisation={nomOrganisation} Lien={navigation.Lien} ici={navigation.ici} />}
       {props.entreeSansInvitation && <EntreeSansInvitation reglage={props.entreeSansInvitation} nomOrganisation={nomOrganisation} />}
     </div>
   )

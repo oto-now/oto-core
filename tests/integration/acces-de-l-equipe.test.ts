@@ -17,7 +17,7 @@ import { resolveAccount } from "../../packages/plateforme/server/connectors/reso
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { identityInOrg, resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { registerInvitation } from "../../packages/plateforme/server/invitations"
-import { listMembers, removeMember, updateMember } from "../../packages/plateforme/server/members"
+import { listMembers, listPlatformAccess, removeMember, revokePlatformAccess, updateMember } from "../../packages/plateforme/server/members"
 import { setAccountRule } from "../../packages/plateforme/server/rules"
 import { asCaller, codeOf, portable, seedWithAdmin, sqlConfigured, type SeededData, type SeededOrg, type SeededPerson } from "../helpers/sql"
 
@@ -459,6 +459,23 @@ describe.skipIf(!sqlConfigured)(portable("the platform team's access to an organ
     // Une organisation de l'équipe : aucune mention.
     await markOwnOrg(seed.admin, { org: elsewhere.slug, by: staff.email, apply: true })
     expect(await marked(colleague, elsewhere)).toEqual([])
+  })
+
+  it("should let an administrator of the client read the accesses and end one, and refuse a member", async () => {
+    await grant(staff)
+    await seed.addMember(org.id, colleague, "admin")
+    const administrator = await identityOf(chief)
+    const { accesses, addedByStaff } = await listPlatformAccess(dbOf(chief), administrator)
+    expect(accesses).toMatchObject([{ userId: staff.id, open: true, revokedAt: null }])
+    // Une place sans accès : dite aussi, une révocation ne la retirant pas.
+    expect(addedByStaff).toMatchObject([{ userId: colleague.id, via: "staff" }])
+    const id = accesses[0]?.id
+    const simple = await identityOf(member)
+    await expect(listPlatformAccess(dbOf(member), simple)).rejects.toMatchObject({ code: "forbidden" })
+    await expect(revokePlatformAccess(dbOf(member), simple, id)).rejects.toMatchObject({ code: "forbidden" })
+    await revokePlatformAccess(dbOf(chief), administrator, id)
+    await expect(identityOf(staff)).rejects.toMatchObject({ code: "not_member" })
+    expect((await listPlatformAccess(dbOf(chief), administrator)).accesses).toMatchObject([{ id, open: false, revokedByName: expect.any(String) }])
   })
 
   it("should serve the admin journal to the platform team only, in the base too", async () => {

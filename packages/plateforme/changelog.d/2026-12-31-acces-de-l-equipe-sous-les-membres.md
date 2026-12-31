@@ -1,0 +1,2 @@
+### Hosts
+- « Équipes & accès » shows administrators, under the list of members, the accesses of the Oto team, in progress and ended, and the button that revokes one. To show them, read `listPlatformAccess` for an administrator and pass it to `EcranEquipes` as `accesPlateforme`; without it the screen does not change. No right changes. The reason given for an access is therefore read by the organisation. `AccesPlateforme` now says « équipe Oto ».
