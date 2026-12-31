@@ -32,7 +32,8 @@ import { useAbandon } from "./personnalise/abandon"
 import type { Branchement } from "./personnalise/etape-branchement"
 import { ParcoursPersonnalise } from "./personnalise/parcours"
 import { PlaceDuPied } from "./pied-de-la-fiche"
-import { SectionDesSieges, type SiegesAdministres } from "./sieges-du-connecteur"
+import { aMonSiege, type SiegesAdministres } from "./sieges-administres"
+import { SectionDesSieges } from "./sieges-du-connecteur"
 import { connexionEnAttente, titreDeLApplication } from "./refus-des-connecteurs"
 import { adresseDeLaVue } from "./lignes-des-connecteurs"
 
@@ -191,7 +192,7 @@ function OutilChoisi({ outil: lOutil, equipes, nommage, ici, gouvernance, sujets
         {outil.formulaire?.agreement && !bloque && !attente ? (
           <AccordAvantLAjout outil={outil} annuler={retour} />
         ) : chezLeTiers && !bloque && !attente ? (
-          <ConnexionChezLeTiers outil={outil} ici={ici} sujets={sujets} moi={moi} administre={gouvernance !== undefined} annuler={retour} signalerLEnvoi={setEnEnvoi} aSesSieges={sieges !== undefined} />
+          <ConnexionChezLeTiers outil={outil} ici={ici} sujets={sujets} moi={moi} administre={gouvernance !== undefined} annuler={retour} signalerLEnvoi={setEnEnvoi} monSiege={aMonSiege(sieges)} />
         ) : (
           <FormulaireDAjout
             outil={outil}

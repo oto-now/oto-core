@@ -23,9 +23,7 @@ import { ChampDAjoutDAcces, type Candidat } from "../../noeud/champ-d-ajout-d-ac
 import { Ilot } from "../ilot"
 import { REFUS_DES_SIEGES } from "./refus-des-connecteurs"
 import { Section } from "./section-du-detail"
-
-/** Une personne de l'organisation, à qui attribuer un siège. */
-export type PersonneDuSiege = { id: string; nom: string }
+import type { SiegesAdministres } from "./sieges-administres"
 
 const MOTS_DU_CHAMP = { ajouter: "Attribuer un siège à un membre", rienTrouve: "Aucun membre de ce nom." }
 
@@ -87,26 +85,6 @@ function LigneDeSiege({ siege, rang, max, connecteur, outil, ancre }: LigneProps
     </Row>
   )
 }
-
-/** Les sièges d'un connecteur tels qu'un administrateur les configure. */
-export type SiegesAdministres = {
-  connecteur: string
-  /** Le nom lisible de l'outil. */
-  outil: string
-  /** Le plafond de l'hôte (`null` : illisible) et les sièges, tels que les lit un administrateur. */
-  sieges: ConnectorSeats
-  /** Le connecteur est actif dans l'organisation ; sinon, il ne reste que ses désignations à retirer. */
-  actif: boolean
-  /** Le connecteur a été adopté dans l'organisation, actif ou désactivé depuis ; sinon, ses sièges ont été désignés d'avance. */
-  adopte: boolean
-  /** Les membres de l'organisation : ceux qui n'ont pas de siège sont proposés. */
-  personnes: readonly PersonneDuSiege[]
-  /** Qui regarde : « M'attribuer un siège » tant qu'il n'en a pas. */
-  moi: string
-}
-
-/** Il y a quelque chose à attribuer ou à retirer : ni un plafond à 0 ni un connecteur inactif sans désignation. */
-export const siegesAMontrer = ({ sieges, actif }: Pick<SiegesAdministres, "sieges" | "actif">): boolean => sieges.used > 0 || (actif && sieges.max !== 0)
 
 /**
  * Les gestes et la liste des sièges d'un connecteur. Un connecteur désactivé ou jamais adopté, un plafond illisible ou à 0

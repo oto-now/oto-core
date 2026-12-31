@@ -36,7 +36,8 @@ import { ListeDesConnecteurs } from "./liste-des-connecteurs"
 import { PartageAuRetour } from "./partage-au-retour"
 import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, SANS_SIEGE } from "./refus-des-connecteurs"
 import { ConnecteursPersonnalises } from "./personnalise/connecteurs-personnalises"
-import { MesSieges, siegesAMontrer, SiegesDuConnecteur, type SiegesAdministres } from "./sieges-du-connecteur"
+import { siegesAMontrer, type SiegesAdministres } from "./sieges-administres"
+import { MesSieges, SiegesDuConnecteur } from "./sieges-du-connecteur"
 
 /** Ce que la page lit pour l'écran : les comptes que la personne voit, le catalogue, leurs partages, et à qui partager. */
 export type DonneesDesConnecteurs = {

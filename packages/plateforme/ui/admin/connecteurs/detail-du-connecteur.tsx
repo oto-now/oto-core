@@ -32,7 +32,8 @@ import { partagesVusDuProprietaire, type PartagesDuCompte } from "./lignes-des-c
 import { ModificationDuConnecteur } from "./modification-du-connecteur"
 import { PartageDuConnecteur } from "./partage-du-connecteur"
 import { SaisieDuCompte } from "./saisie-du-compte"
-import { SectionDesSieges, type SiegesAdministres } from "./sieges-du-connecteur"
+import { aMonSiege, type SiegesAdministres } from "./sieges-administres"
+import { SectionDesSieges } from "./sieges-du-connecteur"
 import { DetailDuTest, TestDuConnecteur } from "./test-de-connexion"
 
 type Detail = { compte: AccountView; formulaire: ConnectorAccountForm | undefined; etat: EtatDuCompte; ici: string; siegesIci?: string }
@@ -73,6 +74,7 @@ function Etat({ compte, formulaire, etat, ici, siegesIci }: Detail) {
       acces={compte.access}
       libelle={etat.geste === "connecter" ? "Connecter" : "Reconnecter"}
       retour={ici}
+      key={String(siegesIci)}
       siegesIci={siegesIci}
     />
   )
@@ -278,7 +280,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
       <div className="flex flex-col gap-4">
         {gere && !aRemplacer ? <ModificationDuConnecteur compte={{ id: compte.id, label: compte.label, description: compte.description }} avant={presentation} /> : presentation}
         {compte.termsPending && <TexteAAccepter connecteur={compte.connector} acces={compte.access} outil={outil} partageRetenu={connexionDe(formulaire) === "branchement" && !compte.neverShared} />}
-        <Etat compte={compte} formulaire={formulaire} etat={etat} ici={ici} siegesIci={sieges?.outil} />
+        <Etat compte={compte} formulaire={formulaire} etat={etat} ici={ici} siegesIci={aMonSiege(sieges) === false ? sieges?.outil : undefined} />
         <Acces
           compte={compte}
           partages={partages}

@@ -2006,6 +2006,18 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
     expect(envois().at(-1)).toEqual({ url: "/api/platform/admin/connector-seats/microsoft", methode: "POST", corps: { userId: LEA } })
   })
 
+  it("should drop the refusal once the seat is taken", async () => {
+    const MS_HEBERGE: OrgConnector = { ...CRM, connector: "microsoft", label: "Microsoft 365", functions: [] }
+    const de = (seats: ReturnType<typeof siege>[]) => ({ ...ADMINISTRE, connectors: [MAIL, CRM, MS_HEBERGE], sieges: [{ ...SIEGES[0], connector: "microsoft", seats: { max: 2, used: seats.length, linked: 0, seats } }] })
+    fetchMock.mockResolvedValueOnce(reponse(403, { error: { code: "forbidden", details: { reason: "seat_required" } } }))
+    const { rerender } = rendre(de([]))
+    const fenetre = ouvrirLaFiche("Microsoft 365")
+    fireEvent.click(fenetre.getByRole("button", { name: "Connecter mon compte Microsoft 365" }))
+    expect(await fenetre.findByText(/Aucun siège ne vous est attribué pour ce service/)).toBeInTheDocument()
+    rerender(ecran(de([siege(LEA, "Léa Bernard", "01", false)]), {}))
+    expect(fenetre.queryByText(/Aucun siège ne vous est attribué pour ce service/)).toBeNull()
+  })
+
   it("should put the seats in the drawer of a connector of the tool, without offering a second seat to who holds one", () => {
     const sieges = [{ ...SIEGES[0], connector: "crm", seats: { max: 5, used: 1, linked: 1, seats: [siege(LEA, "Léa Bernard", "01", true)] } }]
     rendre({ ...ADMINISTRE, sieges }, { vue: { compte: BANQUE.id } })
