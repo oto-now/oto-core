@@ -14,6 +14,7 @@ import { parseId } from "../members"
 import { closedOrOpenScope } from "../private-connectors/served"
 import type { Tx } from "../sql"
 import type { AccountRow } from "./account-rows"
+import { guardedFetch } from "./address-guard"
 import type { ConsentApplication } from "./auth"
 import { managedAccount } from "./accounts"
 import { HOST_CONSENT_CONNECTOR, HOST_CONSENT_CONNECTOR_LABEL } from "./definition"
@@ -21,7 +22,7 @@ import { HELD_ELSEWHERE, withExchangePlace } from "./exchange-slots"
 import type { ConsentRevocation } from "./oauth-user"
 import { heldForRevocation } from "./org-application"
 import { lockProviderGrant } from "./provider-grant"
-import { revokeAtProvider, type RevocationCall } from "./revocation"
+import { needsApplication, revokeAtProvider, type RevocationCall } from "./revocation"
 import { exchangeBoundMs, TOKEN_EXCHANGE_TIMEOUT_MS } from "./token-endpoint"
 import { lockExchanges } from "./token-store"
 import { decryptCredential, decryptToken } from "./vault"
@@ -88,8 +89,8 @@ export function tokenToRevoke(id: string, { revoke }: RevocationCall, opened: Pi
   }
 }
 
-/** Le `fetch` de l'hôte, lu à l'appel. */
-const revokeNow = (call: RevocationCall, token: string) => revokeAtProvider(call, token, (address, init) => fetch(address, init))
+/** Le `fetch` de l'hôte, lu à l'appel ; le transport gardé vers une adresse saisie avec l'application. */
+const revokeNow = (call: RevocationCall, token: string) => revokeAtProvider(call, token, call.revoke.login ? guardedFetch() : (address, init) => fetch(address, init))
 
 /** L'issue chez le tiers, pour le log du serveur et l'opérateur d'une suppression, jamais pour un client. */
 export type Outcome = "confirmed" | "unconfirmed" | "not asked"
@@ -174,11 +175,11 @@ const heldHere = (provider: string) =>
   )
 
 /**
- * Vrai si ce processus a de quoi demander la révocation : déclarée, et l'application OAuth quand le tiers l'exige du client.
+ * Vrai si ce processus a de quoi demander la révocation : déclarée, et l'application OAuth quand il la faut (`needsApplication`).
  * Celle d'une organisation, tant qu'elle n'est pas lue (`resolved`), est tenue pour présente.
  */
 export const canRevoke = ({ revocation, byOrganisation }: ConsentAccount): boolean =>
-  revocation !== null && (revocation.revoke.clientAuth === "none" || revocation.application !== null || byOrganisation)
+  revocation !== null && (!needsApplication(revocation.revoke) || revocation.application !== null || byOrganisation)
 
 /** Refuse (`heldHere`) l'effacement d'un compte qui tient une autorisation, quoi que déclare son accès ; un compte hébergé, jamais lu, passe. */
 export async function refuseHeldGrant(sql: Tx, id: string, provider: string): Promise<void> {

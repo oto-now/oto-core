@@ -8,20 +8,21 @@ import { applicationFamily, familyOfProvider, type ConnectorScope, type OrgAppli
 import type { PlatformDb } from "../db"
 import { inTransaction, isPlatformError } from "../errors"
 import type { Identity } from "../identity"
-import { applicationGap, gapOf, ORG_APPLICATION_REMEDY, stateOf, type ApplicationGap, type ApplicationState } from "../private-connectors/application"
+import { applicationGap, gapOf, ORG_APPLICATION_REMEDY, type ApplicationGap, type ApplicationState } from "../private-connectors/application"
 import type { Tx } from "../sql"
 import type { ConsentApplication } from "./auth"
 import type { OAuthApplication } from "./definition"
 import { openingIn } from "./openings"
+import { boundState, type BoundApplication } from "./org-application-binding"
 import { decryptApplicationSecret } from "./vault"
 
-type ApplicationRow = { id: string; provider: string; client_id: string; client_secret_ciphertext: string; revocation_group: string; bound_to: string }
+type ApplicationRow = { id: string; provider: string; client_id: string; client_secret_ciphertext: string; revocation_group: string } & BoundApplication
 
 /** L'application d'une organisation telle que la rend `open_revocation`, pour une révocation sans personne. */
-export type ApplicationSecret = { application_id: string; provider: string; client_id: string; client_secret_ciphertext: string; bound_to: string }
+export type ApplicationSecret = { application_id: string; provider: string; client_id: string; client_secret_ciphertext: string } & BoundApplication
 
-/** L'application d'une connexion : celle de l'hôte (`id` et `domains` nuls), ou celle de l'organisation et les domaines attendus. */
-export type ChosenApplication = { application: ConsentApplication; id: string | null; domains: { claim: string; allowed: readonly string[] } | null }
+/** L'application d'une connexion : celle de l'hôte (`id` et `domains` nuls), ou celle de l'organisation et les domaines attendus (`claim` nul : le tiers n'en dit aucun, son organisation est retenue à la place, `provider-organization.ts`). */
+export type ChosenApplication = { application: ConsentApplication; id: string | null; domains: { claim: string | null; allowed: readonly string[] } | null }
 
 type Unready = Exclude<ApplicationState, "ready">
 
@@ -41,6 +42,7 @@ const opened = (row: ApplicationRow, family: OrgApplicationFamily): ConsentAppli
   provider: family.label,
   revocationGroup: row.revocation_group,
   remedy: ORG_APPLICATION_REMEDY,
+  ...(row.address === null ? {} : { address: row.address }),
 })
 
 /**
@@ -53,9 +55,9 @@ export async function chosenApplication(sql: Tx, orgId: string, connector: strin
   const opening = family && (await openingIn(sql, orgId, connector))
   if (!family || opening?.application !== "org") return host && { application: host, id: null, domains: null }
   const [row] = await sql<ApplicationRow[]>`
-    select id, provider, client_id, client_secret_ciphertext, revocation_group, bound_to
+    select id, provider, client_id, client_secret_ciphertext, revocation_group, bound_to, address
       from platform.org_oauth_applications where org_id = ${orgId} and provider = ${family.provider}`
-  const state = stateOf(row?.bound_to, family.boundTo)
+  const state = boundState(row, family)
   if (state !== "ready") return state
   return { application: opened(row, family), id: row.id, domains: { claim: family.domainClaim, allowed: opening.domains } }
 }
@@ -73,10 +75,10 @@ export async function accountApplication(sql: Tx, accountId: string, host: OAuth
 /** Cette application d'une organisation, pour un envoi au tiers ; son état si l'hôte ne déclare plus son tiers, ou aux mêmes adresses. */
 export async function heldApplication(sql: Tx, id: string): Promise<ConsentApplication | Unready> {
   const [row] = await sql<ApplicationRow[]>`
-    select id, provider, client_id, client_secret_ciphertext, revocation_group, bound_to from platform.org_oauth_applications where id = ${id}`
+    select id, provider, client_id, client_secret_ciphertext, revocation_group, bound_to, address from platform.org_oauth_applications where id = ${id}`
   const family = row ? familyOfProvider(row.provider) : null
   if (!row || !family) return "missing"
-  return row.bound_to === family.boundTo ? opened(row, family) : "stale"
+  return boundState(row, family) === "ready" ? opened(row, family) : "stale"
 }
 
 /** `heldApplication` pour une révocation, que peut permettre un tiers qui n'exige pas le client : illisible ou périmée, `null`. */
@@ -86,7 +88,7 @@ export const heldForRevocation = (sql: Tx, id: string): Promise<ConsentApplicati
 export const applicationForRevocation = ({ application_id: id, ...row }: ApplicationSecret): Promise<ConsentApplication | null> =>
   readable(async () => {
     const family = familyOfProvider(row.provider)
-    if (!family || row.bound_to !== family.boundTo) return "stale"
+    if (!family || boundState(row, family) !== "ready") return "stale"
     // Le groupe ne sert qu'à une empreinte, déjà connue ici.
     return opened({ ...row, id, revocation_group: "" }, family)
   })
@@ -102,13 +104,13 @@ async function readable(read: () => Promise<ConsentApplication | Unready>): Prom
   }
 }
 
-/** L'état de l'application de l'organisation chez le tiers de ce connecteur, lu sous la session d'un membre, sans client ni secret. */
+/** L'état de l'application de l'organisation chez le tiers de ce connecteur, sans client ni secret ; sous le rôle du serveur, seul à lire l'adresse saisie. */
 export async function orgApplicationState(db: PlatformDb, identity: Identity, connector: string): Promise<ApplicationState> {
   const family = applicationFamily(connector)
   if (!family) return "missing"
-  const [row] = await inTransaction(db, "orgApplicationState", (sql) => sql<{ bound_to: string }[]>`
-    select bound_to from platform.org_oauth_applications where org_id = ${identity.org.id} and provider = ${family.provider}`)
-  return stateOf(row?.bound_to, family.boundTo)
+  const [row] = await inTransaction(db, "orgApplicationState", (sql) => sql<BoundApplication[]>`
+    select bound_to, address from platform.org_oauth_applications where org_id = ${identity.org.id} and provider = ${family.provider}`, "server")
+  return boundState(row, family)
 }
 
 /**

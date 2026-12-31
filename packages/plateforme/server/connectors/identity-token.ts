@@ -5,6 +5,7 @@
 // le domaine lu ne vont dans un refus ou un log.
 import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
+import { stillActiveAt } from "./consent-address"
 
 /** Ce que porte un jeton d'identité, ou `null` : absent, illisible, ou émis pour un autre client. */
 function claimsOf(idToken: string | null, clientId: string): Record<string, unknown> | null {
@@ -27,5 +28,5 @@ function claimsOf(idToken: string | null, clientId: string): Record<string, unkn
 export function requireExpectedDomain(idToken: string | null, expected: { claim: string; allowed: readonly string[]; clientId: string }, { label, manageUrl }: { label: string; manageUrl: string | null }): void {
   const said = claimsOf(idToken, expected.clientId)?.[expected.claim]
   if (typeof said === "string" && expected.allowed.includes(said.toLowerCase())) return
-  throw new PlatformError("forbidden", `This ${label} account is not in the domains expected for this organisation: nothing was kept here. The authorization you just gave may still be active at ${label}: ${manageUrl ? `withdraw it at ${manageUrl}` : "withdraw it in the settings of that account"}. Then connect again with your work account.`, { reason: "domain" })
+  throw new PlatformError("forbidden", `This ${label} account is not in the domains expected for this organisation: nothing was kept here. ${stillActiveAt(label, manageUrl)} Then connect again with your work account.`, { reason: "domain" })
 }

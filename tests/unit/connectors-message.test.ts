@@ -317,7 +317,7 @@ describe("the shared refused built messages (registerConnectors)", () => {
     )
     expect(library.length).toBeGreaterThan(1)
     const refused = library.map((definition) => [definition.name, refusedWith(definition)]).filter(([, verdict]) => verdict !== "declared")
-    expect(refused).toEqual([["salesforce", "salesforce: auth oauth2_user takes no settings in this version of the package."]])
+    expect(refused).toEqual([["salesforce", "salesforce: auth oauth2_user takes a single setting, the url its login address comes from, with the host it admits."]])
   })
 
   it("should refuse a message field the package does not compose, a message argument placed elsewhere and a message without a field", () => {

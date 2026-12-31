@@ -12,12 +12,15 @@ export const orgOauthApplicationRefSchema = z.object({ provider: providerSchema 
 
 /**
  * L'application OAuth de l'organisation chez un tiers, saisie par un administrateur (`setOrgOauthApplication`) : client et
- * secret, toujours ensemble, et `bound_to`, les adresses que l'écran montrait (`OrgOauthApplication.boundTo`).
+ * secret, toujours ensemble, et `bound_to`, les adresses que l'écran montrait (`OrgOauthApplication.boundTo`). `address` :
+ * l'adresse de connexion de l'organisation chez un tiers où chacune a la sienne (`OrgOauthApplication.login`), contrôlée par
+ * le service ; ressaisie avec le client et le secret, jamais seule.
  */
 export const orgOauthApplicationSchema = orgOauthApplicationRefSchema.extend({
   client_id: pastedCredential("client_id", 500),
   client_secret: pastedCredential("client_secret", 2_000),
   bound_to: z.string().min(1).max(2_000),
+  address: z.string().min(1).max(2_000).optional(),
 })
 export type OrgOauthApplicationInput = z.input<typeof orgOauthApplicationSchema>
 
@@ -26,7 +29,8 @@ export type OrgOauthApplicationInput = z.input<typeof orgOauthApplicationSchema>
  * non : le tiers, les connecteurs ouverts qui s'y connectent par elle, son état (`missing`, `stale` : les adresses ont
  * changé, à ressaisir ; `ready`), son client, jamais son secret, sa dernière saisie (ISO 8601), les hôtes où part le secret,
  * `boundTo` à renvoyer avec la saisie, et l'adresse de retour à déclarer chez le tiers (`null` : adresse de l'organisation
- * inconnue).
+ * inconnue). `login` : l'adresse de connexion à saisir avec le client, une seule pour toute l'organisation (son libellé, le motif
+ * de son hôte, sa valeur) ; `null` : les adresses du tiers sont fixes.
  */
 export type OrgOauthApplication = {
   provider: string
@@ -37,6 +41,7 @@ export type OrgOauthApplication = {
   updatedAt: string | null
   sentTo: string[]
   boundTo: string
+  login: { label: string; host: string; address: string | null } | null
   redirectUri: string | null
 }
 
