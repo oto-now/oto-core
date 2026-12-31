@@ -4,8 +4,8 @@ import { FormulaireDInscription } from "@otomata_tech/oto_platform/ui"
 import { DepartVersLOrganisation } from "../../../packages/plateforme/ui/inscription/depart-vers-l-organisation"
 import { prefixePropose, slugPropose } from "../../../packages/plateforme/ui/inscription/formulaire-d-inscription"
 
-// Le formulaire d'inscription (E12-S01, AC-12) : un seul champ, le nom, dont se déduisent l'adresse et le préfixe (leurs
-// champs ne reviennent que sur un conflit ou un nom inexploitable) ; l'adresse lue sous le champ après une pause de
+// Le formulaire d'inscription (E12-S01, AC-12) : un seul champ, le nom, dont se déduisent l'adresse et le préfixe (sur un
+// conflit, une variante libre est reprise ; à défaut, seul le champ en cause revient) ; l'adresse lue sous le champ après une pause de
 // frappe, par l'aperçu qui n'écrit rien ; un seul bouton, qui crée au premier clic ; puis le départ vers l'adresse de la
 // nouvelle organisation, dès qu'elle répond ; les refus dits en français, sauf le texte du contrôle d'abus de l'hôte,
 // dit tel quel. `fetch` simulé pour l'API et pour la sonde de l'adresse.
@@ -18,7 +18,11 @@ function reponse(status: number, body: unknown): Response {
 
 const apercuDe = (hote: string) => () => reponse(200, { data: { created: false, org: {}, addresses: { hosts: [hote], added: [hote] } } })
 const creee = (hote: string) => () => reponse(201, { data: { created: true, org: {}, hosts: [hote], setup: [] } })
-const conflit = () => reponse(409, { error: { code: "conflict", message: "Slug atelier is already taken. Pick another slug." } })
+/** Le refus `conflict` du service : le champ pris, et la variante libre quand il en a trouvé une. */
+const pris = (details: Record<string, unknown>) => () => reponse(409, { error: { code: "conflict", message: "…", details } })
+const adressePrise = { field: "org", host: "atelier.oto.test" }
+const conflit = pris(adressePrise)
+const VARIANTE = { org: "atelier-2", prefix: "atelier2", host: "atelier-2.oto.test" }
 const interblocage = () => reponse(409, { error: { code: "conflict", message: "Another change ran at the same time. Nothing was saved: retry.", details: { reason: "deadlock" } } })
 
 /** Les corps reçus par l'API, dans l'ordre : aperçus (`confirm: false`) et créations (`confirm: true`). */
@@ -156,29 +160,96 @@ describe("FormulaireDInscription (AC-12)", () => {
     expect(screen.queryByRole("checkbox")).toBeNull()
   })
 
-  it("should give back the address and prefix fields on a conflict at creation, filled with the deduced values, and preview what is typed", async () => {
-    api({ creations: [conflit] })
+  it("should take the free variant of the preview without asking anything, show its address, and create with it", async () => {
+    const apercus = [pris({ ...adressePrise, suggestion: VARIANTE })]
+    api({ apercu: () => (apercus.shift() ?? apercuDe(VARIANTE.host))(), creations: [creee(VARIANTE.host)] })
+    render(<FormulaireDInscription />)
+    nomme("Atelier")
+    expect(await screen.findByText("Votre organisation sera servie à atelier-2.oto.test.")).toBeInTheDocument()
+    expect(screen.getAllByRole("textbox")).toHaveLength(1)
+    expect(screen.queryByRole("alert")).toBeNull()
+
+    fireEvent.click(creer())
+    await waitFor(() => expect(assign).toHaveBeenCalledWith("https://atelier-2.oto.test/"))
+    expect(recus.at(-1)).toEqual({ name: "Atelier", org: "atelier-2", prefix: "atelier2", confirm: true })
+  })
+
+  it("should say what is taken at creation and the variant proposed, wait for another click, and drop the variant with the name", async () => {
+    api({ apercu: apercuDe(VARIANTE.host), creations: [pris({ ...adressePrise, suggestion: VARIANTE }), pris({ field: "prefix", suggestion: { ...VARIANTE, prefix: "atelier3" } })] })
     render(<FormulaireDInscription />)
     nomme("Atelier")
     fireEvent.click(creer())
-    expect(await screen.findByRole("alert")).toHaveTextContent("Cette adresse ou ce préfixe est déjà pris : choisissez-en un autre.")
+    expect(await screen.findByRole("alert")).toHaveTextContent("L'adresse atelier.oto.test est déjà prise : une adresse libre est proposée.")
+    expect(screen.getByText("Votre organisation sera servie à atelier-2.oto.test.")).toBeInTheDocument()
+    expect(assign).not.toHaveBeenCalled()
+
+    fireEvent.click(creer())
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Le préfixe des outils « atelier2 » est déjà pris : « atelier3 » est proposé."))
+    expect(screen.getAllByRole("textbox")).toHaveLength(1)
+
+    nomme("Fournil")
+    await waitFor(() => expect(recus.at(-1)).toEqual({ name: "Fournil", org: "fournil", prefix: "fournil", confirm: false }))
+  })
+
+  it("should give back only the address when it is taken without a variant, name it, and preview what is typed", async () => {
+    api({ apercu: apercuDe("atelier.oto.test"), creations: [conflit] })
+    render(<FormulaireDInscription />)
+    nomme("Atelier")
+    await screen.findByText("Votre organisation sera servie à atelier.oto.test.")
+    fireEvent.click(creer())
+    expect(await screen.findByRole("alert")).toHaveTextContent("L'adresse atelier.oto.test est déjà prise : choisissez-en une autre.")
+    // L'adresse refusée ne se promet plus.
+    expect(screen.queryByText(/sera servie/)).toBeNull()
     expect(screen.getByLabelText("Adresse")).toHaveValue("atelier")
-    expect(screen.getByLabelText("Préfixe des outils")).toHaveValue("atelier")
+    expect(screen.queryByLabelText("Préfixe des outils")).toBeNull()
 
     api({ apercu: apercuDe("atelier-nord.oto.test") })
     fireEvent.change(screen.getByLabelText("Adresse"), { target: { value: "atelier-nord" } })
     await screen.findByText("Votre organisation sera servie à atelier-nord.oto.test.")
     // Le préfixe, non touché, suit l'adresse saisie : un préfixe pris se libère du même geste.
     expect(recus.at(-1)).toEqual({ name: "Atelier", org: "atelier-nord", prefix: "ateliernord", confirm: false })
+
+    // Une adresse saisie à la main n'est jamais remplacée : le refus se dit, la saisie reste.
+    api({ apercu: pris({ field: "org", host: "fournil.oto.test", suggestion: VARIANTE }) })
+    fireEvent.change(screen.getByLabelText("Adresse"), { target: { value: "fournil" } })
+    expect(await screen.findByRole("alert")).toHaveTextContent("L'adresse fournil.oto.test est déjà prise : choisissez-en une autre.")
+    expect(screen.getByLabelText("Adresse")).toHaveValue("fournil")
   })
 
-  it("should say a conflict seen by the preview, and give the fields back only when the name field is left", async () => {
+  it("should give back only the prefix, under « Options avancées », when it alone is taken", async () => {
+    api({ creations: [pris({ field: "prefix" })] })
+    render(<FormulaireDInscription />)
+    nomme("Atelier")
+    fireEvent.click(creer())
+    expect(await screen.findByRole("alert")).toHaveTextContent("Le préfixe des outils « atelier » est déjà pris : choisissez-en un autre.")
+    expect(screen.queryByLabelText("Adresse")).toBeNull()
+    const prefixe = screen.getByLabelText("Préfixe des outils")
+    expect(prefixe).toHaveValue("atelier")
+    expect(prefixe).toHaveAccessibleDescription("Le nom sous lequel vos assistants IA voient vos outils. Il ne changera plus.")
+    const repli = screen.getByText("Options avancées").closest("details")
+    expect(repli).toContainElement(prefixe)
+    expect(repli).toHaveAttribute("open")
+  })
+
+  it("should give back the prefix when the address typed yields none, once its field is left", async () => {
+    api({ creations: [conflit] })
+    render(<FormulaireDInscription />)
+    nomme("Atelier")
+    fireEvent.click(creer())
+    const adresse = await screen.findByLabelText("Adresse")
+    fireEvent.change(adresse, { target: { value: "2026" } })
+    expect(screen.queryByLabelText("Préfixe des outils")).toBeNull()
+    fireEvent.blur(adresse)
+    expect(screen.getByLabelText("Préfixe des outils")).toHaveValue("")
+  })
+
+  it("should say a conflict seen by the preview, and give the field back only when the name field is left", async () => {
     api({ apercu: conflit })
     render(<FormulaireDInscription />)
     const nom = screen.getByLabelText("Nom de l'organisation")
     fireEvent.focus(nom)
     nomme("Atelier")
-    expect(await screen.findByRole("alert")).toHaveTextContent("Cette adresse ou ce préfixe est déjà pris : choisissez-en un autre.")
+    expect(await screen.findByRole("alert")).toHaveTextContent("L'adresse atelier.oto.test est déjà prise : choisissez-en une autre.")
     expect(screen.getAllByRole("textbox")).toHaveLength(1)
     fireEvent.blur(nom)
     expect(screen.getByLabelText("Adresse")).toHaveValue("atelier")

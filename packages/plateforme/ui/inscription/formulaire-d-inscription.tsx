@@ -3,7 +3,9 @@
 // L'inscription d'une organisation (E12-S01, ADR-023) : l'îlot que la page de l'hôte monte dans
 // `EcranDAuthentification`, sous sa `CoquilleOto`, pour une personne connectée qui n'appartient à aucune organisation.
 // Un seul champ, le nom : l'adresse (slug) et le préfixe des outils s'en déduisent sans champ à l'écran, et ne
-// redeviennent saisissables que s'il le faut (adresse ou préfixe déjà pris, nom dont on ne tire rien de valide). Le nom
+// redeviennent saisissables que s'il le faut. Pris, ils cèdent la place à la variante libre que le serveur a essayée
+// (`atelier-nord-2`), sans rien demander ; sans variante, ou pour une valeur saisie à la main, seul le champ en cause
+// revient. Un nom dont on ne tire rien de valide rend les deux. Le nom
 // se juge à la sortie de son champ ou à Entrée, jamais pendant la frappe : un nom en cours donne une adresse trop
 // courte, et les champs clignoteraient. L'adresse
 // que l'hôte donnera se lit sous le champ au fil de la frappe : après une pause, l'aperçu de `POST /api/platform/signup`
@@ -13,10 +15,12 @@
 // (`signupSchema`). Sans lui, l'hôte recréerait le formulaire et ses règles.
 import { useEffect, useRef, useState, type FormEvent } from "react"
 import { signupSchema, type SignupInput } from "../../schemas"
-import { appelerPlateforme, estUnInterblocage, type ErreurPlateforme } from "../api/client"
+import { signupConflictSchema, type SignupConflict } from "../../schemas/admin"
+import { appelerPlateforme, type ErreurPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
 import { IlotDAuthentification } from "../authentification/ilot-d-authentification"
 import { LIEN } from "../components/classes"
+import { RepliDiscret } from "../components/repli-discret"
 import { Checkbox } from "../ds/react/checkbox"
 import { Field, Input } from "../ds/react/forms"
 import { Button } from "../ds/react/primitives"
@@ -27,7 +31,6 @@ type Apercu = { created: false; addresses: { hosts: string[] } }
 type Creee = { created: true; hosts: string[] }
 
 const MESSAGES = {
-  conflict: "Cette adresse ou ce préfixe est déjà pris : choisissez-en un autre.",
   invalid_arguments: "Vérifiez le nom, l'adresse et le préfixe.",
 } as const
 
@@ -75,11 +78,48 @@ export function prefixePropose(slug: string): string {
   return lettres.slice(0, 12)
 }
 
+/** Le champ pris et sa variante ; `null` pour tout autre refus, un interblocage compris : il ne dit rien du nom. */
+function conflitDit(erreur: ErreurPlateforme): SignupConflict | null {
+  return erreur.code === "conflict" ? (signupConflictSchema.safeParse(erreur.details).data ?? null) : null
+}
+
+/** La variante à reprendre : jamais à la place d'une valeur que la personne a saisie. */
+function varianteARetenir({ field, suggestion }: SignupConflict, saisis: { org: boolean; prefix: boolean }) {
+  return suggestion && !saisis[field] ? suggestion : null
+}
+
+/** La phrase d'un conflit nomme le champ pris, l'adresse telle qu'elle serait servie. */
+function phraseDuConflit({ field, host }: SignupConflict, prefixe: string, variante: SignupConflict["suggestion"] | null): string {
+  if (field === "prefix") return `Le préfixe des outils « ${prefixe} » est déjà pris : ${variante ? `« ${variante.prefix} » est proposé` : "choisissez-en un autre"}.`
+  return `${host ? `L'adresse ${host}` : "Cette adresse"} est déjà prise : ${variante ? "une adresse libre est proposée" : "choisissez-en une autre"}.`
+}
+
 /** Un refus dit en français ; le texte du contrôle d'abus de l'hôte, dans sa langue, tel quel. */
 function refusDit(erreur: ErreurPlateforme): string {
   const texteDeLHote = erreur.details?.text
   if (erreur.raison === "signup_refused" && typeof texteDeLHote === "string") return texteDeLHote
   return messageDErreur(erreur, MESSAGES)
+}
+
+type ChampProps = { valeur: string; onSaisie: (valeur: string) => void }
+
+function ChampAdresse({ valeur, onSaisie, onSortie }: ChampProps & { onSortie: () => void }) {
+  return (
+    <Field label="Adresse" hint="Lettres minuscules, chiffres et tirets.">
+      <Input type="text" autoComplete="off" value={valeur} maxLength={40} onChange={(e) => onSaisie(e.target.value.toLowerCase())} onBlur={onSortie} />
+    </Field>
+  )
+}
+
+/** Le préfixe, terme technique, sous un repli ; ouvert, puisqu'il ne se montre que s'il faut le choisir. */
+function ChampPrefixe({ valeur, onSaisie }: ChampProps) {
+  return (
+    <RepliDiscret resume="Options avancées" ouvert>
+      <Field label="Préfixe des outils" hint="Le nom sous lequel vos assistants IA voient vos outils. Il ne changera plus.">
+        <Input type="text" autoComplete="off" value={valeur} maxLength={12} onChange={(e) => onSaisie(e.target.value.toLowerCase())} />
+      </Field>
+    </RepliDiscret>
+  )
 }
 
 /**
@@ -96,10 +136,12 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
   const [adresse, setAdresse] = useState<string | null>(null)
   const [erreur, setErreur] = useState<string | null>(null)
   const [envoi, setEnvoi] = useState(false)
-  const [pris, setPris] = useState(false)
+  // La variante libre reprise à la place de ce que le nom donne ; elle part avec lui.
+  const [variante, setVariante] = useState<SignupConflict["suggestion"] | null>(null)
+  const [rouvert, setRouvert] = useState<SignupConflict["field"] | null>(null)
   const [verdict, setVerdict] = useState<Verdict>(null)
-  // Un conflit dit par l'aperçu pendant que le nom se tape : les champs ne viennent qu'à la sortie du champ.
-  const [conflitVu, setConflitVu] = useState(false)
+  // Un conflit dit par l'aperçu pendant que le nom se tape : le champ pris ne vient qu'à la sortie du nom.
+  const [conflitVu, setConflitVu] = useState<SignupConflict["field"] | null>(null)
   const [creee, setCreee] = useState<string | null>(null)
   const nomActif = useRef(false)
   const minuterie = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -107,12 +149,15 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
   const demande = useRef(0)
 
   // Tant que la personne ne les touche pas, adresse et préfixe suivent le nom.
-  const slugVu = slug ?? slugPropose(nom)
-  const prefixeVu = prefixe ?? prefixePropose(slugVu)
-  // Les deux champs ne se montrent que s'il le faut : refus `conflict`, nom jugé sans rien de valide à en tirer, ou
-  // champs déjà repris en main (ils ne disparaissent pas sous la frappe).
+  const slugVu = slug ?? variante?.org ?? slugPropose(nom)
+  const prefixeVu = prefixe ?? variante?.prefix ?? prefixePropose(slugVu)
+  const slugSaisi = slug !== null
+  const prefixeSaisi = prefixe !== null
+  // Un champ ne se montre que s'il le faut : il est en cause, le nom jugé ne donne rien de valide, ou la personne l'a
+  // déjà repris en main (il ne disparaît pas sous la frappe).
   const inexploitable = verdict === "a_choisir"
-  const aSaisir = pris || inexploitable || slug !== null || prefixe !== null
+  const adresseMontree = rouvert === "org" || inexploitable || slugSaisi
+  const prefixeMontre = rouvert === "prefix" || inexploitable || prefixeSaisi
   const tropCourt = verdict === "court" && nom.trim().length < NOM_MIN
   const saisie: SignupInput = { name: nom.trim(), org: slugVu, prefix: prefixeVu, ...(conditions ? { accepted_terms: acceptees } : {}) }
   const apercevable = signupSchema.safeParse(saisie).success
@@ -120,38 +165,53 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
   const cle = JSON.stringify(saisie)
 
   // L'aperçu : rien n'est écrit. Un conflit se dit ; tout autre refus se tait ici et se dira à l'envoi (le contrôle
-  // d'abus de l'hôte peut refuser tant que ses conditions ne sont pas cochées), un interblocage compris : il ne dit
-  // rien du nom.
+  // d'abus de l'hôte peut refuser tant que ses conditions ne sont pas cochées).
   useEffect(() => {
     if (!apercevable) return
     const rang = ++demande.current
+    const saisi: SignupInput = JSON.parse(cle)
     minuterie.current = setTimeout(() => {
-      void appelerPlateforme<Apercu | Creee>({ methode: "POST", ressource: "signup", corps: { ...JSON.parse(cle), confirm: false } }).then((reponse) => {
+      void appelerPlateforme<Apercu | Creee>({ methode: "POST", ressource: "signup", corps: { ...saisi, confirm: false } }).then((reponse) => {
         if (demande.current !== rang) return
         if (reponse.erreur) {
-          if (reponse.erreur.code !== "conflict" || estUnInterblocage(reponse.erreur)) return
-          setErreur(refusDit(reponse.erreur))
-          if (nomActif.current) setConflitVu(true)
-          else setPris(true)
+          const conflit = conflitDit(reponse.erreur)
+          if (!conflit) return
+          const libre = varianteARetenir(conflit, { org: slugSaisi, prefix: prefixeSaisi })
+          setAdresse(libre?.host ?? null)
+          if (libre) return void setVariante(libre)
+          setErreur(phraseDuConflit(conflit, saisi.prefix, null))
+          if (nomActif.current) setConflitVu(conflit.field)
+          else setRouvert(conflit.field)
           return
         }
         if (!reponse.data.created) setAdresse(reponse.data.addresses.hosts[0] ?? null)
       })
     }, PAUSE_MS)
-    return () => clearTimeout(minuterie.current)
-  }, [cle, apercevable])
+    return () => {
+      clearTimeout(minuterie.current)
+      // La saisie a changé : la réponse en route ne vaut plus, sa variante serait celle d'un autre nom.
+      demande.current += 1
+    }
+  }, [cle, apercevable, slugSaisi, prefixeSaisi])
 
-  function changer(action: () => void) {
+  /** `gardee` : la variante qui reste après ce geste ; aucune, sauf quand seul le préfixe change. */
+  function changer(action: () => void, gardee: typeof variante = null) {
     action()
+    setVariante(gardee)
     setAdresse(null)
     setErreur(null)
-    setConflitVu(false)
+    setConflitVu(null)
   }
 
   function quitterLeNom() {
     nomActif.current = false
     setVerdict(verdictDuNom(nom))
-    if (conflitVu) setPris(true)
+    if (conflitVu) setRouvert(conflitVu)
+  }
+
+  /** Une adresse valide dont on ne tire aucun préfixe (toute en chiffres) : sans le demander, le bouton resterait bloqué. */
+  function quitterLAdresse() {
+    if (!prefixeMontre && signupSchema.shape.org.safeParse(slugVu).success && !deduits(slugVu, prefixeVu)) setRouvert("prefix")
   }
 
   async function envoyer(evenement: FormEvent) {
@@ -159,14 +219,20 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
     if (!valide || envoi) return
     // L'envoi dépasse tout aperçu en attente ou en route.
     clearTimeout(minuterie.current)
-    demande.current += 1
+    const rang = ++demande.current
     setEnvoi(true)
     setErreur(null)
     const reponse = await appelerPlateforme<Apercu | Creee>({ methode: "POST", ressource: "signup", corps: { ...saisie, confirm: true } })
     if (reponse.erreur) {
-      if (reponse.erreur.code === "conflict" && !estUnInterblocage(reponse.erreur)) setPris(true)
-      setErreur(refusDit(reponse.erreur))
-      return void setEnvoi(false)
+      setEnvoi(false)
+      const conflit = conflitDit(reponse.erreur)
+      if (!conflit) return void setErreur(refusDit(reponse.erreur))
+      // La saisie a changé pendant l'envoi : le conflit est celui d'une autre, l'aperçu dira la sienne.
+      if (demande.current !== rang) return
+      const libre = varianteARetenir(conflit, { org: slugSaisi, prefix: prefixeSaisi })
+      setAdresse(libre?.host ?? null)
+      setErreur(phraseDuConflit(conflit, saisie.prefix, libre))
+      return void (libre ? setVariante(libre) : setRouvert(conflit.field))
     }
     const hote = reponse.data.created ? reponse.data.hosts[0] : undefined
     if (hote) setCreee(`${window.location.protocol}//${hote}/`)
@@ -201,17 +267,9 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
           />
         </Field>
         {tropCourt && <p className="text-sm text-ink">{TROP_COURT}</p>}
-        {aSaisir && (
-          <>
-            {inexploitable && !pris && <p className="text-sm text-ink">{A_CHOISIR}</p>}
-            <Field label="Adresse" hint="Lettres minuscules, chiffres et tirets.">
-              <Input type="text" autoComplete="off" value={slugVu} maxLength={40} onChange={(e) => changer(() => setSlug(e.target.value.toLowerCase()))} />
-            </Field>
-            <Field label="Préfixe des outils" hint="Il nomme les outils de vos assistants IA (préfixe_context…) et ne changera plus.">
-              <Input type="text" autoComplete="off" value={prefixeVu} maxLength={12} onChange={(e) => changer(() => setPrefixe(e.target.value.toLowerCase()))} />
-            </Field>
-          </>
-        )}
+        {inexploitable && !rouvert && <p className="text-sm text-ink">{A_CHOISIR}</p>}
+        {adresseMontree && <ChampAdresse valeur={slugVu} onSaisie={(valeur) => changer(() => setSlug(valeur))} onSortie={quitterLAdresse} />}
+        {prefixeMontre && <ChampPrefixe valeur={prefixeVu} onSaisie={(valeur) => changer(() => setPrefixe(valeur), variante)} />}
         {conditions && (
           <Checkbox
             required

@@ -7,7 +7,7 @@
 import { randomUUID } from "crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
-import { createPlatformDb, listMyOrganisations, listOrganisationsOfPerson, resolveIdentity, signUp, type OrgCreationHook, type PlatformDb, type SignupOptions } from "@otomata_tech/oto_platform/server"
+import { createPlatformDb, listMyOrganisations, listOrganisationsOfPerson, PlatformError, resolveIdentity, signUp, type OrgCreationHook, type PlatformDb, type SignupOptions } from "@otomata_tech/oto_platform/server"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { failureOf, SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg, type SqlUser } from "../helpers/sql"
@@ -169,6 +169,91 @@ describe.skipIf(!sqlConfigured || pending)(pending ? `${suite} (${pendingReason(
       message: `Slug ${o.org.slug} is already taken. Pick another slug.`,
     })
     expect(await fx.admin`select org_id from platform.members where user_id = ${user.id}`).toHaveLength(0)
+  })
+
+  it.skipIf(manyPending)("should name the taken field at the preview, and give a free variant checked against the base, writing nothing", async () => {
+    const { user, db } = await newcomer()
+    // Un préfixe qui ne finit pas par un chiffre : une variante numérotée ne retombe jamais sur lui.
+    const first = { ...draft(), prefix: `t${hex(5)}x` }
+    await signed(db, user, first)
+    const preview = (input: ReturnType<typeof draft>) => refusal(signUp(db, user, input, { signup: SIGNUP, request }))
+    const org = `${first.org}-2`
+    // Le préfixe de `draft` tient déjà ses 12 caractères : le numéro prend la place du dernier.
+    const prefix = `${first.prefix.slice(0, 11)}2`
+
+    // L'adresse et le préfixe pris : les deux varient. Le préfixe seul : l'adresse reste. L'adresse seule : le préfixe reste.
+    const other = draft()
+    const refused = [await preview(first), await preview({ ...other, prefix: first.prefix }), await preview({ ...other, org: first.org })]
+    expect(refused.map((one) => [one?.code, one?.details])).toEqual([
+      ["conflict", { field: "org", host: `${first.org}.signup.test`, suggestion: { org, prefix, host: `${org}.signup.test` } }],
+      ["conflict", { field: "prefix", suggestion: { org: other.org, prefix, host: `${other.org}.signup.test` } }],
+      ["conflict", { field: "org", host: `${first.org}.signup.test`, suggestion: { org, prefix: other.prefix, host: `${org}.signup.test` } }],
+    ])
+    expect(await fx.admin`select slug from platform.orgs where slug in ${fx.admin([org, other.org])}`).toHaveLength(0)
+
+    // La variante, prise à son tour, n'est plus proposée ; la confirmation d'une valeur prise propose de même.
+    await signed(db, user, { ...first, org, prefix })
+    const confirmed = await refusal(signUp(db, user, { ...first, confirm: true }, { signup: SIGNUP, request }))
+    expect(confirmed?.details).toMatchObject({ suggestion: { org: `${first.org}-3`, prefix: `${first.prefix.slice(0, 11)}3` } })
+  })
+
+  it("should keep a variant within the bounds of an address", async () => {
+    const { user, db } = await newcomer()
+    const tag = `t${hex(6)}`
+    const long = { ...draft(), org: tag.padEnd(40, "a") }
+    await signed(db, user, long)
+    const refused = await refusal(signUp(db, user, long, { signup: SIGNUP, request }))
+    expect(refused?.details).toMatchObject({ suggestion: { org: `${long.org.slice(0, 38)}-2` } })
+  })
+
+  it("should try the next variant when the host refuses one, and name the taken address among several", async () => {
+    const { user, db } = await newcomer()
+    const first = draft()
+    await signed(db, user, first)
+    const reserving: OrgCreationHook = {
+      ...hook,
+      addresses: ({ slug }) => {
+        if (slug === `${first.org}-2`) throw new PlatformError("invalid_arguments", "Reserved.")
+        return [`${slug}.signup.test`]
+      },
+    }
+    const refused = await refusal(signUp(db, user, first, { signup: { orgCreation: reserving }, request }))
+    expect(refused?.details).toMatchObject({ suggestion: { org: `${first.org}-3`, host: `${first.org}-3.signup.test` } })
+
+    // La seconde adresse, prise entre le contrôle des adresses et l'écriture : c'est elle que le refus nomme.
+    const other = draft()
+    const late = `late-${other.org}.signup.test`
+    const twoHosts: OrgCreationHook = { ...hook, addresses: ({ slug }) => [`${slug}.signup.test`, `late-${slug}.signup.test`] }
+    const racing: PlatformDb = {
+      ...db,
+      tx: async (fn, session) => {
+        if (session === "server") await fx.admin`insert into platform.org_domains (host, org_id) select ${late}, id from platform.orgs where slug = ${first.org} on conflict do nothing`
+        return db.tx(fn, session)
+      },
+    }
+    const raced = await refusal(signUp(racing, user, { ...other, confirm: true }, { signup: { orgCreation: twoHosts }, request }))
+    expect(raced?.details).toMatchObject({ field: "org", host: late, suggestion: { org: `${other.org}-2`, prefix: other.prefix } })
+  })
+
+  it("should give no suggestion when the host refuses every variant, and leave no identity behind a preview", async () => {
+    const { user, db } = await newcomer()
+    const first = draft()
+    await signed(db, user, first)
+    const reserved: OrgCreationHook = {
+      ...hook,
+      addresses: ({ slug }) => {
+        if (slug !== first.org) throw new PlatformError("invalid_arguments", "Reserved.")
+        return [`${slug}.signup.test`]
+      },
+    }
+    const refused = await refusal(signUp(db, user, first, { signup: { orgCreation: reserved }, request }))
+    expect(refused?.details).toEqual({ field: "org", host: `${first.org}.signup.test` })
+
+    const subject = `oidc-${randomUUID()}`
+    const email = `test-${hex(6)}@example.invalid`
+    const stranger = createPlatformDb({ caller: { issuer: "https://issuer.signup.test", issuerKind: "oidc", subject, email, name: null } })
+    expect(await signUp(stranger, { email }, draft(), { signup: SIGNUP, request })).toMatchObject({ created: false })
+    expect(await fx.admin`select user_id from platform.identities where subject = ${subject}`).toHaveLength(0)
   })
 
   it.skipIf(manyPending)("should create both organisations of two concurrent signups of the same person", async () => {

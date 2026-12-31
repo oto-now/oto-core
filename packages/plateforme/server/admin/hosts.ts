@@ -17,7 +17,7 @@ import { orgHosts } from "../organisations"
 import { requireStaffAdmin } from "./context"
 
 export function addressTaken(host: string): PlatformError {
-  return new PlatformError("conflict", `Address ${host} already opens another organisation.`)
+  return new PlatformError("conflict", `Address ${host} already opens another organisation.`, { host })
 }
 
 /** L'organisation servie à cette adresse, ou `null` (`org_by_host`, lisible de tout jeton). */

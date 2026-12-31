@@ -1264,9 +1264,12 @@ Une personne connectée crée une organisation, autant qu'elle en veut, et en de
   qu'elle répond, où elle se reconnecte (la session est liée à l'adresse) ; d'ici là, l'écran « Votre espace
   se prépare » dit les étapes et avance une barre, sans lien vers l'adresse ; au bout de deux minutes sans
   réponse, il le dit, donne le lien et propose « Réessayer ».
-  La personne ne saisit que le nom : l'adresse et le préfixe des outils s'en déduisent, et leurs champs ne
-  s'affichent que sur un refus `conflict` ou pour un nom dont on ne tire rien de valide. Le nom se juge à la
-  sortie de son champ ou à Entrée, jamais pendant la frappe.
+  La personne ne saisit que le nom : l'adresse et le préfixe des outils s'en déduisent. Pris, ils cèdent la place à
+  une variante libre (`atelier-nord-2`), dont l'adresse se lit sous le nom ; sans variante, ou pour une valeur saisie à
+  la main, seul le champ en cause s'affiche, le préfixe sous « Options avancées ». Un nom dont on ne tire rien de
+  valide rend les deux champs. Le nom se juge à la sortie de son champ ou à Entrée, jamais pendant la frappe.
+  L'aperçu joue la création dans une transaction annulée ; sur un conflit, `orgCreation.addresses` est aussi appelé
+  pour chaque variante essayée (8 au plus) : il ne doit rien réserver.
   `conditions={{ libelle, url }}` y ajoute une case obligatoire vers les conditions de l'hôte ; le corps porte
   alors `accepted_terms: true`, qu'`admit` reçoit (`acceptedTerms`) pour refuser sans elle et en garder la preuve.
 - **Comptes** : l'inscription marche dans les deux modes d'émetteur. En mode OIDC (Logto, Keycloak), l'inscription chez l'émetteur est la sienne, et l'inscription au paquet
@@ -1281,7 +1284,9 @@ Une personne connectée crée une organisation, autant qu'elle en veut, et en de
   l'organisation choisie. `AdressesDuRail.inscription` (le chemin de la page d'inscription) y ajoute « Créer une
   organisation ».
 - **Refus** : `email_required`, `signup_refused` (le
-  texte d'`admit`, dans `details.text`), `conflict` pour un slug, un préfixe ou une adresse pris.
+  texte d'`admit`, dans `details.text`), `conflict` pour un slug, un préfixe ou une adresse pris (`details` : `field`, `org` ou
+  `prefix` ; `host`, l'adresse prise ; `suggestion`, une variante libre `{ org, prefix, host }`, absente si aucune
+  n'est trouvée).
 
 ## Entrée sans invitation (annuaire de l'ERP)
 

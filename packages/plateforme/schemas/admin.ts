@@ -152,6 +152,19 @@ export const signupSchema = z.strictObject({
 export type SignupInput = z.infer<typeof signupSchema>
 
 /**
+ * Ce que précise un refus `conflict` de l'inscription : le champ pris (`org`, l'adresse ; `prefix`, le préfixe des outils),
+ * l'adresse telle qu'elle aurait été servie, et une variante libre, essayée par le serveur, quand il en a trouvé une. Rien
+ * de l'organisation qui tient la valeur prise.
+ */
+export const signupConflictSchema = z.object({
+  field: z.enum(["org", "prefix"]),
+  host: z.string().optional(),
+  suggestion: z.object({ org: orgSlugSchema, prefix: toolPrefixSchema, host: z.string() }).optional(),
+})
+
+export type SignupConflict = z.infer<typeof signupConflictSchema>
+
+/**
  * Une organisation dont la personne est membre, pour la bascule du menu de l'entreprise : son nom, une de ses
  * adresses (`null` sans adresse), et si c'est celle de la requête ; `href`, le lien où passer à elle, bâti sur les liens
  * que l'hôte donne pour elle (`OrgLinks`), qui l'emporte sur l'adresse (absent sans eux, `null` quand l'hôte ne la sert pas).
