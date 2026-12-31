@@ -51,6 +51,7 @@ import { checkedTranslatedDescriptions } from "./translated-description"
 import { withServerOnly } from "./server-only"
 import { ownSessionProblem } from "./session-login"
 import { signalProblem } from "./signal-declaration"
+import { settingReadProblem } from "./setting-read"
 import { headersProblem, querySettingsProblem, settingProblem } from "./settings"
 
 /** La contrainte de `platform.connectors.name`. */
@@ -102,7 +103,7 @@ function connectorProblem(definition: ConnectorDefinition, reserved: ReadonlySet
 function accountProblem(definition: ConnectorView): string | null {
   const { name, credential } = definition
   if (definition.auth?.kind === "oauth2_user") {
-    return Array.isArray(credential) && credential.length === 0 ? null : `${name}: credential must be empty with oauth2_user: the tokens of a consent are not fields, and the OAuth application is never a field of an account.`
+    return Array.isArray(credential) && credential.length === 0 ? settingReadProblem(definition) : `${name}: credential must be empty with oauth2_user: the tokens of a consent are not fields, and the OAuth application is never a field of an account.`
   }
   const fields = Array.isArray(credential) ? credential : []
   const badField = fields.find((field) => typeof field?.name !== "string" || !FIELD_NAME.test(field.name) || typeof field.label !== "string" || typeof field.secret !== "boolean")
@@ -112,11 +113,7 @@ function accountProblem(definition: ConnectorView): string | null {
   if (!Array.isArray(settings)) return `${name}: settings must be a list.`
   const names = [...fields.map((field) => field.name), ...settings.map((setting) => setting?.name), ...(definition.accountIdentity ? [definition.accountIdentity.name] : [])]
   if (new Set(names).size !== names.length) return `${name}: credential fields, settings and the account identity need distinct names.`
-  for (const setting of settings) {
-    const problem = settingProblem(name, setting)
-    if (problem) return problem
-  }
-  return null
+  return settings.map((setting) => settingProblem(name, setting)).find((problem) => problem !== null) ?? settingReadProblem(definition)
 }
 
 /** Les noms d'en-têtes qu'une fonction pose, du connecteur à ses arguments, sans casse. */

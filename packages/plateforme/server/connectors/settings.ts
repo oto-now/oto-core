@@ -8,6 +8,7 @@
 // paramètre de query d'une fonction (`request.querySettings`) nomme un tel réglage et en prend la valeur.
 import { isIP } from "node:net"
 import { PathSegmentRefused, pathSegment } from "@otomata_tech/connectors/path-segment"
+import type { ConnectorAccountForm } from "../../schemas"
 import type { DeclaredAccess } from "../catalog/connector-source"
 import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
@@ -46,11 +47,21 @@ export function httpsAddressProblem(value: string): string | null {
   return null
 }
 
+/** Les clés que chaque sorte de réglage connaît : une autre est refusée à la déclaration, jamais ignorée (elle changerait en silence ce qui se saisit). */
+const SETTING_KEYS: Readonly<Record<ConnectorSetting["type"], readonly string[]>> = {
+  choice: ["choices", "default"],
+  text: ["pattern", "readFrom"],
+  url: ["host"],
+}
+
 /** Le problème d'un réglage déclaré ; `null` : aucun. */
 export function settingProblem(connector: string, setting: ConnectorSetting): string | null {
   const head = `${connector}: setting ${JSON.stringify(String(setting?.name))}`
   if (typeof setting?.name !== "string" || !SETTING_NAME.test(setting.name)) return `${head} needs a name in lowercase ASCII letters, digits and _.`
   if (typeof setting.label !== "string" || !setting.label.trim() || setting.label.length > 80) return `${head} needs a label of 1 to 80 characters.`
+  const known = Object.hasOwn(SETTING_KEYS, setting.type) ? SETTING_KEYS[setting.type] : null
+  const unknown = known && Object.entries(setting).find(([key, value]) => value !== undefined && !["name", "label", "type", ...known].includes(key))
+  if (unknown) return `${head} does not take ${unknown[0]}; the package would ignore it.`
   if (setting.type === "url") {
     const wrong = setting.host === undefined ? null : hostPatternProblem(setting.host)
     return wrong && `${head}: ${wrong}.`
@@ -313,17 +324,26 @@ export function connectorHeaders(definition: ConnectorDefinition, settings: Acco
   return resolved
 }
 
-/** Les réglages saisis, contrôlés contre la déclaration ; une adresse perd son `/` final. */
+/** Les réglages saisis, contrôlés contre la déclaration ; une adresse perd son `/` final. Un réglage lu avec la clé (`readFrom`) ne se saisit ni ne s'efface. */
 export function checkedSettings(declared: DeclaredAccess, given: Record<string, string | null>): Record<string, string | null> {
   const settings = declared.definition.settings ?? []
   const checked: Record<string, string | null> = {}
   for (const [name, raw] of Object.entries(given)) {
     const setting = settings.find((candidate) => candidate.name === name)
     if (!setting) throw new PlatformError("invalid_arguments", `Unknown setting ${name} of ${declared.definition.name}: its settings are ${settings.map((item) => item.name).join(", ") || "none"}.`)
+    if (setting.type === "text" && setting.readFrom) throw new PlatformError("invalid_arguments", `Setting ${setting.label} of ${declared.definition.name} is read with the key when it is entered, never set by hand.`)
     const value = raw === null || raw === "" ? null : setting.type === "url" ? raw.replace(/\/+$/, "") : raw
     const problem = value === null ? null : settingValueProblem(setting, value)
     if (problem) throw new PlatformError("invalid_arguments", `Setting ${setting.label} ${problem}.`)
     checked[name] = value
   }
   return checked
+}
+
+/** Un réglage tel que l'écran le montre ; lu avec la clé (`read`), sans dire où. */
+export function settingOnForm(setting: ConnectorSetting): ConnectorAccountForm["settings"][number] {
+  if (setting.type === "choice") return { ...setting, choices: [...setting.choices] }
+  if (setting.type === "url") return { ...setting }
+  const { readFrom, ...shown } = setting
+  return readFrom ? { ...shown, read: true } : shown
 }

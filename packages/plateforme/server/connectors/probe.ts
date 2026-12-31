@@ -12,7 +12,6 @@ import { connectorScopeFor } from "../private-connectors/served"
 import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
-import { SlidingWindow } from "../sliding-window"
 import { accountAccess, requestedAccess } from "./accesses"
 import { liveCredential, missingField, testedOnAccountOnly } from "./account-secret"
 import { accountOwner } from "./account-rows"
@@ -24,32 +23,12 @@ import type { ConnectorProbeBalance } from "./definition"
 import { executeDescribed, nonEmpty, settleMark, valueAt } from "./engine"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
 import { accountMode } from "./modes"
+import { countProbe } from "./probe-limit"
+import { readSetting, readSettingOf } from "./setting-read"
 import { accountSettings, checkedSettings } from "./settings"
 
+export { forgetRecentProbes } from "./probe-limit"
 export type { AccountHealth, ProbedBalance }
-
-/** Tests au plus par personne et par fenêtre, les deux sondes comptées ensemble, dans le processus. */
-const PROBES_PER_WINDOW = 10
-
-/** Les derniers tests de chaque personne, dans la minute ; un processus neuf repart de zéro. */
-const recentProbes = new SlidingWindow([{ max: PROBES_PER_WINDOW, ms: 60_000 }])
-
-/** Oublie les tests comptés, comme un processus neuf : pour une suite de tests qui sonde plus de 10 fois par minute. */
-export function forgetRecentProbes(): void {
-  recentProbes.clear()
-}
-
-/**
- * Compte un test de la personne, ou le refuse au-delà de 10 par minute (`rate_limited`, `retry_after_s`) : une sonde
- * appelle le tiers avec une clé, et rien d'autre ne borne leur répétition. La limite vit dans le processus : une
- * instance de plus l'élargit d'autant, ce qui suffit à freiner un essai de clés à la chaîne.
- */
-function countProbe(identity: Identity): void {
-  const retryAfter = recentProbes.count(identity.user.id)
-  if (retryAfter !== null) {
-    throw new PlatformError("rate_limited", `Too many tests: ${PROBES_PER_WINDOW} per minute at most. Retry in ${retryAfter} s.`, { retry_after_s: retryAfter })
-  }
-}
 
 /** Le refus d'un connecteur dont la sonde ne se joue pas (`invalid_arguments`, `no_probe`). */
 function noProbe(connector: string, why = "declares no probe", then = "it cannot be tested"): PlatformError {
@@ -220,7 +199,8 @@ function checkedFields(declared: DeclaredAccess, fields: Record<string, string>)
 
 /**
  * La sonde à blanc, avant l'ajout d'un compte (`POST admin/connectors/<nom>/probe`) : la sonde du connecteur jouée avec
- * les champs et les réglages du formulaire, contrôlés comme `setAccountSecret` les contrôle, sans compte. N'écrit rien :
+ * les champs et les réglages du formulaire, contrôlés comme `setAccountSecret` les contrôle, sans compte ; un réglage lu avec
+ * la clé (`readFrom`) l'est ici aussi, dans le même essai. N'écrit rien :
  * ni compte, ni marque, ni jeton gardé ; la même garde d'adresse qu'un appel (`guardedFetch`). Ouverte à tout membre.
  * Refus : connecteur inconnu (`not_found`) ; fermé par un administrateur (`not_enabled`, `closed`) ; accès absent,
  * inconnu ou de trop (`invalid_arguments`, `access` : celui du compte à créer, pour un connecteur à plusieurs) ; sans
@@ -247,9 +227,21 @@ export async function probeConnector(db: PlatformDb, identity: Identity, input: 
   if (testedOnAccountOnly(declared.auth)) throw noProbe(connector, "may use up the refresh token entered", "test the account once it is added")
   if (declared.definition.accountIdentity) throw noProbe(connector, "connects through its own sign-in")
   const fields = checkedFields(declared, given.fields)
-  const settings = accountSettings(declared.definition, Object.fromEntries(Object.entries(checkedSettings(declared, given.settings ?? {})).flatMap(([name, value]) => (value === null ? [] : [[name, value]]))))
+  const entered = Object.fromEntries(Object.entries(checkedSettings(declared, given.settings ?? {})).flatMap(([name, value]) => (value === null ? [] : [[name, value]])))
+  const reading = readSettingOf(declared.definition)
+  if (reading) {
+    countProbe(identity)
+    try {
+      entered[reading.name] = await readSetting(declared, reading, fields)
+    } catch (error) {
+      // Une clé refusée ou un service en panne : l'issue de l'essai, comme un refus de la sonde elle-même.
+      if (isPlatformError(error) && error.code !== "internal") return outcome({ code: failureCodeOf(error), reason: error.message }, null)
+      throw error
+    }
+  }
+  const settings = accountSettings(declared.definition, entered)
   if ("problem" in settings) throw new PlatformError("invalid_arguments", `Setting ${settings.problem.label} ${settings.problem.reason}.`)
-  countProbe(identity)
+  if (!reading) countProbe(identity)
   const open = async (): Promise<AccountCredential> => ({ fields: { ...fields, ...readHostFields(declared, identity.org) }, settings: settings.settings, tokens: passingTokens() })
   return runProbe(declared, `probe-${randomUUID()}`, open, `connector ${connector}: dry-run probe`)
 }

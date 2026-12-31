@@ -38,7 +38,8 @@ import { changedSince } from "./consent-application"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
 import { linkedIdOf } from "./linked-id"
 import { forgetAfterEntry, requireUnmarkedSession } from "./session-login"
-import { accountSettings, checkedSettings } from "./settings"
+import { readWithKey } from "./account-setting-read"
+import { accountSettings, checkedSettings, settingOnForm } from "./settings"
 import { heldApplicationOf, type HeldApplication } from "./account-application"
 import { outsideDomains } from "./opening-domains"
 import { hiddenAmong, loadOpenings } from "./openings"
@@ -103,8 +104,10 @@ const isPosed = (value: string | null) => value !== null && value !== ""
  * compté : il le redevient, sous les capacités de l'hôte comme un compte de plus (`takenBackGuard`, `forbidden`) ;
  * désactivé, sa réactivation les contrôle. Une valeur posée, réglage compris, exige l'accord au texte de l'hôte, s'il en
  * déclare un (`requireAccountAgreement` : `forbidden`, `terms_required` avec l'adresse de la page, bâtie sur `options.origin`,
- * ou `owner_terms_required`) ; un champ de secret le range sur le compte, à la place de celui d'une autre personne ; un
- * réglage seul, à côté des autres, et seulement si le compte branché n'en porte aucun au texte courant.
+ * ou `owner_terms_required`). Un réglage lu avec la clé (`readFrom`) l'est à chaque clé posée, l'accord donné et le connecteur
+ * ouvert (`requireUsableConnector`), sous la limite des essais : un échec, ou une autre valeur que celle du compte
+ * (`conflict`, `setting_other_value`), refuse la clé et n'écrit rien ; effacer la clé garde la valeur. L'accord, un champ de
+ * secret le range sur le compte, à la place de celui d'une autre personne ; un réglage seul, à côté des autres, et seulement si le compte branché n'en porte aucun au texte courant.
  */
 export async function setAccountSecret(db: PlatformDb, identity: Identity, input: unknown, options: { origin?: string } = {}): Promise<AccountSummary> {
   refuseLinkedId(input, isJsonObject(input) && isJsonObject(input.input) ? input.input : null)
@@ -135,9 +138,8 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
   const sameOrigin = origin === null || current?.secret_origin === origin
   const previous = current?.secret && sameOrigin ? fieldsOf(declared, decryptCredential(id, current.secret)) : {}
   const fields = mergeCredential(previous, secret)
-  const nextSettings = mergeCredential(current?.settings ?? {}, settings)
+  const read = posed.secret && missingField(declared, Object.keys(fields)) === null ? await readWithKey(db, identity, { declared, account: row, fields }) : null
   const ciphertext = Object.keys(fields).length > 0 ? encryptCredential(id, fields) : null
-  const version = current?.secret_updated_at ?? null
   // Un consentement d'avant la bascule d'un connecteur privé à la clé : les capacités de l'hôte, lues hors de la transaction.
   const admit = await takenBackGuard(db, identity, { ...row, secret_origin: current?.secret_origin ?? null }, origin)
   // Le dernier test portait sur l'ancienne saisie : il s'efface avec elle, dans la même transaction (`lastProbe` à `null`).
@@ -145,13 +147,13 @@ export async function setAccountSecret(db: PlatformDb, identity: Identity, input
     await admit(sql)
     const written = await sql`
       update platform.accounts
-         set secret_ciphertext = ${ciphertext}, secret_fields = ${Object.keys(fields).sort()}::text[], settings = ${sql.json(nextSettings)},
+         set secret_ciphertext = ${ciphertext}, secret_fields = ${Object.keys(fields).sort()}::text[], settings = ${sql.json({ ...mergeCredential(current?.settings ?? {}, settings), ...(await read?.(sql)) })},
              secret_updated_at = now(), secret_origin = ${origin}, token_ciphertext = null, token_expires_at = null,
              token_obtained_at = null,
              status = case when not ${sameOrigin} and status = 'error' then 'active' else status end,
              status_reason = case when not ${sameOrigin} and status = 'error' then null else status_reason end,
              granted_scopes = case when ${sameOrigin} then granted_scopes else null end
-       where id = ${id} and secret_updated_at is not distinct from ${version}::text::timestamptz
+       where id = ${id} and secret_updated_at is not distinct from ${current?.secret_updated_at ?? null}::text::timestamptz
        returning id`
     if (written.length === 0) return written
     await forgetAfterEntry(sql, id, declared.auth, secret)
@@ -227,7 +229,7 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
           ...(declared?.translatedDescription && fields.length > 0 ? { description: declared.translatedDescription } : {}),
           fields,
           // L'adresse de connexion d'un consentement se saisit avec l'application, jamais avec un compte.
-          settings: (auth.kind === "user_consent" ? [] : (definition.settings ?? [])).map((setting) => (setting.type === "choice" ? { ...setting, choices: [...setting.choices] } : { ...setting })),
+          settings: (auth.kind === "user_consent" ? [] : (definition.settings ?? [])).map(settingOnForm),
         },
       ]
     })

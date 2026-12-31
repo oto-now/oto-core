@@ -18,7 +18,7 @@ import { Icon } from "../../ds/react/icon"
 import { Alert, Button } from "../../ds/react/primitives"
 import { useRafraichir } from "../../hote/rafraichir"
 import { chargeDeLaSaisie, ChampsDuCompte, saisieDeDepart, type SaisieDesChamps } from "./champs-du-compte"
-import { REFUS_FAUTE_D_ACCORD } from "./refus-des-connecteurs"
+import { REFUS_DE_LA_CLE } from "./refus-des-connecteurs"
 import { pageDeLAccord } from "./texte-a-accepter"
 
 const RIEN_A_ENREGISTRER = "Rien à enregistrer : saisissez un champ, cochez « Effacer » ou changez un réglage."
@@ -47,7 +47,7 @@ export function FormulaireDeLaCle({ accord, compte, formulaire, enregistre, annu
     }
     const reponse = await appelerPlateforme({ methode: "POST", ressource: `admin/accounts/${encodeURIComponent(compte.id)}/secret`, corps: { ...charge, ...(accord ? { terms: accord } : {}) } })
     if (reponse.erreur) {
-      form.setError("root", { type: "server", message: messageDErreur(reponse.erreur, REFUS_FAUTE_D_ACCORD) })
+      form.setError("root", { type: "server", message: messageDErreur(reponse.erreur, REFUS_DE_LA_CLE) })
       return
     }
     enregistre(`Clé et réglages de « ${compte.label} » enregistrés.`)

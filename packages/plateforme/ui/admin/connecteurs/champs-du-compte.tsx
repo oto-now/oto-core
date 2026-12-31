@@ -38,7 +38,9 @@ export function chargeDeLaSaisie(saisie: SaisieDesChamps, formulaire: ConnectorA
     else if (saisie.effacer[name]) secret[name] = null
   }
   const settings: Record<string, string | null> = {}
-  for (const { name } of formulaire.settings) {
+  for (const reglage of formulaire.settings) {
+    if (reglage.type === "text" && reglage.read) continue
+    const { name } = reglage
     const valeur = saisie.settings[name]?.trim() ?? ""
     const pose = compte?.settings?.[name]
     if (valeur === (pose ?? "")) continue
@@ -62,13 +64,20 @@ function ChampDuSecret({ champ, pose, existe }: { champ: Champ; pose: boolean; e
   )
 }
 
-/** Un réglage : une liste fermée, un texte à motif, une adresse `https://`. */
+/** Un réglage : une liste fermée, un texte à motif, une adresse `https://` ; lu avec la clé, il se montre sans se saisir. */
 function ChampDuReglage({ reglage }: { reglage: Reglage }) {
   const { register } = useFormContext<SaisieDesChamps>()
   if (reglage.type === "choice") {
     return (
       <Field label={reglage.label}>
         <Select options={reglage.choices.map((choix) => ({ value: choix, label: choix }))} {...register(`settings.${reglage.name}`)} />
+      </Field>
+    )
+  }
+  if (reglage.type === "text" && reglage.read) {
+    return (
+      <Field label={reglage.label} hint="Lu auprès du service avec la clé, à l'enregistrement.">
+        <Input type="text" readOnly placeholder="Rempli avec la clé" {...register(`settings.${reglage.name}`)} />
       </Field>
     )
   }
