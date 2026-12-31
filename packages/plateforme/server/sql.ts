@@ -124,29 +124,49 @@ function platformSql(): postgres.Sql {
   return pool
 }
 
+/**
+ * La connexion que l'hôte fournit (`createPlatformDb({ caller, sql })`), aux garde-fous du pool du paquet : TLS exigé hors de
+ * la machine locale (`prefer` se replie en clair), et valeurs lues et écrites par les conversions par défaut du pilote, celles
+ * qu'attendent les décisions de droit : une colonne renommée (`postgres.camel`) s'y lit `undefined`, une liste laissée en
+ * texte (`fetch_types: false`) ne contient plus ses éléments, et une restriction passerait pour levée. Jamais une valeur de
+ * la connexion dans l'erreur.
+ */
+function hostConnection(sql: postgres.Sql): postgres.Sql {
+  const { host, path, ssl, types, fetch_types: listsRead, transform } = sql.options
+  const local = Boolean(path) || host.every((name) => LOCAL_HOSTS.has(name))
+  if (!local && (!ssl || ssl === "prefer")) {
+    throw new PlatformConfigError("sql : la connexion fournie par l'hôte doit exiger TLS hors de la machine locale (option ssl)")
+  }
+  const transformed = transform.undefined !== undefined || [transform.column, transform.value, transform.row].some(({ from, to }) => from || to)
+  if (transformed || !listsRead || Object.keys(types).length > 0) {
+    throw new PlatformConfigError("sql : la connexion fournie par l'hôte doit garder les conversions du pilote (ni transform, ni types, ni fetch_types: false)")
+  }
+  return sql
+}
+
 type Role = keyof typeof STATEMENT_TIMEOUT
 
-/** La session d'une transaction ouverte, que retrouve un `tx` appelé pendant qu'elle court. */
-type OpenSession = { role: Role; claims: string; sql: Tx; open: boolean }
+/** La session d'une transaction ouverte, que retrouve un `tx` appelé pendant qu'elle court (`hostSql` absent : pool du paquet). */
+type OpenSession = { hostSql: postgres.Sql | undefined; role: Role; claims: string; sql: Tx; open: boolean }
 
 const openSession = new AsyncLocalStorage<OpenSession>()
 
 /**
  * `fn` dans une transaction où la base voit `role` et `claims`. Un appel fait pendant une transaction
- * de même rôle et mêmes claims (un service appelé par un autre) la reprend : ni seconde connexion ni
+ * de même rôle, mêmes claims et même connexion (un service appelé par un autre) la reprend : ni seconde connexion ni
  * attente, et l'échec de l'un annule tout (AC-a8). Pendant la transaction d'une autre session (autre
- * appelant, client sans session), l'appel est refusé : il tiendrait sa connexion du pool en attendant
+ * appelant, client sans session, autre connexion), l'appel est refusé : il tiendrait sa connexion du pool en attendant
  * une seconde, que le pilote attend sans délai, et sous charge les transactions ouvertes tiendraient
  * tout le pool en s'attendant (`supabase-patterns.md § Couplage à Supabase (ADR-012)`).
  */
-async function inSession<T>(role: Role, claims: Record<string, unknown>, fn: (sql: Tx) => Promise<T>): Promise<T> {
+async function inSession<T>(role: Role, claims: Record<string, unknown>, fn: (sql: Tx) => Promise<T>, hostSql?: postgres.Sql): Promise<T> {
   const text = JSON.stringify(claims)
   const outer = openSession.getStore()
   if (outer?.open) {
-    if (outer.role === role && outer.claims === text) return fn(outer.sql)
+    if (outer.hostSql === hostSql && outer.role === role && outer.claims === text) return fn(outer.sql)
     throw new Error("[platform] db.tx : la transaction d'une autre session est ouverte ; ouvrir celle-ci avant ou après, jamais pendant")
   }
-  const { value } = await platformSql().begin(async (sql) => {
+  const { value } = await (hostSql ? hostConnection(hostSql) : platformSql()).begin(async (sql) => {
     // `set_config(…, true)` équivaut à `set local` : rôle, claims et délais ne valent que pour cette
     // transaction, la connexion revient au pool sans eux (AC-a1). Les réglages que lisent `auth.uid()` et
     // `auth.jwt()` de Supabase avant `request.jwt.claims` sont vidés : un reste laissé sur la connexion
@@ -164,7 +184,7 @@ async function inSession<T>(role: Role, claims: Record<string, unknown>, fn: (sq
                      pg_catalog.set_config('lock_timeout', ${LOCK_TIMEOUT}, true),
                      pg_catalog.set_config('idle_in_transaction_session_timeout', ${IDLE_IN_TRANSACTION_TIMEOUT}, true),
                      pg_catalog.set_config('jit', 'off', true)`
-    const session: OpenSession = { role, claims: text, sql, open: true }
+    const session: OpenSession = { hostSql, role, claims: text, sql, open: true }
     try {
       return { value: await openSession.run(session, () => fn(sql)) }
     } finally {
@@ -192,8 +212,8 @@ function callerClaims(caller: Caller | TranslatedCaller): Record<string, unknown
 }
 
 /** `fn` dans une transaction sous l'appelant vérifié : rôle `authenticated`, ses claims (`callerClaims`). */
-export function withCallerSession<T>(caller: Caller | TranslatedCaller, fn: (sql: Tx) => Promise<T>): Promise<T> {
-  return inSession("authenticated", callerClaims(caller), fn)
+export function withCallerSession<T>(caller: Caller | TranslatedCaller, fn: (sql: Tx) => Promise<T>, hostSql?: postgres.Sql): Promise<T> {
+  return inSession("authenticated", callerClaims(caller), fn, hostSql)
 }
 
 /**
@@ -204,8 +224,8 @@ export function withCallerSession<T>(caller: Caller | TranslatedCaller, fn: (sql
  * `team_members_guard`) ne voient jamais ce rôle : aucune écriture directe de ces tables ne court sous lui. Pendant une
  * transaction de l'appelant, l'appel est refusé comme toute autre session (`inSession`) : ouvrir l'une après l'autre.
  */
-export function withServerSession<T>(caller: Caller | TranslatedCaller, fn: (sql: Tx) => Promise<T>): Promise<T> {
-  return inSession("platform_server", callerClaims(caller), fn)
+export function withServerSession<T>(caller: Caller | TranslatedCaller, fn: (sql: Tx) => Promise<T>, hostSql?: postgres.Sql): Promise<T> {
+  return inSession("platform_server", callerClaims(caller), fn, hostSql)
 }
 
 /** Un sujet plus long que la table ne l'admet (`identities_subject_check`, 255 caractères) : personne à traduire. */
@@ -215,7 +235,7 @@ const CHECK_VIOLATION = "23514"
  * (55P03), ou `statement_timeout` (57014), de même durée, armé avant l'attente : mesuré, c'est lui qui
  * échoit (E01-S11 a1-wire). `identity_for_caller()` n'attend rien d'autre que cette ligne.
  */
-const HELD_BY_ANOTHER_CALL = new Set(["55P03", "57014"])
+const HELD_BY_ANOTHER_CALL = new Set<unknown>(["55P03", "57014"])
 
 /**
  * L'identifiant interne d'un appelant émis (E01-S11) : `identity_for_caller()`, dans sa propre
@@ -224,18 +244,19 @@ const HELD_BY_ANOTHER_CALL = new Set(["55P03", "57014"])
  * non-membre (AC-a5), comme un sujet trop long pour la table, jamais comme une panne. Un premier
  * passage du même sujet qui tient encore sa ligne est un conflit à rejouer, pas une panne.
  */
-export async function translateCaller(caller: IssuedCaller): Promise<string | null> {
+export async function translateCaller(caller: IssuedCaller, hostSql?: postgres.Sql): Promise<string | null> {
   try {
-    const [row] = await withCallerSession(caller, (sql) => sql<{ id: string | null }[]>`select platform.identity_for_caller() as id`)
+    const [row] = await withCallerSession(caller, (sql) => sql<{ id: string | null }[]>`select platform.identity_for_caller() as id`, hostSql)
     return row?.id ?? null
   } catch (error) {
-    const code = error instanceof postgres.PostgresError ? error.code : undefined
+    // Par son code, jamais par `instanceof` : la connexion de l'hôte peut venir de sa propre copie du pilote.
+    const code = error instanceof Error && "code" in error ? error.code : undefined
     if (code === CHECK_VIOLATION) {
       // Ni le sujet ni l'email au log : un sujet de plus de 255 caractères ne désigne personne ici.
       console.error("[platform] identity: subject longer than the identities table admits, caller served as unknown")
       return null
     }
-    if (code && HELD_BY_ANOTHER_CALL.has(code)) {
+    if (HELD_BY_ANOTHER_CALL.has(code)) {
       console.error("[platform] identity: first call of this subject still held by another request")
       throw new PlatformError("conflict", "Your first connection is being recorded by another request. Retry the request.")
     }
