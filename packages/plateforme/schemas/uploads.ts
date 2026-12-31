@@ -92,6 +92,8 @@ export type UploadDone = {
   status: "published" | "draft"
   url: string
   kept_as_text?: number
+  /** Les entrées de la clé `sources:` d'un `.md` laissées, un nombre ; absent sans elles. */
+  sources_left?: number
   file?: { id: string; name: string; size: number }
   rows?: { created: number; updated: number; unchanged: number }
 }

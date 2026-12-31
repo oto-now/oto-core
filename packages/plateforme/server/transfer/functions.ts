@@ -33,8 +33,8 @@ function section(title: string, items: readonly string[]): string[] {
   return items.length === 0 ? [] : [`${title} (${items.length}):`, ...reportLines(items).map((item) => `- ${item}`)]
 }
 
-/** Dite à chaque export, sans nombre : elle ne montre pas si une page exportée en cite. */
-const SOURCES_LEFT = "The sources that pages cite do not travel yet."
+/** Dite à chaque export, sans nombre : elle ne montre pas si une page exportée en cite une. */
+const SOURCES_LEFT = "Sources you cannot read do not travel."
 
 function exportText(url: string, nodes: number, format: string, report: ExportReport): string {
   return [
@@ -44,6 +44,7 @@ function exportText(url: string, nodes: number, format: string, report: ExportRe
     ...section("Links outside the export, left as they are", report.orphans.map((orphan) => `${orphan.from} → ${orphan.to}`)),
     ...section("Left out", report.skipped.map((skipped) => `${skipped.path}: ${skipped.reason}`)),
     ...section("Attached files not carried (only their mention travels; a zip carries none)", report.files.map((file) => `${file.from}: ${file.name}`)),
+    ...section("Sources not carried: a file, or a page outside the export", report.sources.map(({ from, source }) => `${from}: ${source}`)),
   ].join("\n")
 }
 
@@ -63,7 +64,7 @@ async function runExport(context: FunctionContext, args: { paths: string[]; form
     throw new PlatformError("conflict", "The file storage did not keep the export: try again in a moment.")
   }
   const url = await store.readUrl(key, { contentType: mime, disposition: `attachment; filename="${name}"`, seconds: TREE_EXPORT_URL_SECONDS })
-  const data = {
+  const fixed = {
     url,
     format,
     nodes: pivot.nodes.length,
@@ -76,6 +77,8 @@ async function runExport(context: FunctionContext, args: { paths: string[]; form
     files: pivot.files?.length ?? 0,
     files_left: report.files,
   }
+  // Au-delà du plafond, la porte omettrait toutes les données, l'adresse comprise.
+  const data = fittedData(fixed, [["sources_left", report.sources]])
   return { text: exportText(url, pivot.nodes.length, format, report), data, next: ["node.import_tree"] }
 }
 
@@ -85,7 +88,7 @@ export const nodeExportTree = defineFunction({
   class: "read",
   origin: "paquet",
   description:
-    "Exports one or several roots, each with everything under it that you can read, to a signed address valid one hour: json is the faithful pivot (pages and procedures with their typed blocks, tables with their header, rows and the proof of each value), meant for node.import_tree on another Oto platform; zip gives one .md per page and one .csv per table, for a person. Use it to copy a knowledge base, a team folder or a set of procedures to another organisation: give the address to node.import_tree there; the content never goes through this conversation. Links to pages outside the export are kept as they are and listed; json carries the attached files, zip only their mention. In French: exporter les pages d'une équipe ou d'un dossier, sauvegarder, transférer une arborescence.",
+    "Exports one or several roots, each with everything under it that you can read, to a signed address valid one hour: json is the faithful pivot (pages and procedures with their typed blocks, tables with their header, rows and the proof of each value), meant for node.import_tree on another Oto platform; zip gives one .md per page and one .csv per table, for a person. Use it to copy a knowledge base, a team folder or a set of procedures to another organisation: give the address to node.import_tree there; the content never goes through this conversation. Links to pages outside the export are kept as they are and listed; json carries the attached files, zip only their mention. The sources of a page travel when they are https addresses or pages of the export. In French: exporter les pages d'une équipe ou d'un dossier, sauvegarder, transférer une arborescence.",
   schema: treeExportArgsSchema,
   examples: [{ paths: ["sav"] }, { paths: ["sav/fiches", "sav/procedures"], format: "zip" }],
   refusals: [
@@ -106,6 +109,9 @@ function fileNameOf(address: string): string {
     return ""
   }
 }
+
+/** Les sources laissées, page par page, en nombre seulement. */
+const sourcesLeftLines = (report: ImportReport): string[] => section("Entries of sources: left out, number per page (not in the form of a source, or not available here)", report.sourcesLeft.map(({ path, count }) => `${path}: ${count}`))
 
 /** Le compte de ce que l'appel a fait des nœuds de la source, et de ce qu'il a réécrit. */
 function countsLine(run: Awaited<ReturnType<typeof runImport>>): string {
@@ -158,7 +164,7 @@ function checkText(run: Awaited<ReturnType<typeof runImport>>, args: TreeImportA
     ...section("Would be updated", report.updated),
     ...section("Would stay as they are", report.skipped.map((item) => `${item.path}: ${item.reason}`)),
     ...section("Would be created", report.created),
-    "Not checked: what only the write can tell (a path held by a content you cannot see, a row or a procedure refused, a file that does not download).",
+    "Not checked: what only the write can tell (a path held by a content you cannot see, a row or a procedure refused, a source left out, a file that does not download).",
   ].join("\n")
 }
 
@@ -187,6 +193,7 @@ function importText(run: Awaited<ReturnType<typeof runImport>>, args: TreeImport
     ...section("Refused", report.refused.map((item) => `${item.path}: ${item.reason}`)),
     ...section("Kept as drafts, their publication refused (fix them, then publish)", report.drafts.map((item) => `${item.path}: ${item.reason}`)),
     ...section("Links outside the imported tree, left as they are", report.orphans.map((orphan) => `${orphan.from} → ${orphan.to}`)),
+    ...sourcesLeftLines(report),
     ...report.notes,
     ...checked.notes,
     ...(checked.problems.length > 0 ? section("node.check on what arrived, to fix", checked.problems) : []),
@@ -249,6 +256,7 @@ async function runImportTree(context: FunctionContext, args: TreeImportArgs): Pr
     ["skipped", report.skipped],
     ["without_origin", report.withoutOrigin],
     ["orphans", report.orphans],
+    ["sources_left", report.sourcesLeft],
     ["updated", report.updated],
     ["created", report.created],
     ...(run.checkOnly ? [] : ([["ids", Object.entries(ids).map(([path, id]) => ({ path, id }))]] as const)),
@@ -263,7 +271,7 @@ export const nodeImportTree = defineFunction({
   class: "write",
   origin: "paquet",
   description:
-    "Imports a tree under an existing page, from an https address the platform downloads itself: the address node.export_tree gave on another Oto platform (json, faithful: blocks, table headers, rows and proofs, attached files), or a .zip (folders become parent pages, .md files pages, .csv files tables; a folder's page is <folder>.md next to it or <folder>/index.md), a single .md (one page) or a single .csv (one table, columns inferred); or the address of a file attached to a page of this platform, as read gives it. Links between imported pages follow their new paths. A path already taken: skip (default) keeps it unless it is empty, overwrite updates it (same kind), suffix puts the imported root next to it. Use it after node.export_tree, or to bring a folder of markdown files; for a file on the person's disk, attach it to a page first (on screen, or upload.link kind file), then pass the address of that file. A long import answers continue_from: call again with it. Under the shared space, what it creates goes to your private space unless space says everyone; the answer says who sees the tree. check_only: true first, on a large tree: it writes nothing and tells who would see it, the paths too long, the paths taken, and what the source holds, to compare with node.count afterwards. In French: importer, restaurer, greffer une arborescence.",
+    "Imports a tree under an existing page, from an https address the platform downloads itself: the address node.export_tree gave on another Oto platform (json, faithful: blocks, table headers, rows and proofs, attached files), or a .zip (folders become parent pages, .md files pages, .csv files tables; a folder's page is <folder>.md next to it or <folder>/index.md), a single .md (one page) or a single .csv (one table, columns inferred); or the address of a file attached to a page of this platform, as read gives it. Links between imported pages follow their new paths, and so do their sources (the sources: key of a .md front matter; an entry that cannot be a source here is left out and counted). A path already taken: skip (default) keeps it unless it is empty, overwrite updates it (same kind), suffix puts the imported root next to it. Use it after node.export_tree, or to bring a folder of markdown files; for a file on the person's disk, attach it to a page first (on screen, or upload.link kind file), then pass the address of that file. A long import answers continue_from: call again with it. Under the shared space, what it creates goes to your private space unless space says everyone; the answer says who sees the tree. check_only: true first, on a large tree: it writes nothing and tells who would see it, the paths too long, the paths taken, and what the source holds, to compare with node.count afterwards. In French: importer, restaurer, greffer une arborescence.",
   schema: treeImportArgsSchema,
   examples: [
     { source_url: "https://storage.example.com/exports/sav.json?X-Amz-Signature=…", parent: "csm_sav" },

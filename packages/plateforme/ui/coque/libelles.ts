@@ -313,6 +313,7 @@ export const IMPORT = {
   ecrites: (faites: string, total: string) => `${faites} lignes écrites sur ${total}.`,
   reprendre: "Reprendre",
   conserves: (nombre: number) => `${nombre} ${nombre > 1 ? "éléments conservés" : "élément conservé"} en texte`,
+  sourcesLaissees: (nombre: number) => `${nombre} ${nombre > 1 ? "sources du fichier non reprises" : "source du fichier non reprise"}`,
   resumeDuTableau: (nom: string, lignes: string) => `Importé de ${nom} (${lignes} lignes)`,
   aucuneAdresse: "Les adresses tirées de ce nom de fichier sont toutes prises à cet endroit : renommez le fichier.",
   refus: {

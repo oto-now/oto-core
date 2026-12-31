@@ -23,9 +23,10 @@ export type WorkBlock = DocBlock & { uid: number }
  */
 /**
  * `places` : le markdown d'une portée pseudonymisé, avec sa table de places, quand la porte MCP pseudonymise ; `find` de
- * `replace_text` qui porte un jeton s'y cherche (`replace-text.ts`). `sources` : ce que `sources:` demande, lu par `set_markdown`.
+ * `replace_text` qui porte un jeton s'y cherche (`replace-text.ts`). `sources` : ce que `sources:` demande, lu par `set_markdown` ;
+ * `sourcesLeft`, ce qui ne s'y lit pas, compté en mode tolérant.
  */
-export type OpState = { blocks: WorkBlock[]; path: string; nextUid: number; revision?: number; tolerant?: boolean; keptAsText?: number; places?: (text: string) => Places; sources?: SourceEntry[] }
+export type OpState = { blocks: WorkBlock[]; path: string; nextUid: number; revision?: number; tolerant?: boolean; keptAsText?: number; places?: (text: string) => Places; sources?: SourceEntry[]; sourcesLeft?: number }
 
 /**
  * Ce qu'une opération a touché : les blocs qu'elle a écrits (`uid`), et son fragment de réponse,

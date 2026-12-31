@@ -7,7 +7,7 @@ import { FILE_ADDRESS } from "./api"
 import { closesFrontmatter, FRONTMATTER_LINES_MAX, frontmatterRanges, splitFrontmatter } from "./frontmatter"
 import { isBlankLine } from "./blocks"
 import { parseLink } from "./link-syntax"
-import { normalizeTitle } from "./nodes"
+import { normalizeTitle, OP_TEXT_MAX } from "./nodes"
 
 /** La clé du frontmatter, sans casse ni accent. */
 const SOURCES_KEY = "sources"
@@ -78,8 +78,8 @@ function isDay(date: string): boolean {
   return !date.startsWith("0000") && !Number.isNaN(instant.getTime()) && instant.toISOString().startsWith(date)
 }
 
-/** Un caractère qu'une entrée, sur une ligne, ne porte pas. */
-const BREAKS_LINE = /[\p{Cc}\p{Zl}\p{Zp}]/u
+/** Un caractère qu'une entrée, sur une ligne, ne porte pas ; une moitié de paire de substitution non plus, que la base refuse. */
+const BREAKS_LINE = /[\p{Cc}\p{Cs}\p{Zl}\p{Zp}]/u
 
 /** ` (2026-12-10)` : la date qui finit une entrée, espace compris. */
 const DATE_CHARS = 13
@@ -144,13 +144,15 @@ export type SourceList = { entries: SourceEntry[] } | SourceProblem
 /**
  * Un en-tête que rien ne sépare de sa ligne `---` et qui porte `sources:` sans se lire : son auteur citait des sources, que
  * le corps de la page garderait en clair. Il va jusqu'à la ligne qui le ferme, à la place où un en-tête peut finir, sinon
- * jusqu'à la première ligne vide. Une ligne vide après `---` en fait un séparateur.
+ * jusqu'à la première ligne vide. Une ligne vide après `---` en fait un séparateur. Rend l'indice de la ligne où il finit ;
+ * `null` sans lui.
  */
-function citesUnread(lines: readonly string[]): boolean {
-  if (lines[0]?.trimEnd() !== "---" || isBlankLine(lines[1] ?? "")) return false
+export function unreadHeaderEnd(lines: readonly string[]): number | null {
+  if (lines[0]?.trimEnd() !== "---" || isBlankLine(lines[1] ?? "")) return null
   const close = lines.slice(0, FRONTMATTER_LINES_MAX).findIndex((line, at) => at > 0 && closesFrontmatter(line))
-  const end = close !== -1 ? close : lines.findIndex((line, at) => at > 0 && isBlankLine(line))
-  return lines.slice(1, end === -1 ? lines.length : end).some((line) => /^["']?sources["']?\s*:/.test(normalizeTitle(line)))
+  const blank = close !== -1 ? close : lines.findIndex((line, at) => at > 0 && isBlankLine(line))
+  const end = blank === -1 ? lines.length : blank
+  return lines.slice(1, end).some((line) => /^["']?sources["']?\s*:/.test(normalizeTitle(line))) ? end : null
 }
 
 /** Le texte nomme la clé `sources:` quelque part, indentée ou entre guillemets compris ; ni `ressources:`, ni le mot seul. */
@@ -159,7 +161,7 @@ const namesSources = (text: string): boolean => /(?<![a-z0-9_])sources[\\"']*\s*
 /** La clé `sources:` en tête des lignes d'un texte ; `null` sans elle. */
 export function readSourceList(lines: readonly string[]): SourceList | null {
   const front = splitFrontmatter(lines)
-  if (!front) return citesUnread(lines) ? { problem: UNREAD_HEADER } : null
+  if (!front) return unreadHeaderEnd(lines) === null ? null : { problem: UNREAD_HEADER }
   const ranges = frontmatterRanges(lines, front, SOURCES_KEY)
   if (ranges.length === 0) return null
   if (ranges.length > 1) return { problem: ONE_LIST }
@@ -177,6 +179,110 @@ export function readSourceList(lines: readonly string[]): SourceList | null {
 
 /** Le refus de deux clés `sources:`, dans un en-tête ou dans deux opérations d'un même appel. */
 export const ONE_LIST = "Give one sources: key per write, with every source under it."
+
+/** Les sources d'un fichier importé : ses entrées lisibles, et le nombre de celles qui ne se lisent pas, laissées. */
+export type FileSources = { entries: SourceEntry[]; left: number }
+
+/** Où finit une valeur entre guillemets ouverte à `at`, échappements compris ; -1 si rien ne la ferme. */
+function quotedEnd(text: string, at: number): number {
+  const quote = text[at]
+  for (let end = at + 1; end < text.length; end++) {
+    if (quote === '"' && text[end] === "\\") end++
+    else if (text[end] === quote && (quote === '"' || text[end + 1] !== "'")) return end
+    else if (text[end] === quote) end++
+  }
+  return -1
+}
+
+/**
+ * Le nombre de valeurs d'une liste écrite entre crochets, un objet ou une liste imbriquée comptant pour une. Un guillemet
+ * n'en ouvre une qu'à son début : l'apostrophe de « l'INSEE » est du texte. Chaque caractère est lu une fois.
+ */
+function flowCount(text: string): number {
+  let count = 0
+  let depth = 0
+  let filled = false
+  let before = ""
+  for (let at = 0; at < text.length; at++) {
+    const char = text[at]
+    if (/\s/.test(char)) continue
+    if (char === "#" && /\s/.test(text[at - 1] ?? " ")) {
+      const end = text.indexOf("\n", at)
+      at = end === -1 ? text.length : end
+      continue
+    }
+    const quoted = (char === '"' || char === "'") && "[{,:".includes(before) ? quotedEnd(text, at) : -1
+    if (quoted !== -1) at = quoted
+    if (char === "," && depth <= 1) {
+      if (filled) count++
+      filled = false
+    } else if (char !== "]" && char !== "}") filled ||= depth > 0
+    if (char === "[" || char === "{") depth++
+    if (char === "]" || char === "}") depth--
+    before = char
+  }
+  return count + (filled ? 1 : 0)
+}
+
+const isItem = (line: string): boolean => /^[ \t]*-(?:[ \t]|$)/.test(line)
+const indentOf = (line: string): number => line.length - line.trimStart().length
+
+/**
+ * Les éléments de premier niveau écrits sous une clé, commentaires ôtés : ce qui est plus indenté qu'eux leur appartient (la
+ * liste d'un objet n'est pas une liste de sources). Une valeur sur la ligne de la clé, un objet ou un texte en est un ; une
+ * liste entre crochets en donne un, vide, par valeur.
+ */
+function itemsOf(value: string, below: readonly string[]): string[][] {
+  if (value.startsWith("[")) return Array.from({ length: flowCount([value, ...below].join("\n")) }, () => [])
+  if (value !== "") return [[value]]
+  const lines = below.filter((line) => !isBlankLine(line) && !line.trimStart().startsWith("#"))
+  if (lines.length === 0) return []
+  if (!isItem(lines[0])) return [lines]
+  const top = indentOf(lines[0])
+  const items: string[][] = []
+  for (const line of lines) {
+    if (isItem(line) && indentOf(line) <= top) items.push([line.trim()])
+    else items[items.length - 1].push(line.trim())
+  }
+  return items
+}
+
+/**
+ * La clé `sources:` d'un fichier importé, lue en mode tolérant : ce que `readSourceList` refuserait est laissé et compté (ce
+ * qu'il lit se lit pareil), la clé d'un autre outil pouvant dire autre chose. Un en-tête qui ne se lit pas compte pour un. `null` sans la clé.
+ */
+export function readFileSources(lines: readonly string[]): FileSources | null {
+  const front = splitFrontmatter(lines)
+  if (!front) return unreadHeaderEnd(lines) === null ? null : { entries: [], left: 1 }
+  const strict = readSourceList(lines)
+  if (strict && "entries" in strict) return { entries: strict.entries, left: 0 }
+  const lists = frontmatterRanges(lines, front, SOURCES_KEY).map(({ at, end }) => {
+    const written = lines[at].slice(lines[at].indexOf(":") + 1).trim()
+    const value = written.startsWith("#") ? "" : written
+    return { value, items: itemsOf(value, lines.slice(at + 1, end)) }
+  })
+  if (lists.length === 0) return null
+  const items = lists.flatMap((list) => list.items)
+  // Une valeur sur la ligne de la clé, ou la clé écrite deux fois : `write` refuse la liste entière.
+  const read = lists.length > 1 || lists[0].value !== "" ? [] : items.map((item) => (item.length === 1 && /^-[ \t]/.test(item[0]) ? readSource(unquoted(item[0].slice(1))) : UNREADABLE))
+  const entries = read.flatMap((entry) => ("problem" in entry ? [] : [entry]))
+  return { entries, left: items.length - entries.length }
+}
+
+/** Des sources en lignes d'un en-tête, celles que `readSourceList` relit. */
+export const sourceLines = (entries: readonly SourceEntry[]): string[] => entries.map((entry) => `  - ${JSON.stringify(`${entry.remove ? "remove " : ""}${renderSource(entry)}`)}`)
+
+/**
+ * L'opération qui pose les entrées lues d'un fichier importé, à joindre à celles de son corps : un `set_markdown` réduit à
+ * `sources:`, qui laisse le corps tel quel ; aucune sans entrée. Une entrée qui ferait dépasser la borne d'une opération y
+ * tient en `?`, que l'écriture compte ; `left` ne passe pas par elle : l'appelant l'ajoute à `sources_left`.
+ */
+export function sourcesOp(sources: FileSources | null | undefined): { op: "set_markdown"; text: string }[] {
+  if (!sources?.entries.length) return []
+  let room = OP_TEXT_MAX / 2
+  const lines = sourceLines(sources.entries).map((line) => ((room -= line.length) < 0 ? "  - ?" : line))
+  return [{ op: "set_markdown", text: ["---", `${SOURCES_KEY}:`, ...lines, "---"].join("\n") }]
+}
 
 /**
  * Un texte dont l'en-tête ne montre plus ses sources, pour le journal : la valeur et les entrées de `sources:` remplacées

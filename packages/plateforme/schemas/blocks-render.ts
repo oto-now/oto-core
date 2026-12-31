@@ -22,6 +22,7 @@ import { fileLink, filePath } from "./files"
 import { frontmatterHead, splitFrontmatter } from "./frontmatter"
 import { closesFence, LINE_SEPARATORS, openingFence, type Fence } from "./link-syntax"
 import { NODE_HEAD_MAX, normalizeTitle, OP_TEXT_MAX } from "./nodes"
+import { readFileSources, unreadHeaderEnd, type FileSources } from "./sources"
 import { shownView } from "./table-screen"
 
 /**
@@ -428,15 +429,16 @@ function chunksOf(lines: readonly string[], max: number): string[] {
   return chunks.map((parts) => parts.join("\n\n")).filter((chunk) => chunk !== "")
 }
 
-/** Un fichier `.md` lu pour devenir une page (AC-a3) : son titre, son résumé, les morceaux de son corps. */
-export type MarkdownFile = { title: string; summary: string; chunks: string[] }
+/** Un fichier `.md` lu pour devenir une page (AC-a3) : son titre, son résumé, les morceaux de son corps, ses sources s'il en porte la clé. */
+export type MarkdownFile = { title: string; summary: string; chunks: string[]; sources?: FileSources }
 
 /**
  * Un fichier `.md` en page (AC-a3) : titre, le premier titre `#` hors d'une clôture, retiré du corps, sinon le nom
  * du fichier sans extension ; résumé, le texte brut du premier paragraphe, sinon « Importé de <nom> » ; tous deux
  * coupés à 200 caractères ; corps, des morceaux d'`OP_TEXT_MAX` caractères au plus, coupés à une ligne vide hors
  * d'une clôture. Chaque ligne est lue une fois. Un frontmatter YAML de tête (E11-S18, AC-9) n'est pas du corps : son titre
- * et son résumé passent avant ceux du texte, et un premier titre `#` qui répète le sien est retiré du corps.
+ * et son résumé passent avant ceux du texte, et un premier titre `#` qui répète le sien est retiré du corps ; ses sources
+ * se rendent à part (`sourcesOp`). Un en-tête qui en porte sans se lire reste au corps, et ne donne ni titre ni résumé.
  */
 export function readPageMarkdown(text: string, fileName: string): MarkdownFile {
   const lines = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n")
@@ -447,7 +449,7 @@ export function readPageMarkdown(text: string, fileName: string): MarkdownFile {
   let fence: Fence | null = null
   let titleAt = -1
   let paragraphAt = -1
-  for (let at = start; at < lines.length && (titleAt === -1 || paragraphAt === -1); at++) {
+  for (let at = front ? start : (unreadHeaderEnd(lines) ?? start); at < lines.length && (titleAt === -1 || paragraphAt === -1); at++) {
     const line = lines[at]
     if (fence) {
       if (closesFence(line, fence)) fence = null
@@ -466,5 +468,6 @@ export function readPageMarkdown(text: string, fileName: string): MarkdownFile {
   // Le titre `#` est celui de la page quand le frontmatter n'en donne pas, ou qu'il répète le sien.
   const dropHeading = heading !== null && (frontTitle === undefined || normalizeTitle(heading) === normalizeTitle(frontTitle))
   const body = dropHeading ? [...lines.slice(start, titleAt), ...lines.slice(titleAt + 1)] : lines.slice(start)
-  return { title, summary: summary || head(`Importé de ${fileName}`), chunks: chunksOf(body, OP_TEXT_MAX) }
+  const sources = readFileSources(lines)
+  return { title, summary: summary || head(`Importé de ${fileName}`), chunks: chunksOf(body, OP_TEXT_MAX), ...(sources ? { sources } : {}) }
 }

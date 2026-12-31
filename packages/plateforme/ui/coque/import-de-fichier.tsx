@@ -27,8 +27,8 @@ export type CibleDImport =
   | { genre: "sous"; parent: string; nom: string; adresses: (segment: string) => string[] }
   | { genre: "tableau"; chemin: string; nom: string; entete: TableHeader }
 
-/** Un import réussi : la page ou le tableau, et les éléments gardés en texte par le mode tolérant (AC-a2). */
-export type ImportFait = { chemin: string; conserves: number }
+/** Un import réussi : la page ou le tableau, les éléments gardés en texte par le mode tolérant (AC-a2), les sources laissées. */
+export type ImportFait = { chemin: string; conserves: number; sourcesLaissees?: number }
 
 type Lu = { genre: "md"; nom: string; texte: string } | { genre: "csv"; nom: string; octets: ArrayBuffer }
 

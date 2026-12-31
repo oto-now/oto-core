@@ -212,7 +212,7 @@ async function saveEdits(db: PlatformDb, identity: Identity, edit: Edit): Promis
   const next: WorkBlock[] = placeBlocks(applied.blocks)
   const header = edit.created ? null : pendingHeader(body, node)
   const table = node.kind === "table" ? tableHeaderEdit(edit, draft, identity.org.prefix) : null
-  const sources = applied.sources ? await prepareSources(db, identity, { node, state: edit.created ? null : state, entries: applied.sources }) : null
+  const sources = applied.sources ? await prepareSources(db, identity, { node, state: edit.created ? null : state, entries: applied.sources, ...(tolerant ? { left: applied.sourcesLeft ?? 0 } : {}) }) : null
   // Sans brouillon lu au départ : le tampon du brouillon ouvert, relu.
   const reread = async (): Promise<string | null> => {
     const again = body.draft_stamp === undefined && (header || table) ? await loadDraft(db, node.id) : null

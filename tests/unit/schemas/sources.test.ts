@@ -2,12 +2,14 @@
 // Les sources d'une page dans la clé `sources:` d'un frontmatter (`docs/conception/sources-d-une-page.md` § Écrire) : une
 // entrée lue puis rendue dans la forme qui la réécrit, ce qui n'est pas lisible, et l'en-tête masqué pour le journal.
 import { describe, expect, it } from "vitest"
-import { maskSources, readSource, readSourceList, renderSource } from "../../../packages/plateforme/schemas/sources"
+import { maskSources, readFileSources, readSource, readSourceList, renderSource, sourcesOp } from "../../../packages/plateforme/schemas/sources"
+import { OP_TEXT_MAX } from "../../../packages/plateforme/schemas/nodes"
 import { readingRatio } from "../../helpers/temps-lineaire"
 
 const FILE = "3f2b8c1e-5d0a-4c6b-9a57-0c1d2e3f4a5b"
 const MASK = "[masked]"
 const listOf = (text: string) => readSourceList(text.split("\n"))
+const fileOf = (text: string) => readFileSources(text.split("\n"))
 const masked = (text: string) => maskSources(text, MASK)
 
 describe("an entry of sources:", () => {
@@ -123,7 +125,71 @@ describe("hostile texts", () => {
     ["many entries", (size: number) => `---\nsources:\n${"- a\n".repeat(size / 4)}`],
     ["blank lines", (size: number) => `---\nsources:\n${"\n".repeat(size)}x`],
   ])("should read and mask a front matter of %s in linear time", (_what, text) => {
-    const both = (value: string) => [readSourceList(value.split("\n")), masked(value)]
+    const both = (value: string) => [readSourceList(value.split("\n")), fileOf(value), masked(value)]
     expect(readingRatio(both, text(50_000), text(200_000)).linear).toBe(true)
+  })
+})
+
+describe("the sources: key of an imported file", () => {
+  it("should keep the entries it reads and count the others", () => {
+    const read = fileOf("---\nsources:\n  - \"[[a|B]] (2026-12-10)\"\n  - Rapport annuel\n  - https://example.com/a\n---\nCorps")
+    expect(read).toMatchObject({ entries: [{ target: { path: "a" }, label: "B", date: "2026-12-10" }, { target: { url: "https://example.com/a" } }], left: 1 })
+    expect(fileOf("---\ntitle: T\n---\nCorps")).toBeNull()
+    expect(fileOf("Corps\nsources:\n- https://example.com/a")).toBeNull()
+  })
+
+  it.each([
+    ["a value on its line", "---\nsources: 3\n---", 1],
+    ["a list on its line", "---\nsources: [Rapport, \"Notes, suite\"]\n---", 2],
+    ["an empty list", "---\nsources: []\n---", 0],
+    ["a list on its line with apostrophes", "---\nsources: [Rapport de l'INSEE, Note d'Eurostat]\n---", 2],
+    ["quoted values with their escapes", `---\nsources: ['L''INSEE, 2024', "Un \\"mot\\", deux", {title: 'A, B', year: 2024}, [a, b]] # note, suite\n---`, 4],
+    ["a list over several lines, with a comment", "---\nsources: [\n  Rapport, # l'un, l'autre\n  Note,\n  ]\n---", 2],
+    ["a quote that nothing closes", "---\nsources: ['Rapport, Note]\n---", 2],
+    ["400 values on its line", `---\nsources: [${Array.from({ length: 400 }, (_, at) => `ref${at}`).join(", ")}]\n---`, 400],
+    ["an object that holds a list", "---\nsources:\n  - title: INSEE\n    tags:\n      - a\n      - b\n---", 1],
+    ["an object that holds addresses", "---\nsources:\n- title: INSEE\n  mirrors:\n  - https://example.com/a\n  - https://example.com/b\n- title: Eurostat\n---", 2],
+    ["keys that hold addresses", "---\nsources:\n  web:\n  - https://example.com/a\n  - https://example.com/b\n---", 1],
+    ["a text over several lines", "---\nsources: |\n  Voir\n  - https://example.com/a\n---", 1],
+    ["the key twice", "---\nsources:\n  - https://example.com/a\nsources:\n  - https://example.com/b\n---", 2],
+    ["a header that cannot be read", "---\nsources:\n  - https://example.com/a\nCorps sans fin d'en-tête", 1],
+  ])("should leave and count %s", (_what, text, left) => {
+    expect(fileOf(text)).toEqual({ entries: [], left })
+  })
+
+  it("should keep what a write would read, and skip a comment", () => {
+    expect(fileOf("---\nsources:\n  # les notes\n  - https://example.com/a\n  # la suite\n  - https://example.com/b\n---")).toMatchObject({ entries: [{}, {}], left: 0 })
+    expect(fileOf("---\nsources:\n- https://example.com/a\n  - https://example.com/b\n---")).toMatchObject({ entries: [{}, {}], left: 0 })
+  })
+
+  it("should keep one operation under its bound, whatever the length of the entries, and count those it leaves", () => {
+    const many = fileOf(`---\nsources:\n${Array.from({ length: 97 }, (_, at) => `- "[${"a".repeat(500)}](https://example.com/${at})"`).join("\n")}\n---`)
+    expect(many?.entries).toHaveLength(97)
+    const [op, ...others] = sourcesOp(many)
+    const read = fileOf(op.text)
+    expect([others, op.text.length <= OP_TEXT_MAX, (read?.entries.length ?? 0) + (read?.left ?? 0), (read?.left ?? 0) > 0]).toEqual([[], true, 97, true])
+  })
+
+  it("should leave an entry that holds half a surrogate pair", () => {
+    const half = `${String.fromCharCode(92)}ud800`
+    expect(fileOf(`---\nsources:\n- "[a${half}](https://example.com/a)"\n- https://example.com/b\n---`)).toMatchObject({ entries: [{ target: { url: "https://example.com/b" } }], left: 1 })
+  })
+
+  it.each([
+    ["values", (size: number) => `---\nsources: [${"a,".repeat(size / 2)}]\n---`],
+    ["quotes", (size: number) => `---\nsources: [${"', ".repeat(size / 3)}]\n---`],
+    ["quotes that nothing closes", (size: number) => `---\nsources: [${`${"'".repeat(4)}, `.repeat(size / 6)}'a]\n---`],
+    ["brackets", (size: number) => `---\nsources: ${"[".repeat(size)}\n---`],
+  ])("should count %s on one line in linear time", (_what, text) => {
+    expect(readingRatio(fileOf, text(50_000), text(200_000)).linear).toBe(true)
+  })
+
+  it("should give one operation that the write reads back, and none without an entry", () => {
+    const sources = fileOf("---\nsources:\n  - \"[Budget](https://example.com/a) (2026-12-10)\"\n  - Rapport annuel\n---")
+    const [op, ...others] = sourcesOp(sources)
+    expect(others).toEqual([])
+    expect(op.op).toBe("set_markdown")
+    expect(fileOf(op.text)).toEqual({ entries: sources?.entries, left: 0 })
+    expect([sourcesOp(null), sourcesOp({ entries: [], left: 3 })]).toEqual([[], []])
   })
 })

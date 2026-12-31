@@ -10,12 +10,14 @@
 // l'arrivée (un Contexte, un chemin pris ou réservé) fait placer le nœud au premier chemin libre, ses enfants le suivant.
 // Sans lui, une base de connaissances se recopierait page par page par l'assistant, et un tableau y perdrait son schéma et
 // ses preuves.
+import { sourcesOp } from "../../schemas/sources"
 import type { TableHeader } from "../../schemas/tables"
 import type { TreeCollision, TreeImportArgs } from "../../schemas/tree-transfer"
 import type { FunctionContext } from "../catalog/define"
-import { isDeadlockConflict, isPlatformError, PlatformError } from "../errors"
+import { inTransaction, isDeadlockConflict, isPlatformError, PlatformError } from "../errors"
 import { findNode, parentPath, type NodeRow } from "../nodes/lookup"
 import { freePath, lastSegment } from "../nodes/segments"
+import { citedByPage, prepareSources } from "../nodes/sources"
 import { loadBlocks } from "../nodes/store"
 import { trashNode } from "../nodes/trash"
 import { writeNodeLazily } from "../nodes/write-lazy"
@@ -27,7 +29,7 @@ import { countRows } from "../tables/rows"
 import { arrivals, plannedArrival, type Arrival } from "./arrival"
 import { carryFiles } from "./files"
 import type { ImportPlan, PlanNode } from "./formats"
-import { chunksOf, csvRows, destinationOf, rowWrite, topOf, type Run } from "./import-content"
+import { chunksOf, csvRows, destinationOf, rowWrite, sourcesAt, topOf, type Run } from "./import-content"
 import { decodeCursor, emptyReport, encodeCursor, longTables, refusalOf, steps, tooLong, type ImportRun } from "./import-report"
 import { keepOrigin, originsNote } from "./import-origins"
 import { rowsPresent, writeTableRows, type PlanRows } from "./import-rows"
@@ -39,10 +41,12 @@ const TIME_BUDGET_MS = 40_000
 
 export { encodeCursor } from "./import-report"
 
-/** Ce qu'un nœud déjà là contient : rien (une page sans bloc publié, un tableau sans ligne), ou du contenu. */
+/** Ce qu'un nœud déjà là contient : rien (une page sans bloc publié ni source, un tableau sans ligne), ou du contenu. */
 async function isEmpty(run: Run, node: NodeRow): Promise<boolean> {
   if (node.kind === "table") return (await countRows(run.context.db, node.id)) === 0
-  return (await loadBlocks(run.context.db, node.id, "published")).length === 0
+  if ((await loadBlocks(run.context.db, node.id, "published")).length > 0) return false
+  const cited = await inTransaction(run.context.db, "import: sources", (sql) => citedByPage(sql, node, { state: "published", links: false }))
+  return cited.sources.length + cited.hidden === 0
 }
 
 /** Le genre d'un nœud de la destination, comparé à celui du plan (un Contexte compte comme une page). */
@@ -131,31 +135,51 @@ async function reserve(run: Run, node: PlanNode): Promise<void> {
   }
 }
 
+/** Les sources d'une page que l'import a laissées, comptées au rapport. */
+function leaveSources(run: Run, path: string, count: number): void {
+  if (count > 0) run.report.sourcesLeft.push({ path, count })
+}
+
 /**
  * Le corps d'une page ou d'une procédure : ses fichiers joints d'abord (`carryFiles`, qui exige l'écriture sur la page), puis
- * tout son texte en une écriture. Une procédure
+ * tout son texte et ses sources en une écriture ; les sources refusées sont laissées et comptées. Une procédure
  * dont la publication est refusée (une fonction que ce catalogue n'a pas) garde son texte en brouillon, à corriger à
- * l'écran ou par l'assistant, plutôt que de disparaître de l'import.
+ * l'écran ou par l'assistant, plutôt que de disparaître de l'import. Rend faux quand la page reste telle quelle : sans
+ * texte, aucune source n'a été écrite.
  */
-async function writeBody(run: Run, node: PlanNode, destination: string, target: { node: NodeRow; created: boolean }): Promise<void> {
+async function writeBody(run: Run, node: PlanNode, destination: string, target: { node: NodeRow; created: boolean }): Promise<boolean> {
   const { db, identity } = run.context
   const carried = node.files ? await carryFiles(run.context, { id: target.node.id, path: destination }, node.markdown, node.files) : { markdown: node.markdown, failed: [] }
   for (const file of carried.failed) run.report.refused.push({ path: `${destination} (file ${file.name})`, reason: file.reason })
   const chunks = await chunksOf(run, { ...node, markdown: carried.markdown }, destination)
-  if (chunks.length === 0) return
+  const sources = node.sources && sourcesAt(run, node.sources)
+  if (chunks.length === 0) {
+    // Jugées avant l'écriture : toutes laissées, elles publieraient une révision où rien ne change.
+    const judged = sources?.entries.length ? await prepareSources(db, identity, { node: target.node, state: "published", ...sources }) : null
+    if (!judged || judged.set.length + judged.remove.length === 0) {
+      leaveSources(run, destination, judged?.change.left ?? sources?.left ?? 0)
+      return false
+    }
+  }
   // Chaque morceau en tête, du dernier au premier : l'ordre du texte, en une écriture qui remplace tout le corps.
-  const ops = [...chunks].reverse().map((text) => ({ op: "insert_after", text }))
-  const origin: WriteOrigin = { kind: "agent", ctx: run.context.ctx ?? null, file: { replace: true } }
+  const ops = [...[...chunks].reverse().map((text) => ({ op: "insert_after", text })), ...sourcesOp(sources)]
+  // Des sources sans texte laissent le corps déjà là.
+  const origin: WriteOrigin = { kind: "agent", ctx: run.context.ctx ?? null, file: { replace: chunks.length > 0 } }
   const summary = target.created || target.node.summary === node.summary ? {} : { summary: node.summary }
   const input = { path: destination, base_revision: target.node.revision, ops, ...summary }
+  const write = async (body: Record<string, unknown>) => {
+    const { data } = await writeNodeLazily(db, identity, body, origin)
+    leaveSources(run, destination, (sources?.left ?? 0) + Number(data?.sources_left ?? 0))
+  }
   try {
-    await writeNodeLazily(db, identity, input, origin)
+    await write(input)
   } catch (error) {
     if (node.kind !== "procedure") throw error
-    await writeNodeLazily(db, identity, { ...input, publish: false }, origin)
+    await write({ ...input, publish: false })
     const shell = target.created ? "created empty, its text kept as a draft: " : "its text kept as a draft: "
     run.report.drafts.push({ path: destination, reason: `${shell}${refusalOf(error)}` })
   }
+  return true
 }
 
 /**
@@ -204,7 +228,7 @@ async function fill(run: Run, node: PlanNode, fromRow: number): Promise<number |
     return null
   }
   // Un nœud sans contenu (la page d'un dossier, un tableau sans ligne) n'a rien à écrire après sa création.
-  const content = node.markdown.trim() !== "" || (node.table?.rows.length ?? 0) > 0 || (node.csv?.rows.length ?? 0) > 0
+  const content = node.markdown.trim() !== "" || (node.sources !== undefined && node.sources.entries.length + node.sources.left > 0) || (node.table?.rows.length ?? 0) > 0 || (node.csv?.rows.length ?? 0) > 0
   if (destination === null || !content || run.planned?.has(destination) || tooLong(destination) !== null) return null
   const { db, identity } = run.context
   const found = await findNode(db, identity, destination)
@@ -216,7 +240,8 @@ async function fill(run: Run, node: PlanNode, fromRow: number): Promise<number |
     return null
   }
   if (run.planned) {
-    run.report.updated.push(destination)
+    // Des entrées toutes laissées à la lecture n'écrivent rien.
+    if (node.markdown.trim() !== "" || node.kind === "table" || (node.sources && sourcesAt(run, node.sources).entries.length > 0)) run.report.updated.push(destination)
     return null
   }
   try {
@@ -228,7 +253,7 @@ async function fill(run: Run, node: PlanNode, fromRow: number): Promise<number |
         await importRows(run.context, { path: destination, by: run.origin, comment: `Importé de ${run.source}`, headers: node.csv.headers, rows })
       }
     } else {
-      await writeBody(run, node, destination, { node: found.node, created })
+      if (!(await writeBody(run, node, destination, { node: found.node, created }))) return null
     }
     if (!created) run.report.updated.push(destination)
   } catch (error) {

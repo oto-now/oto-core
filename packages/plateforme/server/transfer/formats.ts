@@ -8,11 +8,13 @@ import { readPageMarkdown, renderBlocks } from "../../schemas/blocks-render"
 import { fileBaseName, fileExtension, toCsv } from "../../schemas/csv"
 import { splitFrontmatter } from "../../schemas/frontmatter"
 import { slugOf } from "../../schemas/nodes"
+import { sourceLines, type FileSources } from "../../schemas/sources"
 import {
   type ContentOrigin,
   TREE_NODES_MAX,
   treePivotSchema,
   type PivotFile,
+  type PivotNode,
   type PivotRow,
   type TreeImportFormat,
   type TreePivot,
@@ -43,6 +45,8 @@ export type PlanNode = {
   refusal?: string
   /** Les fichiers joints que cite le corps d'une page du pivot, à relire à leur URL et joindre à la page d'arrivée. */
   files?: PivotFile[]
+  /** Les sources de la page, aux chemins des nœuds du plan (tels qu'écrits dans un `.md`), et le nombre d'entrées déjà laissées à la lecture. */
+  sources?: FileSources
   /** Les dates et les noms d'origine que la source en donne ; ceux d'une ligne voyagent avec elle. */
   origin?: ContentOrigin
 }
@@ -103,7 +107,7 @@ async function markdownNode(path: string, content: Content, fileName: string, re
   const front = splitFrontmatter(source.replace(/\r\n?/g, "\n").split("\n"))
   const kind = front?.fields.get("kind") === "procedure" ? "procedure" : "page"
   await reading.pace.step()
-  const head = { path, kind, title: read.title, summary: read.summary } as const
+  const head = { path, kind, title: read.title, summary: read.summary, ...(read.sources ? { sources: read.sources } : {}) } as const
   return refusal === undefined ? { ...head, markdown: read.chunks.join("\n\n").trim() } : { ...head, markdown: "", refusal }
 }
 
@@ -140,6 +144,18 @@ function relinkWithin(paths: ReadonlySet<string>, roots: readonly string[]): (so
   }
 }
 
+/** Les sources d'un nœud du pivot ; une page qui n'est pas dans l'arbre est laissée : son chemin désignerait un autre contenu. */
+function pivotSources({ sources = [] }: PivotNode, paths: ReadonlySet<string>): FileSources {
+  const entries = sources.flatMap((source): FileSources["entries"] => {
+    const said = { label: source.label ?? null, date: source.date ?? null, remove: false }
+    if ("url" in source) return [{ target: { kind: "url", url: source.url }, ...said }]
+    return paths.has(source.path) ? [{ target: { kind: "page", path: source.path, key: source.key ?? null }, ...said }] : []
+  })
+  return { entries, left: sources.length - entries.length }
+}
+
+const pathsOf = (pivot: TreePivot): Set<string> => new Set(pivot.nodes.map((node) => node.path))
+
 /** Le pivot (`node.export_tree`) : validé, puis ses nœuds tels quels, leurs blocs rendus en markdown. */
 function pivotPlan(bytes: Uint8Array): ImportPlan {
   let parsed: unknown
@@ -151,11 +167,12 @@ function pivotPlan(bytes: Uint8Array): ImportPlan {
   const checked = treePivotSchema.safeParse(parsed)
   if (!checked.success) {
     const first = checked.error.issues[0]
-    throw new PlatformError("invalid_arguments", `The source is not an Oto tree (format oto-tree, version 1 or 2): ${first ? `${first.path.join(".")}: ${first.message}` : "unreadable"}.`)
+    throw new PlatformError("invalid_arguments", `The source is not an Oto tree (format oto-tree, version 1, 2 or 3): ${first ? `${first.path.join(".")}: ${first.message}` : "unreadable"}.`)
   }
   const pivot = checked.data
+  const paths = pathsOf(pivot)
   const nodes = pivot.nodes.map((node): PlanNode => {
-    const base = { path: node.path, kind: node.kind, title: node.title, summary: node.summary, ...(node.origin ? { origin: node.origin } : {}) }
+    const base = { path: node.path, kind: node.kind, title: node.title, summary: node.summary, ...(node.origin ? { origin: node.origin } : {}), ...(node.sources ? { sources: pivotSources(node, paths) } : {}) }
     if (node.table) return { ...base, markdown: "", table: node.table }
     const cited = new Set((node.blocks ?? []).map(attachedFileId))
     const files = (pivot.files ?? []).filter((file) => cited.has(file.id))
@@ -264,11 +281,12 @@ export async function importPlan(format: Exclude<TreeImportFormat, "auto">, byte
 
 // ------------------------------------------------------------------------------------- Export ZIP
 
-/** Le frontmatter d'une page exportée : titre, résumé, et son genre quand c'est une procédure ; relu par `readPageMarkdown`. */
-function frontmatter(node: { title: string; summary: string; kind: string }): string {
+/** Le frontmatter d'une page exportée : titre, résumé, son genre quand c'est une procédure, ses sources ; relu par `readPageMarkdown`. */
+function frontmatter(node: PivotNode, paths: ReadonlySet<string>): string {
   // Le lecteur de frontmatter prend ce qu'entourent les guillemets, sans échappement : celui que la valeur ne porte pas.
   const quote = (value: string) => (value.includes('"') ? (value.includes("'") ? value.replace(/["']/g, "") : `'${value}'`) : `"${value}"`)
-  return ["---", `title: ${quote(node.title)}`, `summary: ${quote(node.summary)}`, ...(node.kind === "procedure" ? ["kind: procedure"] : []), "---", ""].join("\n")
+  const sources = node.sources ? ["sources:", ...sourceLines(pivotSources(node, paths).entries)] : []
+  return ["---", `title: ${quote(node.title)}`, `summary: ${quote(node.summary)}`, ...(node.kind === "procedure" ? ["kind: procedure"] : []), ...sources, "---", ""].join("\n")
 }
 
 /**
@@ -278,13 +296,14 @@ function frontmatter(node: { title: string; summary: string; kind: string }): st
  */
 export function pivotZip(pivot: TreePivot): Uint8Array {
   const entries: Record<string, Uint8Array> = {}
+  const paths = pathsOf(pivot)
   for (const node of pivot.nodes) {
     if (node.table) {
       const rows = node.table.rows.map((row) => new Map(Object.entries(row.set)))
       entries[`${node.path}.csv`] = strToU8(toCsv(node.table.header.columns, rows, "fr"))
       continue
     }
-    entries[`${node.path}.md`] = strToU8(`${frontmatter(node)}\n${renderBlocks(node.blocks ?? [])}\n`)
+    entries[`${node.path}.md`] = strToU8(`${frontmatter(node, paths)}\n${renderBlocks(node.blocks ?? [])}\n`)
   }
   return zipSync(entries, { level: 6 })
 }

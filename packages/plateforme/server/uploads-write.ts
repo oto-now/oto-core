@@ -11,6 +11,7 @@ import {
   type WriteOpBody,
 } from "../schemas"
 import { fileSizeText } from "../schemas/files"
+import { sourcesOp } from "../schemas/sources"
 import { ACCESS_LEVELS, requireNodeLevel } from "./access"
 import type { PlatformDb } from "./db"
 import { inTransaction, isPlatformError, PlatformError } from "./errors"
@@ -118,6 +119,7 @@ function writtenOf(output: ToolOutput, path: string): Omit<UploadDone, "url"> {
     revision: typeof data.revision === "number" ? data.revision : 0,
     status: data.has_draft === true ? "draft" : "published",
     ...(typeof data.kept_as_text === "number" && data.kept_as_text > 0 ? { kept_as_text: data.kept_as_text } : {}),
+    ...(typeof data.sources_left === "number" ? { sources_left: data.sources_left } : {}),
   }
 }
 
@@ -226,7 +228,8 @@ async function writeFile(db: PlatformDb, identity: Identity, ticket: UploadTicke
 /**
  * Un `.md` (AC-f7, AC-f8) : UTF-8 strict, `\r\n` et `\r` ramenés à `\n`, son titre `#` retiré du corps comme à l'import
  * d'E10-S01 (`readPageMarkdown`) ; `create` crée la page de ses blocs, `replace` remplace tout le corps, en mode tolérant,
- * sans borne de section, sous la provenance de l'assistant (`origin.file`, `writeNode`).
+ * sans borne de section, sous la provenance de l'assistant (`origin.file`, `writeNode`). Ses sources (`sources:` du
+ * frontmatter) s'écrivent avec lui ; celles qui ne se lisent pas ou que l'écriture refuse sont laissées et comptées.
  */
 async function writeMarkdown(db: PlatformDb, identity: Identity, ticket: UploadTicket, bytes: Uint8Array): Promise<Omit<UploadDone, "url">> {
   const markdown = utf8(bytes)
@@ -236,13 +239,15 @@ async function writeMarkdown(db: PlatformDb, identity: Identity, ticket: UploadT
   const page = readPageMarkdown(markdown, ticket.name ?? `${lastSegment(ticket.path)}.md`)
   if (page.chunks.length === 0) throw new PlatformError("invalid_arguments", "The markdown file holds nothing under its title: nothing was written.")
   // Chaque morceau en tête, du dernier au premier : l'ordre du fichier, en une écriture (`importerUnePage` de l'écran).
-  const ops = [...page.chunks].reverse().map((text): WriteOpBody => ({ op: "insert_after", text }))
+  const ops: WriteOpBody[] = [...[...page.chunks].reverse().map((text) => ({ op: "insert_after" as const, text })), ...sourcesOp(page.sources)]
   const origin: WriteOrigin = { kind: "agent", ctx: ticket.ctx, file: { replace: ticket.mode === "replace" } }
   const body =
     ticket.mode === "create"
       ? { path: ticket.path, kind: "page", title: ticket.title, summary: ticket.summary, ops, ...publishOf(ticket) }
       : { path: ticket.path, base_revision: ticket.baseRevision, ops, ...publishOf(ticket) }
-  return writtenOf(await write(db, identity, body, origin), ticket.path)
+  const written = writtenOf(await write(db, identity, body, origin), ticket.path)
+  const left = (page.sources?.left ?? 0) + (written.sources_left ?? 0)
+  return { ...written, ...(left > 0 ? { sources_left: left } : {}) }
 }
 
 /**
@@ -283,6 +288,7 @@ function resultText(done: UploadDone, kind: UploadKind): string {
     `${kind === "csv" ? "Table" : "Page"}: ${done.url}`,
     ...(done.file ? [`File ${done.file.name} (${fileSizeText(done.file.size)}) attached at the end of the page.`] : []),
     ...(done.kept_as_text ? [`${done.kept_as_text} ${done.kept_as_text === 1 ? "element" : "elements"} kept as text.`] : []),
+    ...(done.sources_left ? [`${done.sources_left} ${done.sources_left === 1 ? "entry" : "entries"} of sources: left out.`] : []),
     ...(rows ? [`${rows.created} row(s) created, ${rows.updated} updated, ${rows.unchanged} unchanged.`] : []),
   ].join("\n")
 }

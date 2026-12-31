@@ -23,6 +23,8 @@ export type ImportReport = {
   /** Déjà là avant l'import, sans origine : ils n'en reçoivent pas, et la source en donnait une. */
   withoutOrigin: string[]
   orphans: { from: string; to: string }[]
+  /** Les entrées de sources laissées, page par page : un nombre, qui ne dit ni laquelle ni pourquoi. */
+  sourcesLeft: { path: string; count: number }[]
   /** Ce que l'import a réécrit : chemins (cellules, appels) et mentions d'outils préfixés par l'organisation source. */
   rewritten: { paths: number; prefixes: number }
   notes: string[]
@@ -54,7 +56,7 @@ export type ImportRun = {
 }
 
 export function emptyReport(notes: readonly string[]): ImportReport {
-  return { created: [], updated: [], skipped: [], refused: [], drafts: [], incomplete: [], withoutOrigin: [], orphans: [], rewritten: { paths: 0, prefixes: 0 }, notes: [...notes] }
+  return { created: [], updated: [], skipped: [], refused: [], drafts: [], incomplete: [], withoutOrigin: [], orphans: [], sourcesLeft: [], rewritten: { paths: 0, prefixes: 0 }, notes: [...notes] }
 }
 
 /**

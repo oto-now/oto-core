@@ -1,6 +1,6 @@
 # Sources d'une page
 
-- **Statut** : validé avec Alexis le 31/12/2026, réalisé en base, à l'écriture par `write` et à la lecture par `read`
+- **Statut** : validé avec Alexis le 31/12/2026, réalisé en base, à l'écriture par `write`, à la lecture par `read`, à l'import d'un `.md` et au transfert d'une arborescence
 - **Dernière révision** : 2026-12-31
 
 ## Résumé
@@ -12,7 +12,7 @@ Une source que le lecteur n'a pas le droit de lire ne montre ni titre, ni chemin
 
 Un compte rendu de réunion naît d'une transcription. Son chemin s'écrit aujourd'hui en texte libre, en tête de page : rien ne le distingue d'un autre lien, et on ne retrouve pas ce qui en dépend. La provenance d'un bloc dit qui a écrit et quand, jamais d'après quoi ; l'origine d'un fichier part du fichier ([fichiers et stockage](fichiers-et-stockage.md)). Trois faits du code cadrent la conception :
 
-- Le frontmatter n'est pas gardé : `set_markdown` n'en lit que `sources:` et écarte le reste, les imports de `.md` n'en tirent que le titre et le résumé (le genre aussi, à l'import d'une arborescence), et `read` n'en rend aucun.
+- Le frontmatter n'est pas gardé : `set_markdown` n'en lit que `sources:` et écarte le reste, les imports de `.md` n'en tirent que le titre, le résumé et les sources (le genre aussi, à l'import d'une arborescence), et `read` n'en rend aucun.
 - Une écriture passe par un brouillon, que toute personne qui écrit la page peut lire et publier.
 - Un lien `[[…]]` garde le chemin écrit et se montre « no target » à qui ne lit pas la cible : ce chemin est déjà dans le corps de la page. Une source n'y est pas : la montrer ainsi la révélerait.
 
@@ -142,7 +142,7 @@ Un auteur peut toujours recopier dans le corps ou dans le libellé d'une adresse
 
 ## Écart avec le code
 
-La base est réalisée (`20261231140000`) : la table, ses droits, ses deux fonctions, le cycle du brouillon, la duplication, l'export et l'import d'une organisation. L'écriture par `write` et `node.write_many` l'est aussi : la clé, ses refus, l'avertissement à l'auteur, le masquage au journal et les textes servis. La lecture l'est enfin : les lignes et les champs de `read`, `citation.cited_by`, les phrases de l'historique et de `since_revision`, et le nombre de sources non lues d'une copie, rendu par l'API (`sources_hidden` de `POST nodes/duplicate`). Le reste ne l'est pas : ni l'écran, qui ne montre pas encore ce nombre, ni l'import d'un `.md`, ni les sources dans `node.export_tree`, dont le rapport dit seulement qu'elles ne voyagent pas encore.
+La base est réalisée (`20261231140000`) : la table, ses droits, ses deux fonctions, le cycle du brouillon, la duplication, l'export et l'import d'une organisation. L'écriture par `write` et `node.write_many` l'est aussi : la clé, ses refus, l'avertissement à l'auteur, le masquage au journal et les textes servis. La lecture l'est : les lignes et les champs de `read`, `citation.cited_by`, les phrases de l'historique et de `since_revision`, et le nombre de sources non lues d'une copie, rendu par l'API (`sources_hidden` de `POST nodes/duplicate`). L'import d'un `.md` et le transfert d'une arborescence le sont aussi : les entrées laissées se comptent dans `sources_left`, et l'écran d'import dit leur nombre. Reste l'écran d'une page : la rangée « Sources », « Cité comme source par » et le nombre de sources non lues d'une copie.
 
 ## Questions ouvertes
 
