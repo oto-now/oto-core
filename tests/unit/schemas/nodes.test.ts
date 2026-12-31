@@ -167,7 +167,7 @@ describe("read and write input schemas, extended by additions only (AC1)", () =>
     const ops = at(properties, "ops")
     const items = at(ops, "items")
     const fields = at(items, "properties")
-    strip(ops, " Block operations address a block by its reference instead.")
+    strip(ops, " Block operations address a block by its reference instead. Sources of a page: read path help.")
     // E11-S18 (1.1.3) : set_markdown, l'unicité des titres et replace_text sur la page ou un bloc, avec count.
     strip(at(fields, "op"), " Whole page: set_markdown (the text replaces the whole body; its # and ## headings make the sections).")
     strip(at(fields, "op"), " By block: replace_block, insert_after, delete_block or move_block.")
