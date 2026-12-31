@@ -2,16 +2,18 @@
 // § L'original par `raw`) : une image matricielle rendue en contenu `image` d'un résultat MCP, que l'assistant voit ; un
 // PDF en ressource intégrée, qu'il lit par sa propre lecture des PDF ; au-delà de 3 Mo, ou sur `raw` d'un format binaire,
 // une URL signée de 5 minutes en téléchargement, sans que le serveur lise l'objet ; sur `raw` d'un format texte, le
-// source. Le type vient de l'extension (`FILE_TYPES`), jamais de l'objet ; un `svg` n'est jamais rendu (il peut porter
-// un script), il sert son source sur `raw`. Sous la pseudonymisation, aucun octet ne part : l'image, le PDF et l'URL sont
-// refusés avant toute lecture, le source d'un format texte passe la porte comme un texte. Le droit est relu avant
-// (`attachedFile`, `readyTransitFile`). Sans ce module, un assistant ne connaîtrait d'une photo ou d'un PDF que son nom.
-// Fichier à part de `read-file.ts` (borne de 300 lignes).
+// source. L'extension dit quels fichiers se montrent ; le type montré est celui que le contenu porte : une image sous son
+// vrai type, un PDF sous un nom de PDF, tout autre contenu en URL. Un
+// `svg` n'est jamais rendu (il peut porter un script), il sert son source sur `raw`. Sous la pseudonymisation, aucun
+// octet ne part : l'image, le PDF et l'URL sont refusés avant toute lecture, le source d'un format texte passe la porte
+// comme un texte. Le droit est relu avant (`attachedFile`, `readyTransitFile`). Sans ce module, un assistant ne
+// connaîtrait d'une photo ou d'un PDF que son nom. Fichier à part de `read-file.ts` (borne de 300 lignes).
 import { FILE_TYPES, filePath, TEXT_FILE_MAX_BYTES, type FileType } from "../../schemas"
 import { fenceFor } from "../../schemas/blocks-render"
 import { fileExtension } from "../../schemas/csv"
 import { fileSizeText, fileTypeOf } from "../../schemas/files"
 import { PlatformError } from "../errors"
+import { holdsPdf, shownImageOf } from "../files/content"
 import { startDeadline, statusError } from "../files/readers/document"
 import { decodeUtf8 } from "../files/readers/text"
 import { downloadResponse, objectBytes, onStorage } from "../files/service"
@@ -110,12 +112,18 @@ async function sourceOf(decided: Decided, orgId: string, serving: FileServing, i
   return output(decided, text, data)
 }
 
-/** Une image ou un PDF sous le plafond, en place : la ligne de tête, puis le fichier lui-même. */
+/**
+ * Sous le plafond, en place : la ligne de tête, puis le fichier. Une des quatre images part sous le type de son contenu,
+ * quel que soit son nom ; un PDF sous un nom de PDF ; tout autre contenu vient en URL.
+ */
 async function shownOf(decided: Decided, orgId: string, serving: FileServing, type: FileType): Promise<ToolOutput> {
   const { file } = decided
-  const mime = FILE_TYPES[type]
-  const base64 = Buffer.from(await boundedObject(decided, orgId, MEDIA_FILE_MAX_BYTES)).toString("base64")
-  if (SHOWN[type] === "image") return output(decided, headLine(file, mime), fieldsOf(decided), { type: "image", data: base64, mimeType: mime })
+  const bytes = await boundedObject(decided, orgId, MEDIA_FILE_MAX_BYTES)
+  const image = shownImageOf(bytes)
+  if (!image && !(type === "pdf" && holdsPdf(bytes))) return downloadLink(decided, orgId, serving, `Its content does not match its .${type} extension, so it is not shown here.`)
+  const mime = FILE_TYPES[image ?? "pdf"]
+  const base64 = Buffer.from(bytes).toString("base64")
+  if (image) return output(decided, headLine(file, mime), fieldsOf(decided), { type: "image", data: base64, mimeType: mime })
   // L'adresse stable du fichier, jamais une URL signée : elle nomme la ressource sans la donner.
   const uri = `${serving.route}/${file.id}`
   const text = `${headLine(file, mime)}: the document is attached to this result; if it does not show, read it again with "raw": true for a download link.`
@@ -124,8 +132,8 @@ async function shownOf(decided: Decided, orgId: string, serving: FileServing, ty
 
 /**
  * Ce que `read {file}` sert hors des lecteurs de texte : le source ou l'URL sur `raw`, une image ou un PDF en place (l'URL
- * au-delà de 3 Mo, lue sur la taille avant tout téléchargement) ; `null` quand le fichier se lit par son lecteur, ou se
- * refuse faute de lecteur.
+ * au-delà de 3 Mo, lue sur la taille avant tout téléchargement, ou pour un contenu qui ne se montre pas) ; `null` quand le
+ * fichier se lit par son lecteur, ou se refuse faute de lecteur.
  */
 export async function servedOriginal(decided: Decided, orgId: string, serving: FileServing): Promise<ToolOutput | null> {
   const { file } = decided

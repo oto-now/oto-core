@@ -103,7 +103,7 @@ describe("read and write input schemas, extended by additions only (AC1)", () =>
       type: "boolean",
     })
     // Une image ou un PDF rendu à l'assistant : la description de `file` le dit en fin.
-    strip(at(properties, "file"), " A png, jpeg, gif or webp image or a pdf comes as such, up to 3 MB; beyond, a download link.")
+    strip(at(properties, "file"), " A png, jpeg, gif or webp image or a pdf comes as such, up to 3 MB, an image under the type its content holds; beyond, or for other content that does not match its extension, a download link.")
     expect(properties.id).toEqual({
       description:
         "Stable id of a page, procedure or table, as read, find and write return it, e.g. 0b7f3c2e-5d4a-4e8b-9c1f-2a6d8e4b7c90, instead of path: it does not change when the node moves (default: none, read by path).",
