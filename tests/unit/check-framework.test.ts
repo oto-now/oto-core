@@ -230,6 +230,18 @@ describe("check-framework on a throwaway repository", { timeout: 30_000 }, () =>
     expect(result.status, result.output).toBe(0)
   })
 
+  it("should read the registry in the file of each face, not in its index alone", () => {
+    const files = {
+      ".method/conventions/component-registry.md": "# Component Registry\n",
+      "src/components/listed.tsx": "export const Listed = null\n",
+      "src/components/forgotten.tsx": "export const Forgotten = null\n",
+      ".method/conventions/component-registry/ui.md": "| Listed | `src/components/listed.tsx` | — |\n",
+    }
+    const { stdout } = checkFramework(repo(files))
+    expect(stdout).toContain("✖  component-registry/ : src/components/forgotten.tsx existe mais n'y figure pas")
+    expect(stdout).not.toContain("src/components/listed.tsx")
+  })
+
   // E11-S07 (AC-d2) : aucun ancien nom français en position d'adresse, avec le fichier, la ligne et le nouveau nom.
   it.each<[string, string, string]>([
     ["the former API prefix", 'await fetch("/api/plateforme/x")', "« api/plateforme » — écrire « /api/platform »"],

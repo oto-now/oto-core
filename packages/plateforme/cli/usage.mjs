@@ -57,6 +57,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     aucune clé vers auth.users, aucune lecture de auth.users (fonction, vue, requête, bloc) hors
     des trois fonctions propres à Supabase, aucune extension hors de pg_trgm, unaccent et ltree ;
     et qu'une fonction redéfinie ne donne l'exécution à aucun rôle de plus qu'avant le fichier.
+    Sans --file, contrôle aussi que chaque migration du paquet a sa note (notes/), et l'inverse.
     Un retrait (drop, rename, set not null, changement de type) n'est admis que déclaré dans
     l'en-tête du fichier, une ligne par groupe :
       -- retrait: platform.<table>.<colonne>, platform.<nom> ; plus lu depuis vX.Y.Z

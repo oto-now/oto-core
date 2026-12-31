@@ -12,6 +12,7 @@ import { block, oneLine } from "./confirm-lines"
 
 type Node = DefaultTreeAdapterTypes.ChildNode | DefaultTreeAdapterTypes.ParentNode
 
+const HTML = "http://www.w3.org/1999/xhtml"
 /** Ce que ces éléments contiennent ne s'affiche pas dans la page ; un style garde ses adresses. */
 const NOT_DISPLAYED = new Set(["style", "script", "title"])
 const LINES = new Set(["br", "p", "div", "tr", "li", "ul", "ol", "h1", "h2", "h3", "h4", "h5", "h6", "table", "blockquote", "hr", "pre", "option", "section", "article", "header", "footer"])
@@ -20,9 +21,9 @@ const ADDRESSES = new Set(["href", "src", "action", "formaction", "background", 
 const ADDRESS_LISTS = new Set(["srcset", "imagesrcset"])
 const LABELS = new Set(["alt", "value", "placeholder", "label", "title"])
 
-/** Ce qui se lit d'une page : son texte, ses adresses, les textes de ses attributs. */
-type Seen = { text: string[]; addresses: Set<string>; labels: Set<string> }
-const nothing = (): Seen => ({ text: [], addresses: new Set(), labels: new Set() })
+/** Ce qui se lit d'une page : son texte, ses adresses, les textes de ses attributs, et combien de commentaires elle porte. */
+type Seen = { text: string[]; addresses: Set<string>; labels: Set<string>; comments: number }
+const nothing = (): Seen => ({ text: [], addresses: new Set(), labels: new Set(), comments: 0 })
 /** Une page à lire, et ce qu'elle complète : la page, ou ce que montrent certaines versions d'Outlook. */
 type Page = { html: string; seen: Seen }
 
@@ -41,12 +42,15 @@ function readAttributes({ attrs }: DefaultTreeAdapterTypes.Element, { addresses,
 
 /** Un élément : ses attributs et, d'un style, ses adresses ; rend le blanc qui le borde, et si son contenu est montré. */
 function readElement(element: DefaultTreeAdapterTypes.Element, seen: Seen): { space: string; shown: boolean } {
-  const { tagName, childNodes, sourceCodeLocation } = element
+  const { tagName, namespaceURI, childNodes, sourceCodeLocation } = element
   readAttributes(element, seen)
   if (tagName === "style") for (const one of styleAddresses(childNodes.map((child) => ("value" in child ? child.value : "")).join(""))) seen.addresses.add(one)
-  // Un bloc qui ne se ferme pas prend toute la suite du message : elle est montrée.
-  return { space: LINES.has(tagName) ? "\n" : CELLS.has(tagName) ? " " : "", shown: !NOT_DISPLAYED.has(tagName) || !sourceCodeLocation?.endTag }
+  // Un bloc qui ne se ferme pas prend toute la suite du message : elle est montrée. Le titre d'une image vectorielle aussi.
+  return { space: LINES.has(tagName) ? "\n" : CELLS.has(tagName) ? " " : "", shown: !NOT_DISPLAYED.has(tagName) || namespaceURI !== HTML || !sourceCodeLocation?.endTag }
 }
+
+/** Un commentaire vide, ou la fin d'une condition d'Outlook : il ne porte rien. */
+const MARK = /^\s*(?:(?:<!)?\[endif\]\s*)?$/i
 
 /** Le contenu d'un commentaire conditionnel (`[if mso]>…`), quelle que soit sa condition ; `null` pour tout autre. */
 function conditional(data: string): string | null {
@@ -66,6 +70,7 @@ function readPage({ html, seen }: Page, outlook: Seen, budget: HtmlBudget): Page
     else if ("data" in node) {
       const content = conditional(node.data)
       if (content !== null) inside.push({ html: content, seen: outlook })
+      else if (!MARK.test(node.data)) seen.comments += 1
     }
     if (typeof node === "string" || !("childNodes" in node)) continue
     const { space, shown } = "tagName" in node ? readElement(node, seen) : { space: "", shown: true }
@@ -93,13 +98,17 @@ function read(html: string, budget: HtmlBudget): { page: Seen; outlook: Seen } {
 const address = (value: string): string => value.replace(/[\t\n\r]+/g, "").trim()
 const listed = (values: Iterable<string>): string[] => [...new Set([...values].map(oneLine))].filter((value) => value !== "")
 const written = ({ text }: Seen): string => text.join("").replace(/[^\S\n]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim()
-const attributes = ({ addresses, labels }: Seen, where: string): string[] => {
+const attributes = ({ addresses, labels, comments }: Seen, where: string): string[] => {
   const [links, texts] = [listed([...addresses].map(address)), listed(labels)]
   return [
     ...(links.length > 0 ? block(`Addresses in ${where}`, links.join("\n")) : []),
     ...(texts.length > 0 ? block(`Texts of images, links and fields in ${where}`, texts.join("\n")) : []),
+    ...(comments > 0 ? [`Comments in ${where}, sent but never displayed: ${comments}`] : []),
   ]
 }
+
+/** Le texte d'un corps HTML, sans ses adresses ni ce que seul Outlook montre : la version texte d'un message qui n'en a pas. */
+export const htmlText = (html: string, budget: HtmlBudget): string => written(read(html, budget).page)
 
 /** Un texte sans blancs ni caractères invisibles, pour dire que deux versions disent la même chose. */
 export const squeezed = (text: string): string => withoutInvisible(text).text.replace(/\s+/g, "")

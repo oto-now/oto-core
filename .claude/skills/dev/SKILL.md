@@ -165,7 +165,7 @@ Au-delà de 2 cycles sans converger → s'arrêter et remonter à l'utilisateur.
 |---|---|---|---|
 | Entrée `docs/changelog.d/AAAA-MM-JJ-<sujet>.md` (fichier neuf, `commit-push` étape 3) | si comportement visible | oui | oui |
 | Lignes `packages/plateforme/changelog.d/AAAA-MM-JJ-<sujet>.md` (fichier neuf, avant `pnpm verify`) | si visible d'un hôte ou d'un assistant | idem | idem |
-| `component-registry.md` | — | si composant réutilisable | oui |
+| `component-registry/<face>.md` | — | si composant réutilisable | oui |
 | Story post-implémentation | — | si story | si story |
 | Issue du chantier fermée, avec ce qui est livré | — | si issue | si issue |
 | Document de conception `docs/conception/<sujet>.md` | — | si invariant touché | si invariant touché |

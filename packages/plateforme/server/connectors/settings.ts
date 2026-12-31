@@ -13,6 +13,7 @@ import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorSetting, ConnectorUrlsBySetting } from "./definition"
 import { isPublicAddress } from "./address-guard"
+import { hostPatternProblem, settingHostProblem } from "./setting-host"
 
 /** Ce qu'une valeur `text` ou `choice` peut porter pour entrer dans une adresse : lettres, chiffres, `-` et `_`. */
 const SUBSTITUTABLE = /^[A-Za-z0-9_-]+$/
@@ -50,7 +51,10 @@ export function settingProblem(connector: string, setting: ConnectorSetting): st
   const head = `${connector}: setting ${JSON.stringify(String(setting?.name))}`
   if (typeof setting?.name !== "string" || !SETTING_NAME.test(setting.name)) return `${head} needs a name in lowercase ASCII letters, digits and _.`
   if (typeof setting.label !== "string" || !setting.label.trim() || setting.label.length > 80) return `${head} needs a label of 1 to 80 characters.`
-  if (setting.type === "url") return null
+  if (setting.type === "url") {
+    const wrong = setting.host === undefined ? null : hostPatternProblem(setting.host)
+    return wrong && `${head}: ${wrong}.`
+  }
   if (setting.type === "choice") {
     const { choices } = setting
     if (!Array.isArray(choices) || choices.length < 2 || new Set(choices).size !== choices.length || !choices.every((choice) => typeof choice === "string" && SUBSTITUTABLE.test(choice))) {
@@ -141,7 +145,7 @@ export function citesIdentity(spec: AddressSpec, name: string): boolean {
 /** Le problème d'une valeur saisie pour un réglage ; `null` : aucun. */
 export function settingValueProblem(setting: ConnectorSetting, value: string): string | null {
   if (value.length > SETTING_VALUE_MAX) return `is longer than ${SETTING_VALUE_MAX} characters`
-  if (setting.type === "url") return httpsAddressProblem(value)
+  if (setting.type === "url") return setting.host === undefined ? httpsAddressProblem(value) : settingHostProblem(setting.host, value)
   if (!SUBSTITUTABLE.test(value)) return "may only hold letters, digits, - and _"
   if (setting.type === "choice") return setting.choices.includes(value) ? null : `must be one of ${setting.choices.join(", ")}`
   if (setting.type === "text") return new RegExp(setting.pattern).test(value) ? null : `must match ${setting.pattern}`

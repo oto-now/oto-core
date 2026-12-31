@@ -1,0 +1,4 @@
+## [2026-12-31] — Connecteurs : bibliothèque à jour de son commit de main
+**Quoi :** l'épingle de développement de `@otomata_tech/connectors` monte d'un commit d'avant la 1.286.0 à un commit d'après (`ad8b6f2a`). Trois versions majeures entrent avec elle : lemlist 3.0.0 (un filtre de la base partagée porte ses trois clés, `filterId`, `in` et `out`), mistral 2.0.0 et gemini 2.0.0 (dans le client Python, un appel de texte nomme son modèle ; leurs fonctions décrites ne changent pas).
+**Pourquoi :** les essais jouent les descriptions courantes. Slack 2.2.0 suit la pagination de la liste des canaux et dit s'il en reste ; Attio 1.5.0 commente une fiche ou une entrée ; Salesforce 1.1.0 crée, modifie et rapproche un enregistrement.
+**Fichiers :** `package.json`, `packages/plateforme/package.json`, `pnpm-lock.yaml`, `.method/conventions/tech-stack.md`.

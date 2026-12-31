@@ -96,7 +96,7 @@
 <!-- Si un invariant a été modifié → document de conception du sujet révisé ? -->
 
 ### Composants créés
-<!-- Lister pour ajout au component-registry -->
+<!-- Lister pour ajout à component-registry/<face>.md -->
 | Composant/Hook/Action | Path | Notes |
 |----------------------|------|-------|
 

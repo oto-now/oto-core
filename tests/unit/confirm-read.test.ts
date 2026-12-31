@@ -49,6 +49,7 @@ describe("mail shown before approval", () => {
       "Text:", "```text", "Pay 100", "```",
       "Text of the HTML version, which most readers display:", "```text", "Pay 200 €!\nhiddenhere 1 < 2", "```",
       "Addresses in the HTML version:", "```text", "https://pay.example.invalid/?a=1&b=2", "```",
+      "Comments in the HTML version, sent but never displayed: 1",
     ])
     // Un bloc qui ne se ferme pas ne fait rien disparaître.
     expect(mailLines(alone(textPart("text/html", "Hi <style>never closed"))).join("\n")).toContain("never closed")
