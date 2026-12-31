@@ -47,10 +47,10 @@ type BulleProps = {
   editor: Editor
   prefixe: string
   /** ⌘K sans sélection : la bulle d'édition s'ouvre, sur le lien du curseur ou pour en insérer un. */
-  ecrire: MutableRefObject<(() => void) | null>
+  ecrireRef: MutableRefObject<(() => void) | null>
 }
 
-export function BulleDuLien({ editor, prefixe, ecrire }: BulleProps) {
+export function BulleDuLien({ editor, prefixe, ecrireRef }: BulleProps) {
   const [survole, setSurvole] = useState<LienAuCurseur | null>(null)
   const [auCurseur, setAuCurseur] = useState<LienAuCurseur | null>(null)
   const [edition, setEdition] = useState<{ cible: Cible } | null>(null)
@@ -101,14 +101,14 @@ export function BulleDuLien({ editor, prefixe, ecrire }: BulleProps) {
   }, [editor])
 
   useEffect(() => {
-    ecrire.current = () => {
+    ecrireRef.current = () => {
       setSurvole(null)
       setEdition({ cible: lienAuCurseur(editor.state) })
     }
     return () => {
-      ecrire.current = null
+      ecrireRef.current = null
     }
-  }, [editor, ecrire])
+  }, [editor, ecrireRef])
 
   if (edition) return <EditionDuLien editor={editor} cible={edition.cible} fermer={() => setEdition(null)} />
   const lien = survole ?? auCurseur

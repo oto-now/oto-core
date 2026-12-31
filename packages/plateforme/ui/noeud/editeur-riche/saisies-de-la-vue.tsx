@@ -17,9 +17,9 @@ import { choisir, choixDeLaBarre, citer, saisieAuCurseur, type Saisie } from "./
 
 const cleDe = (saisie: Saisie) => `${saisie.genre}:${saisie.de}`
 
-type ListesProps = { editor: Editor; clavier: GestesDeLaVue["clavier"]; fichiers: FichiersEtCadres }
+type ListesProps = { editor: Editor; clavierRef: GestesDeLaVue["clavier"]; fichiers: FichiersEtCadres }
 
-export function ListesDeSaisie({ editor, clavier, fichiers }: ListesProps) {
+export function ListesDeSaisie({ editor, clavierRef, fichiers }: ListesProps) {
   const id = useId()
   const chemin = useCheminDeLaFile()
   const recherche = useRechercheDeContenus()
@@ -86,7 +86,7 @@ export function ListesDeSaisie({ editor, clavier, fichiers }: ListesProps) {
 
   // Le clavier de la liste ouverte, lu par la vue avant ses raccourcis ; le document désigne l'option active.
   useLayoutEffect(() => {
-    clavier.current = (evenement) => {
+    clavierRef.current = (evenement) => {
       if (!ouverte) return false
       if (evenement.key === "Escape") {
         setFermee(cleDe(ouverte))
@@ -113,9 +113,9 @@ export function ListesDeSaisie({ editor, clavier, fichiers }: ListesProps) {
   })
   useEffect(
     () => () => {
-      clavier.current = null
+      clavierRef.current = null
     },
-    [clavier],
+    [clavierRef],
   )
 
   if (!ouverte) return null

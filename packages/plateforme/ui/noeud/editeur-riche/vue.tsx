@@ -131,13 +131,15 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   // Les blocs composés (étape 6) : leurs atomes montés, et les gestes de l'éditeur actuel qu'ils appellent.
   const [registre] = useState(() => new RegistreDesAtomes())
   const editeur = useRef<Editor | null>(null)
+  const clavier = useRef<GestesDeLaVue["clavier"]["current"]>(null)
+  const collage = useRef<GestesDeLaVue["collage"]["current"]>(null)
   const [gestes] = useState<GestesDeLaVue>(() => ({
     enregistrer: () => synchronisation.current?.enregistrer(),
     annoncer: (message, annulable = false) => annoncer.current(message, annulable),
     ouvrirLeLien: () => (selectionVide.current() ? ecrireLeLien.current?.() : ouvrirLeLien.current?.()),
     modifierLeLien: () => ecrireLeLien.current?.(),
-    clavier: { current: null },
-    collage: { current: null },
+    clavier,
+    collage,
     conflitOuvert: () => (synchronisation.current?.lire().conflits.length ?? 0) > 0,
   }))
   const [extensions] = useState(() => extensionsDeLaVue({ ...gestes, prefixe: prefixeDesPages, cibles }))
@@ -168,7 +170,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   useEffect(() => {
     lesFichiers.current = fichiersEtCadres
     // Le collage d'une image et le dépôt d'un fichier passent par les fichiers de la vue (`presse-papiers.ts`).
-    gestes.collage.current = {
+    collage.current = {
       joindre: (fichier, rang, image) => fichiersEtCadres.joindreLeFichier(fichier, { rang, remplacer: false }, image),
       annoncer: (message, annulable = false) => annoncer.current(message, annulable),
       proposer: (message, libelle, faire) => proposer.current(message, libelle, faire),
@@ -244,9 +246,9 @@ export function VueDuDocument(props: VueDuDocumentProps) {
             {annonceDeLaSelection}
           </p>
         </div>
-        {editor && <MenuDeMiseEnForme editor={editor} ouvrirLeLien={ouvrirLeLien} />}
-        {editor && <ListesDeSaisie editor={editor} clavier={gestes.clavier} fichiers={fichiersEtCadres} />}
-        {editor && <BulleDuLien editor={editor} prefixe={prefixeDesPages} ecrire={ecrireLeLien} />}
+        {editor && <MenuDeMiseEnForme editor={editor} ouvrirLeLienRef={ouvrirLeLien} />}
+        {editor && <ListesDeSaisie editor={editor} clavierRef={clavier} fichiers={fichiersEtCadres} />}
+        {editor && <BulleDuLien editor={editor} prefixe={prefixeDesPages} ecrireRef={ecrireLeLien} />}
         <LigneDAnnonce annonce={annonce} editor={editor} effacer={effacer} />
       </Reader>
     </ContexteDesLiens.Provider>

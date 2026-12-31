@@ -282,17 +282,17 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, plafond, organisa
   const [revenu, setRevenu] = useState(false)
   const [cree, setCree] = useState(false)
   const [retenu, setRetenu] = useState(false)
-  const abandon = useAbandon(() => fermer(), retenu)
-  const outil = outils.find((candidat) => candidat.connecteur === choisi && candidat.bloquePar === null)
-  const ouvrir = (cle: string | null) => {
-    setChoisi(cle)
-    setOuvert(true)
-  }
   const fermer = () => {
     setOuvert(false)
     setChoisi(null)
     setRevenu(false)
     setCree(false)
+  }
+  const abandon = useAbandon(fermer, retenu)
+  const outil = outils.find((candidat) => candidat.connecteur === choisi && candidat.bloquePar === null)
+  const ouvrir = (cle: string | null) => {
+    setChoisi(cle)
+    setOuvert(true)
   }
   // Un compte créé : la fenêtre se ferme, la liste le montre et son détail s'ouvre.
   const ouvrirLeDetail = (compte: { id: string }) => {

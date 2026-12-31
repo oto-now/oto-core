@@ -53,16 +53,17 @@ export function fuzzyScore(needle: string, haystack: string): number {
   return score
 }
 
-type Rubrique = { nom: string | null; items: Command[] }
+/** `debut` : le rang de sa première commande dans la liste entière. */
+type Rubrique = { nom: string | null; debut: number; items: Command[] }
 
 /** Les commandes consécutives d'une même rubrique, regroupées : l'index de parcours reste global. */
 function rubriquesDe(liste: Command[]): Rubrique[] {
   const rubriques: Rubrique[] = []
-  for (const commande of liste) {
+  for (const [rang, commande] of liste.entries()) {
     const nom = commande.group ?? null
     const derniere = rubriques[rubriques.length - 1]
     if (derniere && derniere.nom === nom) derniere.items.push(commande)
-    else rubriques.push({ nom, items: [commande] })
+    else rubriques.push({ nom, debut: rang, items: [commande] })
   }
   return rubriques
 }
@@ -93,13 +94,12 @@ function Option({ commande, rang, active, surSurvol, lancer }: OptionProps) {
 type ListeProps = { liste: Command[]; index: number; surSurvol: (rang: number) => void; lancer: (commande: Command) => void }
 
 function ListeDesCommandes({ liste, index, surSurvol, lancer }: ListeProps) {
-  let rang = -1
   return (
     <div className="oto-palette-list" id="oto-palette-list" role="listbox">
       {rubriquesDe(liste).map((rubrique, numero) => {
         const idTitre = `oto-cmd-groupe-${numero}`
-        const options = rubrique.items.map((commande) => {
-          rang += 1
+        const options = rubrique.items.map((commande, place) => {
+          const rang = rubrique.debut + place
           return <Option key={commande.id} commande={commande} rang={rang} active={index === rang} surSurvol={surSurvol} lancer={lancer} />
         })
         if (!rubrique.nom) return <Fragment key={idTitre}>{options}</Fragment>

@@ -312,6 +312,32 @@ describe("Partager, adding someone (AC-b5)", () => {
     expect(panneau().getByText("Aucune personne ni équipe de ce nom.")).toBeInTheDocument()
   })
 
+  it("should give the focus to the list when the page read again takes the field away after an addition, and leave it alone after a refusal", async () => {
+    // La relecture dit que la personne ne gère plus ce contenu : le champ part avec le focus.
+    const sansGestion = { regles: { data: { ...REGLES, viewerLevel: 1 as const } } }
+    const ajouterNora = (panneau: ReturnType<typeof ouvrir>["panneau"]) => {
+      const champ = panneau().getByRole("combobox", { name: "Ajouter une personne ou une équipe" })
+      champ.focus()
+      fireEvent.change(champ, { target: { value: "ecof" } })
+      fireEvent.click(panneau().getByRole("option", { name: "Nora Écoffier" }))
+    }
+    repondre(() => reponse(403, { error: { code: "forbidden", message: "refused" } }))
+    const refuse = ouvrir()
+    ajouterNora(refuse.panneau)
+    await refuse.panneau().findByRole("alert")
+    refuse.relire(sansGestion)
+    await waitFor(() => expect(refuse.panneau().queryByRole("combobox", { name: "Ajouter une personne ou une équipe" })).toBeNull())
+    expect(document.activeElement).not.toBe(refuse.panneau().getByRole("heading", { name: "Partager avec" }))
+    cleanup()
+
+    repondre(() => reponse(201, { data: { rule: {} } }))
+    const { panneau, relire } = ouvrir()
+    ajouterNora(panneau)
+    await waitFor(() => expect(panneau().getByRole("status")).toHaveTextContent("Nora Écoffier peut lire ce contenu."))
+    relire(sansGestion)
+    await waitFor(() => expect(document.activeElement).toBe(panneau().getByRole("heading", { name: "Partager avec" })))
+  })
+
   it("should list who can be added on a click in the field, before any typing, and close on Escape, on a click elsewhere or on Tab, the panel still open", async () => {
     repondre(() => reponse(201, { data: { rule: {} } }))
     const { panneau } = ouvrir()

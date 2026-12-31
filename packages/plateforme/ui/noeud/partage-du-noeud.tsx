@@ -82,11 +82,11 @@ type Envoyer = (envoi: Envoi, annonce: string, refus?: MessagesDuGeste) => Promi
  */
 function useRepliApresSucces<T extends HTMLElement>() {
   const geste = useRef<T>(null)
-  const apresUnSucces = useRef(false)
+  const apresUnSuccesRef = useRef(false)
   useLayoutEffect(() => {
     const element = geste.current
     // L'objet de la ref, stable, et non sa valeur : le départ lit le succès tel qu'il est à ce moment.
-    const succes = apresUnSucces
+    const succes = apresUnSuccesRef
     return () => {
       if (!succes.current) return
       replierLeFocusSur(ANCRE, element)
@@ -94,7 +94,7 @@ function useRepliApresSucces<T extends HTMLElement>() {
       queueMicrotask(() => replierLeFocusSur(ANCRE, null))
     }
   }, [])
-  return { geste, apresUnSucces }
+  return { geste, apresUnSuccesRef }
 }
 
 /**
@@ -103,15 +103,15 @@ function useRepliApresSucces<T extends HTMLElement>() {
  * ensuite, ou non ; le champ garde alors son texte.
  */
 function AjoutDAcces({ chemin, candidats, envoyer, enCours, proposer }: { chemin: string; candidats: Candidat[]; envoyer: Envoyer; enCours: boolean; proposer: ProposerLePassage }) {
-  const { geste, apresUnSucces } = useRepliApresSucces<HTMLInputElement>()
+  const { geste, apresUnSuccesRef } = useRepliApresSucces<HTMLInputElement>()
 
   async function ajouter(candidat: Candidat) {
     const corps = setNodeRuleSchema.safeParse({ path: chemin, subject: { kind: candidat.kind, id: candidat.id }, level: "read" })
     if (!corps.success) return false
     const partager = async () => {
-      apresUnSucces.current = false
+      apresUnSuccesRef.current = false
       const abouti = await envoyer({ methode: "POST", ressource: "rules", corps: corps.data }, PARTAGE.ajoute(nomDuCandidat(candidat)))
-      apresUnSucces.current = abouti
+      apresUnSuccesRef.current = abouti
       return abouti
     }
     if (await proposer(candidat, partager)) return false
@@ -148,7 +148,7 @@ function envoiDuChoix(chemin: string, regle: Regle, valeur: string): { envoi: En
 
 /** Une ligne : l'équipe ou la personne, puis son niveau, dans un menu pour qui gère, en texte sinon. */
 function LigneDAcces({ chemin, regle, gere, niveaux, moi, envoyer, enCours, inviteDe }: LigneProps) {
-  const { geste, apresUnSucces } = useRepliApresSucces<HTMLDivElement>()
+  const { geste, apresUnSuccesRef } = useRepliApresSucces<HTMLDivElement>()
   // Le choix se montre tout de suite ; la relecture ou un refus le ramènent au niveau servi.
   const [choisi, setChoisi] = useState<string>(regle.level)
   const [servi, setServi] = useState(regle.level)
@@ -164,10 +164,10 @@ function LigneDAcces({ chemin, regle, gere, niveaux, moi, envoyer, enCours, invi
     const choix = envoiDuChoix(chemin, regle, valeur)
     if (!choix) return
     setChoisi(valeur)
-    apresUnSucces.current = false
+    apresUnSuccesRef.current = false
     const annonce = choix.niveau === null ? PARTAGE.retire(nom) : PARTAGE.change(nom, NIVEAUX_D_ACCES[choix.niveau])
     if (await envoyer(choix.envoi, annonce)) {
-      apresUnSucces.current = true
+      apresUnSuccesRef.current = true
       return
     }
     setChoisi(regle.level)

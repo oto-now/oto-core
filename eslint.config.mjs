@@ -60,7 +60,6 @@ const eslintConfig = [
     rules: {
       "react-hooks/refs": "off",
       "react-hooks/set-state-in-effect": "off",
-      "react-hooks/immutability": "off",
     },
   },
   {

@@ -50,10 +50,10 @@ function etatDe(editor: Editor, menu: HTMLElement | null, saisieOuverte: boolean
 type MenuProps = {
   editor: Editor
   /** ⌘K : ouvre le champ de l'adresse sur la sélection. */
-  ouvrirLeLien: MutableRefObject<(() => void) | null>
+  ouvrirLeLienRef: MutableRefObject<(() => void) | null>
 }
 
-export function MenuDeMiseEnForme({ editor, ouvrirLeLien }: MenuProps) {
+export function MenuDeMiseEnForme({ editor, ouvrirLeLienRef }: MenuProps) {
   const menu = useRef<HTMLDivElement>(null)
   const champ = useRef<HTMLInputElement>(null)
   const id = useId()
@@ -76,15 +76,15 @@ export function MenuDeMiseEnForme({ editor, ouvrirLeLien }: MenuProps) {
   }, [editor, saisieOuverte])
 
   useEffect(() => {
-    ouvrirLeLien.current = () => {
+    ouvrirLeLienRef.current = () => {
       if (editor.state.selection.empty) return
       const href: unknown = editor.getAttributes("lien").href
       setSaisie({ adresse: typeof href === "string" ? href : "", refusee: false })
     }
     return () => {
-      ouvrirLeLien.current = null
+      ouvrirLeLienRef.current = null
     }
-  }, [editor, ouvrirLeLien])
+  }, [editor, ouvrirLeLienRef])
 
   useEffect(() => {
     if (saisieOuverte) champ.current?.focus()
@@ -180,7 +180,7 @@ export function MenuDeMiseEnForme({ editor, ouvrirLeLien }: MenuProps) {
               {EDITEUR_RICHE.retirerLeLien}
             </button>
           ) : (
-            <button type="button" className="oto-editeur-menu-bouton" aria-label={EDITEUR_RICHE.lien} title={`${EDITEUR_RICHE.lien} (⌘K)`} onClick={() => ouvrirLeLien.current?.()}>
+            <button type="button" className="oto-editeur-menu-bouton" aria-label={EDITEUR_RICHE.lien} title={`${EDITEUR_RICHE.lien} (⌘K)`} onClick={() => ouvrirLeLienRef.current?.()}>
               <Icon as={LinkSimple} size="sm" />
             </button>
           )}
