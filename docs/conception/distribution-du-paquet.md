@@ -1,7 +1,7 @@
 # Distribution du paquet
 
 - **Statut** : validé avec JB le 23/09/2026
-- **Dernière révision** : 2026-12-29 (contrôle de version : le point de départ de la pull request est calculé)
+- **Dernière révision** : 2026-12-31 (condition de réexamen du JavaScript compilé)
 
 ## Résumé
 
@@ -74,7 +74,7 @@ Le paquet s'installe dans la base de l'application hôte, à côté du schéma `
 - **Registre privé** (GitHub Packages ou npmjs.com privé) : scope lié au propriétaire du registre, jeton dans chaque ERP et dans Renovate. Écarté : le dépôt est public (ADR-010).
 - **Un tag `v<version>` poussé à la main par JB seul** (ADR-010 jusqu'au 2026-11-19) : la publication attendait une seule personne, et le contrôle de la version passait hors de toute revue. Remplacé par la pull request de version approuvée par JB ou par Alexis, et le tag posé par la CI.
 - **Un second workflow déclenché par le tag posé par la CI** : un tag poussé avec le jeton du workflow ne déclenche aucun workflow ; il faudrait un jeton personnel ou d'application dans les secrets. Écarté au profit de deux jobs enchaînés dans `publish.yml`.
-- **Publier du JavaScript compilé, ou découper le paquet en un moteur et des écrans**, pour un hôte sans Next : une étape de build à chaque publication, deux paquets à monter ensemble chez un hôte Next. Écarté par Alexis le 2026-12-07 : l'hôte transpile ([moteur hors de Next](moteur-hors-next.md)).
+- **Publier du JavaScript compilé, ou découper le paquet en un moteur et des écrans**, pour un hôte sans Next : une étape de build à chaque publication, deux paquets à monter ensemble chez un hôte Next. Écarté par Alexis le 2026-12-07, validé par JB le 2026-12-17 : l'hôte transpile ([moteur hors de Next](moteur-hors-next.md)). **Condition de réexamen** du JavaScript compilé, dans un seul paquet : un hôte ne peut ni lancer `tsx` ni transpiler le paquet par son bundler, ou les sources du paquet échouent sous un réglage TypeScript courant chez un hôte. Le découpage n'est pas rouvert pour autant : les deux paquets à monter ensemble sont son coût, pas celui de la compilation.
 - **Paquet non publié, copié dans chaque ERP** : copie qui diverge, plus de pull request Renovate. Écarté (ADR-010).
 - **Un seul dépôt pour le paquet et le SaaS** : le SaaS porte des réglages et un outillage propres à son hébergement, et sa CI des secrets de déploiement. Écarté (ADR-010).
 - **Purge de l'historique de l'ancien dépôt** : écartée au profit de dépôts neufs partant d'un arbre nettoyé (D96).
@@ -114,5 +114,6 @@ Aucune à ce jour.
 - 2026-10-01 : une migration préalable à la ligne de base charge `pg_trgm` pour `supabase db push` (M93), poussée une fois avec `--include-all` par un hôte installé ; garde `pg-trgm-parameter-before-load` de `check:migrations` — décidé par JB (source : session de travail du 2026-10-01).
 - 2026-11-19 : une version se publie à la fusion de sa pull request de version (vers `main` ou `release/x.y.z`), approuvée par JB ou par Alexis, chacun approuvant les versions de l'autre, contournement par Alexis seul en cas de blocage, tracé et motivé sur la pull request ; contrôles de contenu joués sur la pull request puis avant le tag ; la CI pose le tag `v<version>` sur le commit de fusion puis publie dans le même workflow ; l'auteur d'une version corrective reporte sa section du CHANGELOG sur `main` ; plus de tag manuel réservé à une seule personne, la 1.8.1 en est la dernière exception — décidé par Alexis, relu par JB (révise ADR-010).
 - 2026-11-26 : les lignes du CHANGELOG du paquet s'écrivent par fragments (`packages/plateforme/changelog.d/AAAA-MM-JJ-<sujet>.md`), versés dans la section de la version par la pull request de version (`pnpm changelog:version`) ; le tag est refusé si un fragment ou une ligne sous `## Unreleased` reste — décidé par JB (source : session du 2026-11-26, conflits répétés sur `## Unreleased`).
-- 2026-12-07 : le paquet reste publié en TypeScript d'un seul tenant ; un hôte sans Next charge le moteur sous `tsx` ou un bundler, et peut appliquer les migrations par `oto-platform migrations apply` — décidé par Alexis (source : plan du 2026-12-07), à relire par JB.
+- 2026-12-07 : le paquet reste publié en TypeScript d'un seul tenant ; un hôte sans Next charge le moteur sous `tsx` ou un bundler, et peut appliquer les migrations par `oto-platform migrations apply` — décidé par Alexis (source : plan du 2026-12-07), relu par JB.
+- 2026-12-17 : publication en TypeScript acceptée, avec une condition de réexamen du JavaScript compilé, dans un seul paquet — décidé par JB (source : relecture du 2026-12-17).
 - 2026-12-29 : le contrôle de version calcule le point où la pull request part, au lieu de lire la base annoncée par GitHub — à relire par un mainteneur (source : contrôle « Version pull request » rouge sur des pull requests qui ne montaient pas la version, après la 3.6.0).
