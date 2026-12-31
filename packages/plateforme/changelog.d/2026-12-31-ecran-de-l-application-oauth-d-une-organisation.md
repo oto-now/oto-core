@@ -1,0 +1,4 @@
+### Hosts
+- Connectors screen: an administrator of an organisation registers, replaces and removes its OAuth application at a provider (client id, secret, and the login address for a provider that has one per organisation). Read `orgOauthApplications(db, identity, { origin })` in your page and pass it as `applicationsDeLOrganisation` in the data of `EcranConnecteurs`; without it the screen shows nothing of it. A screen of yours keeps working.
+- API: `POST` and `DELETE /api/platform/admin/oauth-applications/<provider>`; `POST` takes `{ client_id, client_secret, bound_to, address? }` and both answer `{ application }`, `null` once nothing is left to show. The journal keeps the provider alone.
+- Connections: a member whose connection is refused because the application is missing or must be entered again now reads the names of the administrators.

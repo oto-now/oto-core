@@ -6,12 +6,15 @@
 // `GET` et `POST admin/connector-seats/<nom>`, `DELETE admin/connector-seats/<nom>/<personne>` : les sièges désignés d'un
 // connecteur à clé de l'hôte, par `listConnectorSeats`, `assignConnectorSeat` et `removeConnectorSeat`, qui décident du
 // droit (administrateur) et de la limite (`host_seats_max`). `POST` et `DELETE admin/connector-applications/<clé>` :
-// l'application OAuth d'un connecteur privé, par `setConnectorApplication` et `removeConnectorApplication` ; le secret
-// n'est ni rendu ni journalisé.
+// l'application OAuth d'un connecteur privé, par `setConnectorApplication` et `removeConnectorApplication`. `POST` et
+// `DELETE admin/oauth-applications/<tiers>` : l'application OAuth de l'organisation chez un tiers, par
+// `setOrgOauthApplication` et `removeOrgOauthApplication`. Aucun secret n'est rendu ni journalisé.
 import { connectorRefSchema } from "../../schemas"
+import { orgOauthApplicationRefSchema } from "../../schemas/connector-opening"
 import type { PlatformDb } from "../../server/db"
 import { activateConnectorGesture, deactivateConnector } from "../../server/connectors/activations"
 import { activationPage } from "../../server/connectors/connect-link"
+import { orgOauthApplications, removeOrgOauthApplication, setOrgOauthApplication } from "../../server/connectors/org-application-admin"
 import { probeConnector } from "../../server/connectors/probe"
 import { assignConnectorSeat, listConnectorSeats, removeConnectorSeat } from "../../server/connectors/seats"
 import { PlatformError } from "../../server/errors"
@@ -147,5 +150,46 @@ export const connectorApplicationRemovalRoute: Route = {
   async handle({ db, identity, params, origin }) {
     await removeConnectorApplication(db, identity, { connector: params[1] })
     return { status: 200, data: { application: await applicationOf(db, identity, params[1], origin) }, journal: { target: params[1] } }
+  },
+}
+
+const ORG_APPLICATIONS = { 0: "oauth-applications" } as const
+
+/** La cible du journal : le tiers nommé par l'adresse, s'il en a la forme. */
+function providerOrNull({ params }: { params: string[] }): string | null {
+  const parsed = orgOauthApplicationRefSchema.safeParse({ provider: params[1] })
+  return parsed.success ? parsed.data.provider : null
+}
+
+/** L'application de l'organisation chez ce tiers, telle que l'écran la relit ; `null` : plus rien à en montrer. */
+async function orgApplicationOf(db: PlatformDb, identity: Identity, provider: string, origin: string) {
+  return (await orgOauthApplications(db, identity, { origin })).find((item) => item.provider === provider) ?? null
+}
+
+/**
+ * Pose l'application OAuth de l'organisation chez un tiers, ou en remplace le secret, `{ client_id, client_secret,
+ * bound_to, address? }`, pour un administrateur : `200 { application }`. Le journal ne garde que le tiers : ni le client, ni
+ * le secret, ni l'adresse, ni la liaison.
+ */
+export const orgApplicationRoute: Route = {
+  params: 2,
+  fixed: ORG_APPLICATIONS,
+  target: providerOrNull,
+  journalArgs: (request) => ({ provider: providerOrNull(request) }),
+  async handle({ db, identity, params, body, origin }) {
+    await setOrgOauthApplication(db, identity, isJsonObject(body) ? { ...body, provider: params[1] } : body)
+    return { status: 200, data: { application: await orgApplicationOf(db, identity, params[1], origin) }, journal: { target: params[1] } }
+  },
+}
+
+/** Retire l'application OAuth de l'organisation chez un tiers, pour un administrateur : `200 { application }`. */
+export const orgApplicationRemovalRoute: Route = {
+  params: 2,
+  fixed: ORG_APPLICATIONS,
+  target: providerOrNull,
+  journalArgs: (request) => ({ provider: providerOrNull(request) }),
+  async handle({ db, identity, params, origin }) {
+    await removeOrgOauthApplication(db, identity, { provider: params[1] })
+    return { status: 200, data: { application: await orgApplicationOf(db, identity, params[1], origin) }, journal: { target: params[1] } }
   },
 }

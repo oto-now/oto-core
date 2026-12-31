@@ -16,6 +16,7 @@ import {
   orgConnectorApplications,
   orgConnectorSeats,
   orgLimitsView,
+  orgOauthApplications,
   platformPrivateConnectors,
   type Identity,
   type PlatformDb,
@@ -43,7 +44,7 @@ import { ADRESSES } from "../adresses"
 // (`listUnsharedAccounts`), à débrancher. Les sièges des services payés par l'application (`orgConnectorSeats`) se lisent
 // pour tout membre : le service rend à l'administrateur les sièges, au membre le sien ; de même l'application OAuth des
 // connecteurs privés (`orgConnectorApplications`), vide pour un membre, avec l'adresse de retour à déclarer chez le tiers,
-// tirée de l'adresse publique de la requête. L'équipe plateforme seule lit aussi les connecteurs personnalisés de
+// tirée de l'adresse publique de la requête, et celle de l'organisation chez un tiers (`orgOauthApplications`), de même. L'équipe plateforme seule lit aussi les connecteurs personnalisés de
 // l'organisation (`platformPrivateConnectors`, `null` pour tout autre), ce qui lui ouvre leur création à l'écran. Chaque
 // service redécide son droit ; tout se lit avec le jeton de la session.
 // L'écran écrit par `/api/platform/admin/*`, partages compris (`admin/account-rules`), et connecte un compte à
@@ -72,11 +73,11 @@ async function administration(db: PlatformDb, identity: Identity, connectors: Do
 }
 
 async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): Promise<DonneesDesConnecteurs> {
-  // Dix lectures indépendantes, en parallèle (`performance-patterns.md § Data Fetching Performance`). L'annuaire sert au
+  // Onze lectures indépendantes, en parallèle (`performance-patterns.md § Data Fetching Performance`). L'annuaire sert au
   // partage, dans le détail comme dans la fiche d'ajout (« Qui pourra s'en servir »), et à l'attribution d'un siège ; les
   // formulaires comprennent ceux des connecteurs privés de l'organisation. Les sièges lisent les capacités de l'hôte : leur
   // panne ne retire que leur bloc, comme celle des capacités sur l'écran Équipes, dite au journal du serveur.
-  const [accounts, connectors, teams, proprietaires, members, formulaires, sieges, applications, personnalises, limites] = await Promise.all([
+  const [accounts, connectors, teams, proprietaires, members, formulaires, sieges, applications, applicationsDeLOrganisation, personnalises, limites] = await Promise.all([
     listOrgAccounts(db, identity),
     listConnectorsForOrg(db, identity),
     listTeams(db, identity),
@@ -88,6 +89,7 @@ async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): 
       return undefined
     }),
     getRequestOrigin().then((origin) => orgConnectorApplications(db, identity, { origin })),
+    getRequestOrigin().then((origin) => orgOauthApplications(db, identity, { origin })),
     platformPrivateConnectors(db, identity),
     // Les capacités, comme sur l'écran Équipes : leur panne ne grise rien, le service refuse quand même.
     orgLimitsView(db, identity).catch(() => undefined),
@@ -111,6 +113,7 @@ async function lire(db: PlatformDb, identity: Identity, ouvert: string | null): 
     organisation: identity.org.name,
     sieges,
     applications,
+    applicationsDeLOrganisation,
     jamaisPartages,
     personnalises,
   }
