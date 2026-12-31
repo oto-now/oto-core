@@ -40,7 +40,7 @@ const FILE_PATH = new RegExp(`^${FILE_ADDRESS}/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[
 export const fileOfAddress = (address: string): string | null => FILE_PATH.exec(address)?.[1].toLowerCase() ?? null
 
 /** Une adresse écrite : un fichier, ou une adresse `https` sous la forme que `URL` rend, jamais ouverte. */
-function addressTarget(text: string): SourceTarget | SourceProblem {
+export function addressTarget(text: string): Exclude<SourceTarget, { kind: "page" }> | SourceProblem {
   const file = fileOfAddress(text)
   if (file) return { kind: "file", id: file }
   if (/\s/.test(text) || !/^[a-z][a-z0-9+.-]*:/i.test(text)) return UNREADABLE
@@ -78,6 +78,9 @@ function isDay(date: string): boolean {
   return !date.startsWith("0000") && !Number.isNaN(instant.getTime()) && instant.toISOString().startsWith(date)
 }
 
+/** Un caractère qu'une entrée, sur une ligne, ne porte pas. */
+const BREAKS_LINE = /[\p{Cc}\p{Zl}\p{Zp}]/u
+
 /** ` (2026-12-10)` : la date qui finit une entrée, espace compris. */
 const DATE_CHARS = 13
 
@@ -88,7 +91,7 @@ const DATE_CHARS = 13
  */
 export function readSource(text: string): SourceEntry | SourceProblem {
   const written = text.trim()
-  if (/[\p{Cc}\p{Zl}\p{Zp}]/u.test(written)) return UNREADABLE
+  if (BREAKS_LINE.test(written)) return UNREADABLE
   const remove = written.startsWith("remove ")
   const whole = remove ? written.slice("remove ".length).trim() : written
   const dated = /^\s\((\d{4}-\d{2}-\d{2})\)$/.exec(whole.slice(-DATE_CHARS))
@@ -102,12 +105,16 @@ export function readSource(text: string): SourceEntry | SourceProblem {
 const addressOf = (target: Exclude<SourceTarget, { kind: "page" }>): string => (target.kind === "file" ? `${FILE_ADDRESS}/${target.id}` : target.url)
 
 /**
- * Une source dans la forme que `readSource` relit, sans guillemets : celle qui la réécrit. Un titre de page qui porte `]` ne
- * tient pas dans un lien : la page se rend alors par son seul chemin.
+ * Une source dans la forme que `readSource` relit, sans guillemets : celle qui la réécrit. Un nom du jour qui n'y tient pas
+ * (un titre de page qui porte `]`, un retour à la ligne, un nom de fichier qui porte `](https://`) ne se rend pas : la cible seule se relit.
  */
-export function renderSource({ target, label, date }: Source): string {
+export function renderSource({ target, label: name, date }: Source): string {
+  const label = name !== null && BREAKS_LINE.test(name) ? null : name
   const day = date === null ? "" : ` (${date})`
-  if (target.kind !== "page") return `${label === null ? addressOf(target) : `[${label}](${addressOf(target)})`}${day}`
+  if (target.kind !== "page") {
+    const named = `[${label}](${addressOf(target)})`
+    return `${label !== null && addressStart(named) === label.length + 1 ? named : addressOf(target)}${day}`
+  }
   const link = `${target.path}${target.key === null ? "" : `#${target.key}`}`
   return `[[${link}${label === null || label.includes("]") ? "" : `|${label}`}]]${day}`
 }

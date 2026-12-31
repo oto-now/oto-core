@@ -354,6 +354,6 @@ describe("ModaleDHistorique", () => {
       supprimes: resumeDeLaVersion({ ...RIEN, deleted: 2 }, "page"),
       rien: resumeDeLaVersion(RIEN, "page"),
     }
-    expect(cas).toEqual({ cree: "Procédure créée", section: "Section Possible ajoutée", titre: "Titre modifié, 1 bloc modifié", supprimes: "2 blocs supprimés", rien: "Aucun changement" })
+    expect(cas).toEqual({ cree: "Procédure créée", section: "Section Possible ajoutée", titre: "Titre modifié, 1 bloc modifié", supprimes: "2 blocs supprimés", rien: "Aucun changement du texte" })
   })
 })

@@ -1,6 +1,6 @@
 # Sources d'une page
 
-- **Statut** : validé avec Alexis le 31/12/2026, réalisé en base et à l'écriture par `write`
+- **Statut** : validé avec Alexis le 31/12/2026, réalisé en base, à l'écriture par `write` et à la lecture par `read`
 - **Dernière révision** : 2026-12-31
 
 ## Résumé
@@ -93,7 +93,7 @@ cited as source by (2): decisions/budget_2027 — Budget 2027 · projets/budget/
 ```
 
 - Une source se rend dans la forme qui la réécrit, au chemin courant de la page. Sans libellé, son nom est le titre de la page ou le nom du fichier, lus à cet instant.
-- En champs : `sources` (`kind`, puis `path` et `key`, `file` ou `url`, `name`, `date`), `sources_hidden`, `cited_as_source_by`, `cited_as_source_by_total`. Les deux listes rejoignent celles que `read` raccourcit sous son plafond (`fitted`).
+- En champs : `sources` (`kind`, puis `path` et `key`, `file` ou `url`, `name`, `date`), `sources_hidden`, `cited_as_source_by`, `cited_as_source_by_total`. Les deux listes rejoignent celles que `read` raccourcit sous son plafond (`fitted`). Quand l'en-tête d'une page lue en parties ne laisserait pas 5 000 caractères à son texte, les deux lignes passent, entières, à la fin de ce texte, et l'en-tête le dit.
 - `citation.cited_by`, fonction de lecture servie par `read` et par `call`, prend un seul de `{path}`, `{file}` ou `{url}`. Elle rend les pages publiées qui citent la cible et que l'appelant lit, chacune une fois, triées par chemin, et leur total : 200 par réponse, moins si les chemins sont longs, puis `continue_from`, comme `node.tree`. Une page ou un fichier inconnu ou illisible donne le même `not_found`. Une adresse n'est jamais inconnue : si aucune page lisible ne la cite, la liste est vide, qu'une page cachée la cite ou non. Les niveaux des liens entrants et des pages citantes se lisent en un seul lot ; aucun plafond, « plus de N » révélerait des pages cachées. Le droit se juge sur toutes les pages citantes avant de couper : environ 3 s pour 10 000, contre 2 s pour autant de `links in` (base locale, données inventées).
 
 À l'écran, une rangée « Sources » sous le titre ouvre la page, le fichier ou l'adresse, avec sa date. Les sources qu'on ne lit pas y tiennent en une mention sans lien, « 1 source non accessible ». Le pied de page gagne « Cité comme source par », à côté de « Cité dans ».
@@ -142,7 +142,7 @@ Un auteur peut toujours recopier dans le corps ou dans le libellé d'une adresse
 
 ## Écart avec le code
 
-La base est réalisée (`20261231140000`) : la table, ses droits, ses deux fonctions, le cycle du brouillon, la duplication, l'export et l'import d'une organisation. L'écriture par `write` et `node.write_many` l'est aussi : la clé, ses refus, l'avertissement à l'auteur, le masquage au journal et les textes servis. Le reste ne l'est pas : ni les affichages, ni `citation.cited_by`, ni l'import d'un `.md`, ni `node.export_tree`, ni le nombre dit à l'auteur d'une copie, ni les nouvelles phrases de l'historique et de `since_revision`.
+La base est réalisée (`20261231140000`) : la table, ses droits, ses deux fonctions, le cycle du brouillon, la duplication, l'export et l'import d'une organisation. L'écriture par `write` et `node.write_many` l'est aussi : la clé, ses refus, l'avertissement à l'auteur, le masquage au journal et les textes servis. La lecture l'est enfin : les lignes et les champs de `read`, `citation.cited_by`, les phrases de l'historique et de `since_revision`, et le nombre de sources non lues d'une copie, rendu par l'API (`sources_hidden` de `POST nodes/duplicate`). Le reste ne l'est pas : ni l'écran, qui ne montre pas encore ce nombre, ni l'import d'un `.md`, ni les sources dans `node.export_tree`, dont le rapport dit seulement qu'elles ne voyagent pas encore.
 
 ## Questions ouvertes
 

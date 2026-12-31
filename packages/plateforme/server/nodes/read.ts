@@ -106,7 +106,7 @@ type Context = {
   parent: { path: string; title: string } | null
   children: Pick<Family, "children" | "total">
   draft: (DraftRow & { savedAt: string }) | null
-  /** Liens sortants et entrants de l'en-tête (E03-S07 AC4) ; ancien chemin par lequel le nœud a été lu (AC7). */
+  /** Liens sortants et entrants de l'en-tête (E03-S07 AC4), sources et pages qui la citent ; ancien chemin par lequel le nœud a été lu (AC7). */
   links: Awaited<ReturnType<typeof linkHeader>>
   movedFrom: string | null
   /** Les fils de commentaires ouverts du nœud, tels que l'appelant les lit. */
@@ -115,7 +115,7 @@ type Context = {
   origin: OriginView | null
 }
 
-async function contextOf(db: PlatformDb, identity: Identity, found: FoundNode): Promise<Context> {
+async function contextOf(db: PlatformDb, identity: Identity, found: FoundNode, state: "published" | "draft"): Promise<Context> {
   const { node, level } = found
   const writer = level >= ACCESS_LEVELS.write
   const [{ owner, origin }, { parent, ...children }, draft, links, threads] = await Promise.all([
@@ -123,7 +123,7 @@ async function contextOf(db: PlatformDb, identity: Identity, found: FoundNode): 
     familyOf(db, identity, node),
     // Le brouillon ne se lit qu'à partir du niveau 2, décidé ici avant toute lecture (N35, H123).
     writer ? loadDraft(db, node.id) : Promise.resolve(null),
-    linkHeader(db, identity, node),
+    linkHeader(db, identity, node, state),
     openThreads(db, identity, { id: node.id, path: node.path, kind: node.kind, level }),
   ])
   // Qui écrit la page se nomme aussi à qui ne fait que la lire, quand un fil y attend un assistant (`commentsText`).
@@ -184,13 +184,13 @@ export async function readNode(db: PlatformDb, identity: Identity, input: ReadNo
     const who = owner ? await describeOwner(db, identity, owner) : "its writers"
     throw new PlatformError("forbidden", `Drafts of ${found.node.path} are shown to its writers: ${who}. Read the published revision without draft.`)
   }
-  const context = await contextOf(db, identity, found)
   const draftMode = input.draft === true
+  const context = await contextOf(db, identity, found, draftMode ? "draft" : "published")
   // Les fils ouverts suivent le corps d'une lecture entière ou d'un plan servi d'office ; avec une section, un plan demandé
   // ou un écart, la ligne d'en-tête seule.
   const whole = input.section === undefined && input.outline !== true && input.since_revision === undefined
   const comments = commentsLine(context.threads, { served: whole, prefix, path: context.node.path })
-  const header = headerLines({
+  const headerWith = (cited: string[]) => [...headerLines({
     node: context.node,
     level: context.level,
     prefix,
@@ -204,13 +204,14 @@ export async function readNode(db: PlatformDb, identity: Identity, input: ReadNo
     draftMode: draftMode && context.draft !== null,
     moved: found.movedFrom && found.movedAt ? movedNotice(found.movedFrom, found.node, found.movedAt) : null,
     origin: context.origin === null ? null : originLine(context.origin),
-    links: context.links.lines,
-  })
+    links: [...context.links.lines, ...cited],
+  }), ...(comments === null ? [] : [comments])].join("\n")
   const body = await servedOf(db, identity, { input, context, prefix, draftMode, fileRoute: fileRouteOf(options.origin) })
   const served = whole ? withComments(body, context, prefix) : body
   const data = dataOf(context, served, input)
+  const { cited } = context.links
   const nextActions = context.level >= ACCESS_LEVELS.write ? [`${prefix}_write`] : []
-  const { output, rest } = pageOf({ input, node: context.node, prefix, header: [...header, ...(comments === null ? [] : [comments])].join("\n"), served, data, nextActions, teamId: context.owner.teamId })
+  const { output, rest } = pageOf({ input, node: context.node, prefix, header: headerWith(cited), ...(cited.length === 0 ? {} : { cited: { lines: cited, headerWith } }), served, data, nextActions, teamId: context.owner.teamId })
   // Les fils que cette partie porte jusqu'au bout sont lus par l'assistant de l'appelant, la personne les gardant non lus.
   if (whole) await recordAssistantReads(db, identity, threadsEndingIn({ text: output.text, rest }, context.threads, { prefix, path: context.node.path }))
   // Un tableau sert sa description, sans bloc : `served.blocks` est vide, aucune vue.

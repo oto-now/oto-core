@@ -111,7 +111,7 @@ export function resumeDeLaVersion(resume: HistorySummary, genre: NodeKind): stri
             ? [blocs(touches, "déplacé")]
             : [blocs(touches, "modifié")]
   const parts = [...entete, ...corps]
-  return parts.length > 0 ? parts.join(", ") : "Aucun changement"
+  return parts.length > 0 ? parts.join(", ") : "Aucun changement du texte"
 }
 
 /**

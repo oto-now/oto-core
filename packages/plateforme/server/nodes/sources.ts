@@ -1,12 +1,13 @@
 // Les sources qu'une écriture de `write` pose ou retire (`docs/conception/sources-d-une-page.md` § Écrire) : les entrées de
 // `sources:` (`schemas/sources.ts`) résolues, jugées par les droits du service en un lot, refusées par leur rang avant toute
 // écriture, puis passées à `set_citations`, qui rejuge tout dans la transaction du brouillon ; et ce que la réponse en dit.
+// Les mêmes sources lues par `read` (`citedByPage`, `readableSources`) et comptées pour l'auteur d'une copie (`hiddenSources`).
 // Une source que l'appelant ne lit pas ne sort d'ici que par un nombre ; `id` et `position` d'une ligne n'en sortent jamais.
 import { chars } from "../../schemas/blocks"
 import { normalizeHost } from "../../schemas/link-origin"
 import { LABEL_MAX } from "../../schemas/link-syntax"
 import { fileOfAddress, renderSource, type Source, type SourceEntry, type SourceTarget } from "../../schemas/sources"
-import { ACCESS_LEVELS, nodeLevels, nodesReaders } from "../access"
+import { ACCESS_LEVELS, nodeLevels, nodesReaders, type AccessLevel } from "../access"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import { withoutInvisible } from "../files/readers/invisible"
@@ -47,35 +48,33 @@ const keyOf = ({ node_id, key, file_id, url }: Columns): string => JSON.stringif
 
 const given = (values: Record<string, string | null>): SetEntry => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null))
 
+/** Les domaines de l'organisation. */
+export async function orgHosts(sql: Tx, orgId: string): Promise<Set<string>> {
+  const domains = await sql<{ host: string }[]>`select host from platform.org_domains where org_id = ${orgId}`
+  return new Set(domains.map((row) => row.host))
+}
+
+/** Une adresse d'un domaine de l'organisation : le fichier qu'elle sert, `null` si elle n'en sert pas ; `undefined` pour toute autre adresse. */
+export function orgFileOf(address: string, hosts: ReadonlySet<string>): string | null | undefined {
+  const url = new URL(address)
+  if (!hosts.has(normalizeHost(url.hostname) ?? "")) return undefined
+  return url.search === "" && url.hash === "" ? fileOfAddress(url.pathname) : null
+}
+
 /**
  * Une adresse d'un domaine de l'organisation échapperait aux droits de ce qu'elle montre : seule celle d'un fichier,
  * `https://<domaine>/f/<id>`, est lue, comme ce fichier ; toute autre est refusée.
  */
 function withinOrg(entry: SourceEntry, rank: number, hosts: ReadonlySet<string>): SourceEntry {
   if (entry.target.kind !== "url") return entry
-  const url = new URL(entry.target.url)
-  if (!hosts.has(normalizeHost(url.hostname) ?? "")) return entry
-  const id = url.search === "" && url.hash === "" ? fileOfAddress(url.pathname) : null
+  const id = orgFileOf(entry.target.url, hosts)
+  if (id === undefined) return entry
   if (id === null) throw refused(`Source ${rank} is an address of this organisation: cite its page as [[path]], or its file as /f/<id>.`)
   return { ...entry, target: { kind: "file", id } }
 }
 
 type FileRow = { id: string; node_id: string | null; name: string; status: string }
 type CitedRow = Columns & { label: string | null; date: string | null; path: string | null; title: string | null; file_name: string | null; holder: string | null }
-
-/** Les lignes que la base rend à l'appelant, dans l'ordre, et le nombre de celles qu'elle lui tait. */
-async function currentRows(sql: Tx, node: NodeRow, state: "published" | "draft"): Promise<{ rows: CitedRow[]; hidden: number }> {
-  const rows = await sql<CitedRow[]>`
-    select c.target_node_id as node_id, c.target_key as key, c.target_file_id as file_id, c.target_url as url, c.label,
-           to_char(c.dated_on, 'YYYY-MM-DD') as date, n.path, n.title, f.name as file_name, coalesce(c.target_node_id, f.node_id) as holder
-      from platform.citations c
-      left join platform.nodes n on n.id = c.target_node_id
-      left join platform.files f on f.id = c.target_file_id
-     where c.org_id = ${node.org_id} and c.node_id = ${node.id} and c.state = ${state}
-     order by c.position`
-  const [count] = await sql<{ hidden: number }[]>`select platform.hidden_citations(${node.id}, ${state}) as hidden`
-  return { rows, hidden: count?.hidden ?? 0 }
-}
 
 /** Une ligne lue, dans la forme servie ; sans libellé, le nom du jour de sa cible. */
 function citedOf(row: CitedRow): Cited & { label: string | null } {
@@ -84,20 +83,66 @@ function citedOf(row: CitedRow): Cited & { label: string | null } {
   return { columns: { node_id, key, file_id, url }, holder, label, source: { target, label: label ?? row.title ?? row.file_name, date } }
 }
 
+/** Les sources que la base rend à l'appelant, dans l'ordre, et le nombre de celles qu'elle lui tait. */
+export type CitedSources = { sources: (Cited & { label: string | null })[]; hidden: number }
+
+type PageFacts = { rows: CitedRow[]; hidden: number; links: { target_path: string; target_key: string | null }[] }
+
+/**
+ * Ce qu'une page cite : ses sources dans l'état donné (aucune pour `null`) et, demandés, ses liens publiés. Une seule
+ * instruction : `read` d'une page sans source ne coûte aucune requête de plus.
+ */
+export async function citedByPage(sql: Tx, node: { id: string; org_id: string }, of: { state: "published" | "draft" | null; links: boolean }): Promise<CitedSources & Pick<PageFacts, "links">> {
+  const [facts] = await sql<PageFacts[]>`
+    select (select coalesce(json_agg(json_build_object(
+                     'node_id', c.target_node_id, 'key', c.target_key, 'file_id', c.target_file_id, 'url', c.target_url, 'label', c.label,
+                     'date', to_char(c.dated_on, 'YYYY-MM-DD'), 'path', n.path, 'title', n.title, 'file_name', f.name,
+                     'holder', coalesce(c.target_node_id, f.node_id)) order by c.position), '[]')
+              from platform.citations c
+              left join platform.nodes n on n.id = c.target_node_id
+              left join platform.files f on f.id = c.target_file_id
+             where c.org_id = ${node.org_id} and c.node_id = ${node.id} and c.state = ${of.state}) as rows,
+           platform.hidden_citations(${node.id}, ${of.state}) as hidden,
+           (select coalesce(json_agg(json_build_object('target_path', l.target_path, 'target_key', l.target_key)), '[]')
+              from platform.links l where ${of.links} and l.org_id = ${node.org_id} and l.source_node_id = ${node.id}) as links`
+  return { sources: (facts?.rows ?? []).map(citedOf), hidden: facts?.hidden ?? 0, links: facts?.links ?? [] }
+}
+
+/** La page qui porte une source se lit ; une adresse n'en a pas. Un filtre de liste compare `nodeLevels` à 1 seulement (`security-patterns.md § Droits dans le service`). */
+const readsHolder = (levels: ReadonlyMap<string, AccessLevel>, holder: string | null): boolean => holder === null || (levels.get(holder) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read
+
+/** Les sources que le service laisse lire, sur les niveaux des pages qui les portent ; les autres rejoignent le nombre. */
+export function readableSources({ sources, hidden }: CitedSources, levels: ReadonlyMap<string, AccessLevel>): CitedSources {
+  const readable = sources.filter((source) => readsHolder(levels, source.holder))
+  return { sources: readable, hidden: hidden + sources.length - readable.length }
+}
+
+/** Le nombre de sources publiées de ces pages que l'appelant ne lit pas : ce qu'on dit à l'auteur d'une copie. */
+export async function hiddenSources(db: PlatformDb, identity: Identity, nodeIds: readonly string[]): Promise<number> {
+  const ids = [...nodeIds]
+  const [facts] = await inTransaction(db, "sources: hidden", (sql) => sql<{ hidden: number; holders: string[] }[]>`
+    select (select coalesce(sum(platform.hidden_citations(id, 'published')), 0)::int from unnest(${ids}::uuid[]) as id) as hidden,
+           (select coalesce(json_agg(coalesce(c.target_node_id, f.node_id)), '[]')
+              from platform.citations c left join platform.files f on f.id = c.target_file_id
+             where c.org_id = ${identity.org.id} and c.node_id = any(${ids}::uuid[]) and c.state = 'published' and c.target_url is null) as holders`)
+  const holders = facts?.holders ?? []
+  const levels = await nodeLevels(db, identity, [...new Set(holders)])
+  return (facts?.hidden ?? 0) + holders.filter((holder) => !readsHolder(levels, holder)).length
+}
+
 /** Ce que les entrées désignent, lu en une transaction, avant les droits. */
 async function readFacts(db: PlatformDb, identity: Identity, request: { node: NodeRow; state: "published" | "draft" | null; entries: readonly SourceEntry[] }) {
   const org = identity.org.id
   return inTransaction(db, "sources: targets", async (sql) => {
     const addressed = request.entries.some((entry) => entry.target.kind === "url")
-    const domains = addressed ? await sql<{ host: string }[]>`select host from platform.org_domains where org_id = ${org}` : []
-    const hosts = new Set(domains.map((row) => row.host))
+    const hosts = addressed ? await orgHosts(sql, org) : new Set<string>()
     const entries = request.entries.map((entry, index) => withinOrg(entry, index + 1, hosts))
     const paths = entries.flatMap(({ target }) => (target.kind === "page" ? [target.path] : []))
     const ids = entries.flatMap(({ target }) => (target.kind === "file" ? [target.id] : []))
     const places = await nodesAt(sql, org, [...new Set(paths)])
     const files = ids.length === 0 ? [] : await sql<FileRow[]>`select id, node_id, name, status from platform.files where org_id = ${org} and id = any(${ids}::uuid[])`
-    const current = request.state ? await currentRows(sql, request.node, request.state) : { rows: [], hidden: 0 }
-    return { entries, places, files: new Map(files.map((file) => [file.id, file])), current: current.rows.map(citedOf), hidden: current.hidden }
+    const current = request.state ? await citedByPage(sql, request.node, { state: request.state, links: false }) : { sources: [], hidden: 0 }
+    return { entries, places, files: new Map(files.map((file) => [file.id, file])), current }
   })
 }
 
@@ -166,12 +211,10 @@ async function warningsOf(db: PlatformDb, identity: Identity, node: NodeRow, set
 export async function prepareSources(db: PlatformDb, identity: Identity, request: { node: NodeRow; state: "published" | "draft" | null; entries: readonly SourceEntry[] }): Promise<PreparedSources> {
   const { node } = request
   const facts = await readFacts(db, identity, request)
-  const holders = [...[...facts.places.values()].map((place) => place.node.id), ...[...facts.files.values()].map((file) => file.node_id), ...facts.current.map((row) => row.holder)]
+  const holders = [...[...facts.places.values()].map((place) => place.node.id), ...[...facts.files.values()].map((file) => file.node_id), ...facts.current.sources.map((row) => row.holder)]
   const levels = await nodeLevels(db, identity, [...new Set(holders.filter((id) => id !== null))])
-  // Un filtre de liste compare `nodeLevels` à 1 seulement (`security-patterns.md § Droits dans le service`).
-  const reads = (holder: string | null) => holder === null || (levels.get(holder) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read
-  const current = facts.current.filter((row) => reads(row.holder))
-  const hidden = facts.hidden + facts.current.length - current.length
+  const reads = (holder: string | null) => readsHolder(levels, holder)
+  const { sources: current, hidden } = readableSources(facts.current, levels)
   const cited = new Set(current.map((row) => keyOf(row.columns)))
   const named = new Map(judged(facts, node, reads, cited).map((entry) => [keyOf(entry.columns), entry]))
   const set = [...named.values()].filter((entry) => !entry.remove)

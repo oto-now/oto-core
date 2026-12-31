@@ -420,7 +420,7 @@ describe.skipIf(!sqlConfigured)(portable("read on a real database"), { timeout: 
       expect(paul.text.slice(paul.text.indexOf("\n\nChanges from"))).toBe(`\n\n${changes}\n\nTo edit: acme_write {"path": "support/faq", "base_revision": 3, "ops": [...]}.`)
       expect((await read("paul", { path: "support/faq", since_revision: 3 })).text).toContain("\n\nNo change since revision 3.\n\n")
       expect((await read("paul", { path: "support/faq", since_revision: 0 })).text).toContain("Changes from revision 0 to 3 (5 added, 0 changed, 0 moved, 0 deleted):\nAt the start:\n(added)\nÉcrire")
-      expect((await read("paul", { path: "support/faq", since_revision: 2 })).text).toContain("\n\nRevisions 2 and 3 have the same content.\n\n")
+      expect((await read("paul", { path: "support/faq", since_revision: 2 })).text).toContain("\n\nRevisions 2 and 3 have the same text.\n\n")
       expect(await refusal("paul", { path: "support/faq", since_revision: 7 })).toMatchObject({
         code: "not_found",
         message: "Unknown revision 7 of support/faq. Revisions: 1, 2, 3.",

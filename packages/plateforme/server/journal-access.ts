@@ -22,7 +22,7 @@ export type Withheld = { content: ReadonlySet<number>; target: ReadonlySet<numbe
 
 const NONE: Withheld = { content: new Set(), target: new Set() }
 /** Les fonctions natives qui touchent un contenu de l'arbre. */
-const PAGE_FUNCTION = /^(comment|file|node|table|upload)(_act)?\./
+const PAGE_FUNCTION = /^(citation|comment|file|node|table|upload)(_act)?\./
 /** Les gestes sur une page dont les arguments ne portent rien de ce qui s'y écrit : la lecture suffit, comme pour un commentaire. */
 const WITHOUT_PAGE_TEXT: ReadonlySet<string> = new Set(["node.discard_draft", "node.move", "node.public_link", "node.share", "node.trash"])
 /** Les outils dont la cible est une page. */

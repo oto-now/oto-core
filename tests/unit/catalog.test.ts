@@ -133,6 +133,8 @@ describe("catalog (AC23)", () => {
       "comment.delete",
       "comment.resolve",
       "comment.mark_read",
+      // Les pages qui citent une page, un fichier ou une adresse comme source.
+      "citation.cited_by",
       // Les partages d'une équipe, calculés des droits.
       "team.shares",
       // Les membres et les équipes d'une organisation, sous le jeton de la personne qui agit.
