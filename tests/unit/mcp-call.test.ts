@@ -18,6 +18,7 @@ import { ACCOUNTS, ORG, PEOPLE, referenceTables, teamOf, TEAMS } from "../helper
 import { seedReferenceTables, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
 import { sqlConfigured, seedWithAdmin, type SeededData, portable } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 vi.mock("../../packages/plateforme/server/catalog/registry", async (importOriginal) => {
   const factory = await import("../factories/test-functions")

@@ -1,0 +1,2 @@
+### Hosts
+- The generated summary of a private space now reads « Votre espace privé. Les autres membres ne le voient pas, sauf ce que vous partagez. », and its Context « Ce que votre assistant lit à chaque conversation. »; the line above a personal Context drops the same promise. Migration `20261231120000` rewrites the summaries nobody has edited, open drafts included; dates do not move. No access changes, and the package works with or without it.

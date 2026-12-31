@@ -24,6 +24,8 @@ import { describedConnector } from "../factories/described-connector"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex, REFERENCE_PEOPLE, type ReferencePerson } from "../helpers/plateforme"
 import { createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
+import "../helpers/mail-simule"
+import { advisoryLocks } from "../helpers/verrou-consultatif"
 
 /** La migration de l'écran : description, dernier test, libellé par propriétaire, activation implicite. */
 const VERSION = "20261117220000"
@@ -208,6 +210,30 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       const enabled = await enableAccount(paul.db, paul.identity, { account_id: first.id })
       expect(enabled).toMatchObject({ id: first.id, status: "active", viewerLevel: "manage" })
       expect(said(await refusal(enableAccount(lea.db, lea.identity, { account_id: first.id })))).toMatchObject({ code: "not_found" })
+    })
+
+    it("should let one of two simultaneous creations pass at accounts_per_owner_max minus one", async () => {
+      const marc = o.people.marc.id
+      const active = async () =>
+        (await fx.admin<{ n: number }[]>`
+          select count(*)::int as n from platform.accounts
+           where org_id = ${o.org.id} and connector = ${LIVE} and owner_user_id = ${marc} and status <> 'disabled'`)[0].n
+      await personal("marc")
+      const max = (await active()) + 1
+      registerOrgLimits({ read: ({ id }) => (id === o.org.id ? { accounts_per_owner_max: max } : null) })
+      // Le verrou des limites de l'organisation (7601), tenu ici jusqu'à ce que les deux créations l'attendent : elles se croisent à coup sûr.
+      const race = await fx.admin.begin(async (sql) => {
+        await sql`select pg_catalog.pg_advisory_xact_lock(7601, pg_catalog.hashtext(${o.org.id}::text))`
+        const settled = Promise.allSettled([personal("marc"), personal("marc")])
+        await expect.poll(async () => (await advisoryLocks(fx.admin, 7601, o.org.id)).waiting, { timeout: 10_000 }).toBe(2)
+        // Dans un objet : rendue seule, la promesse serait attendue avant que la transaction ne rende le verrou.
+        return { settled }
+      })
+      const outcomes = await race.settled
+      expect(outcomes.filter((outcome) => outcome.status === "fulfilled")).toHaveLength(1)
+      const [refused] = outcomes.flatMap((outcome) => (outcome.status === "rejected" ? [outcome.reason] : []))
+      expect(said(refused)).toEqual({ code: "forbidden", details: { reason: "limit", limit: "accounts_per_owner_max", max } })
+      expect(await active()).toBe(max)
     })
   })
 

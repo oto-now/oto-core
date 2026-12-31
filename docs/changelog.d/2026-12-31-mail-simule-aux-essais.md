@@ -1,0 +1,4 @@
+## [2026-12-31] — Le connecteur `mail` simulé ne vit plus que dans les essais
+**Quoi :** `mail.create_draft` et `mail.send_draft` quittent le catalogue de toute instance. La maquette passe dans `tests/helpers/mail-simule.ts`, qui s'inscrit par `server/catalog/simulated-source.ts`, qu'aucune face n'exporte. Les exemples servis à l'assistant citent des fonctions que toute instance a, et la Démo n'a plus de compte « Mail Ventes ».
+**Pourquoi :** un assistant y voyait une seconde façon d'envoyer un mail, qui n'envoyait rien (#258).
+**Fichiers :** `packages/plateforme/server/catalog/{registry,simulated-source,contracts}.ts`, `packages/plateforme/server/connectors/modes.ts`, `packages/plateforme/server/journal-access.ts`, `packages/plateforme/mcp/{schemas,admin/tools/connector}.ts`, `scripts/demo/40-contenu.mjs`, `tests/helpers/mail-simule.ts`

@@ -31,7 +31,7 @@ import type { Identity } from "./identity"
 import { cut } from "./journal"
 import { formatCount, type DocBlock } from "./nodes/document"
 
-/** Nom d'une fonction (règle 3) : `table.rows`, `mail.create_draft`, jamais `<p>_call`. */
+/** Nom d'une fonction (règle 3) : `table.rows`, `table.write`, jamais `<p>_call`. */
 const FUNCTION_NAME = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/
 
 /** Une clé ou une valeur citée dans un problème : sur une ligne, 60 caractères au plus. */

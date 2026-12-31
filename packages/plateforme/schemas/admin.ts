@@ -46,7 +46,7 @@ export const emailSchema = z.string().trim().toLowerCase().max(254).pipe(z.email
 /** Motif d'un accès plateforme (fiche D2) : 500 caractères au plus, le check de `platform_grants.reason`. */
 const accessReasonSchema = z.string().trim().max(500)
 /** Le motif d'un accès qui s'ouvre (`create`, `grant_access`) : exigé, gardé avec la ligne datée. */
-const requiredReasonSchema = accessReasonSchema.min(1, "reason is required: why the platform team needs this access")
+const requiredReasonSchema = accessReasonSchema.min(1, "reason is required: why the platform team needs this access, as its administrators will read it")
 
 const SETTING_KEYS = ["name", "domains", "display_name", "theme", "logo_url", "routing_threshold", "routing_gap"] as const
 

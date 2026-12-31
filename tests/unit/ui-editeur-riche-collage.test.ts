@@ -23,7 +23,8 @@ afterEach(() => ouverts.splice(0).forEach((editeur) => editeur.destroy()))
 /** Un éditeur monté sur ces blocs, avec le vrai greffon du presse-papiers. */
 function monter(blocs: BlocEdite[]) {
   const annoncer = vi.fn()
-  const gestes = { joindre: vi.fn(), annoncer }
+  const proposer = vi.fn<(message: string, libelle: string, faire: () => void) => void>()
+  const gestes = { joindre: vi.fn(), annoncer, proposer }
   const greffon = Extension.create({ name: "pressePapiers", addProseMirrorPlugins: () => [pressePapiers({ current: gestes })] })
   const editeur = new Editor({ element: document.createElement("div"), content: documentDesBlocs(blocs, schemaDuDocument()).toJSON(), extensions: [...extensionsDuDocument(), greffon] })
   ouverts.push(editeur)
@@ -32,7 +33,7 @@ function monter(blocs: BlocEdite[]) {
     editeur.state.doc.forEach((noeud) => lus.push(blocDuNoeud(noeud)))
     return lus
   }
-  return { editeur, gestes, annoncer, lire }
+  return { editeur, gestes, annoncer, proposer, lire }
 }
 
 /** Un presse-papiers en mémoire : jsdom n'a pas de `DataTransfer`. */
@@ -52,14 +53,14 @@ describe("un bloc venu d'ailleurs", () => {
       { type: "callout", text: "Noté", data: { tone: "note" } },
       { type: "code", text: "x", data: { language: "call" } },
       { type: "checklist", text: null, data: { items: [{ text: "Fait", checked: true, autre: 1 }] } },
-      { type: "image", text: null, data: { src: "https://exemple.test/a.png", alt: "Plan", autre: 1 } },
+      { type: "image", text: null, data: { file_id: "f1", alt: "Plan", autre: 1 } },
     ])
     expect(vers.lire().map(({ type, data, key, id }) => ({ type, data, key, id }))).toEqual([
       { type: "callout", data: {}, key: null, id: undefined },
       { type: "callout", data: { tone: "note" }, key: null, id: undefined },
       { type: "code", data: {}, key: null, id: undefined },
       { type: "checklist", data: { items: [{ text: "Fait", checked: true }] }, key: null, id: undefined },
-      { type: "image", data: { src: "https://exemple.test/a.png", alt: "Plan" }, key: null, id: undefined },
+      { type: "image", data: { file_id: "f1", alt: "Plan" }, key: null, id: undefined },
     ])
     expect(vers.annoncer).not.toHaveBeenCalled()
   })
@@ -83,6 +84,55 @@ describe("un bloc venu d'ailleurs", () => {
     collerDesBlocs(vers, [{ type: "reference", text: null, data: { path: "ventes/offre", view: { filtre: "x" } } }])
     expect(vers.lire().find((bloc) => bloc.type === "reference")?.data).toEqual({ path: "ventes/offre" })
     expect(vers.annoncer).toHaveBeenCalledWith(EDITEUR_RICHE.vueNonCollee)
+  })
+})
+
+describe("une image ou un cadre d'un autre site", () => {
+  const image = { type: "image", text: null, data: { src: "https://exemple.test/a.png", alt: "Plan" } }
+  const cadre = { type: "embed", text: null, data: { url: "https://exemple.test/cadre" } }
+  const types = (vers: ReturnType<typeof monter>) => vers.lire().map(({ type }) => type)
+
+  it("attend une confirmation, le reste collé tout de suite", () => {
+    const vers = monter([texte("a", "")])
+    collerDesBlocs(vers, [{ type: "paragraph", text: "Suite", data: {} }, image, cadre])
+    expect(types(vers)).toEqual(["paragraph"])
+    expect(vers.proposer).toHaveBeenCalledWith(EDITEUR_RICHE.exterieursRetenus(2), EDITEUR_RICHE.collerQuandMeme, expect.any(Function))
+    vers.proposer.mock.calls[0][2]()
+    expect(types(vers)).toEqual(expect.arrayContaining(["paragraph", "image", "embed"]))
+  })
+
+  it("seule, ne colle rien avant la confirmation", () => {
+    const vers = monter([texte("a", "Début")])
+    expect(collerDesBlocs(vers, [image])).toBe(true)
+    expect(vers.lire()).toEqual([texte("a", "Début")])
+    expect(vers.proposer).toHaveBeenCalledWith(EDITEUR_RICHE.exterieursRetenus(1), EDITEUR_RICHE.collerQuandMeme, expect.any(Function))
+  })
+})
+
+describe("les caractères invisibles d'un collage", () => {
+  const cache = "a\u200Bb\u202Ec\u{E0041}d"
+
+  it("sont retirés des blocs, du HTML et du texte brut, les emojis liés et les drapeaux gardés", () => {
+    const emojis = "\u{1F468}\u200D\u{1F469} \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
+    const vers = monter([texte("a", "")])
+    collerDesBlocs(vers, [{ type: "paragraph", text: `${cache} ${emojis}`, data: {} }])
+    expect(vers.lire()[0].text).toBe(`abcd ${emojis}`)
+
+    const enHtml = monter([texte("a", "")])
+    enHtml.editeur.view.pasteHTML(`<p>${cache}</p>`)
+    expect(enHtml.lire()[0].text).toBe("abcd")
+
+    const enTexte = monter([texte("a", "")])
+    coller(enTexte.editeur.view, presse({ "text/plain": cache }), true, enTexte.gestes)
+    expect(enTexte.lire()[0].text).toBe("abcd")
+  })
+})
+
+describe("après un drapeau noir", () => {
+  it("une suite d'étiquettes qui n'est pas un drapeau de région est retirée, comme les sélecteurs en série", () => {
+    const vers = monter([texte("a", "")])
+    collerDesBlocs(vers, [{ type: "paragraph", text: "\u{1F3F4}\u{E0069}\u{E0067}\u{E006E}\u{E007F} x\uFE0F\uFE01\uFE02\u{E0100}", data: {} }])
+    expect(vers.lire()[0].text).toBe("\u{1F3F4} x\uFE0F")
   })
 })
 

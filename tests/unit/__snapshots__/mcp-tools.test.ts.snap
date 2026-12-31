@@ -177,7 +177,7 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "type": "string",
         },
         "function": {
-          "description": "Function name, e.g. table.rows or mail.create_draft.",
+          "description": "Function name, e.g. table.rows or table.write.",
           "maxLength": 100,
           "minLength": 1,
           "type": "string",

@@ -16,6 +16,7 @@ import { ORG, TEAMS } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import type { Row } from "../helpers/simulated-db"
 import { namesOf, sqlConfigured, recordDb, seedWithAdmin, type SeededData, portable } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const VENTES: TeamRef = { id: "t-ventes", slug: "ventes", name: "Ventes" }
 const SUPPORT: TeamRef = { id: "t-support", slug: "support", name: "Support" }
@@ -207,9 +208,9 @@ describe("activation hides the functions (AC4, AC22)", () => {
     const native = ["table.schema", "table.rows", "table.aggregate", "table.write", "table.claim", "table.release", "table.import", "table.delete_rows", "node.discard_draft", "node.trash", "node.move", "node.describe", "node.write_many", "node.export_tree", "node.import_tree", "node.tree", "node.check", "node.count", "node.access", "node.share", "node.public_link", "upload.link", "connector.connect", "file.keep", "job.read", "comment.list", "comment.add", "comment.edit", "comment.delete", "comment.resolve", "comment.mark_read", "team.shares", "member.list", "member.add", "member.set_teams", "member.remove", "team.create", "team.from_folder", "private_api.read", "private_api.save"]
     expect(catalogFunctions().filter((candidate) => isActive(candidate, none)).map((candidate) => candidate.name)).toEqual(native)
     expect(catalogFunctions().filter((candidate) => isActive(candidate, mail)).map((candidate) => candidate.name)).toEqual([
+      ...native,
       "mail.create_draft",
       "mail.send_draft",
-      ...native,
     ])
   })
 

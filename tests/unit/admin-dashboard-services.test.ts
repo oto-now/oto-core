@@ -16,6 +16,7 @@ import { addBlocks, contentTables, openDraftRow, ORG, OTHER_ORG } from "../helpe
 import { seedReferenceTables, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import type { Row, Tables } from "../helpers/simulated-db"
 import { namesOf, opOf, sqlConfigured, recordDb, seedWithAdmin, type SeededData, portable } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const call = (fn: string): BlockInput => ({ type: "call", text: null, data: { function: fn, args: {} } })
 

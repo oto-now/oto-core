@@ -10,7 +10,6 @@
 import { normalizeTitle } from "../../schemas"
 import { commentAdd, commentDelete, commentEdit, commentList, commentMarkRead, commentResolve } from "../comments/functions"
 import { isKeylessConnector } from "../connectors/keyless"
-import { mailCreateDraft, mailSendDraft } from "../connectors/simulated/mail"
 import { fileKeep } from "../files/keep-function"
 import { jobRead } from "../jobs/read-function"
 import { memberFunctions } from "../member-functions"
@@ -40,6 +39,7 @@ import { argumentsJsonSchema } from "./arguments"
 import { declaredConnector, declaredConnectors, type ConnectorScope } from "./connector-source"
 import type { CatalogFunction } from "./define"
 import { erpFunctions } from "./erp-source"
+import { simulatedFunctions } from "./simulated-source"
 import { hostSurface } from "./surface-source"
 import { connectorConnect } from "./connector-connect"
 import { uploadLink } from "./upload-link"
@@ -48,7 +48,7 @@ import { uploadLink } from "./upload-link"
 export const NATIVE_CONNECTOR = "table"
 
 /**
- * Catalogue de la V1 (H80) : `mail` simulé (E04-S01), lecture des tableaux (E07-S01), écriture et file
+ * Catalogue de la V1 (H80) : lecture des tableaux (E07-S01), écriture et file
  * de travail (E07-S02), import d'un CSV (E10-S01), suppression de lignes, abandon d'un brouillon et
  * corbeille (E11-S02, connecteur natif `node`) ; ERP (E08-S05) s'y ajoute ; le dépôt par lien (E10-S02 lot f, connecteur
  * `upload`, ADR-018) ; déplacement et écriture par lot (E11-S18, connecteur `node`) ; l'état d'un lot de nœuds par identifiant (`node.describe`, connecteur `node`) ; export et import d'une arborescence d'un MCP Oto à un autre (connecteur `node`) ; partage d'un nœud et lien public (1.4.13, connecteur `node`) ; garder un fichier sur une page (étape 3 du chantier « fichier », connecteur `file`) ; relever un travail en tâche de fond (fonctions longues, connecteur `job`) ; les commentaires d'une page (connecteur `comment`) ; les membres et les équipes (connecteurs `member` et `team`) ; l'adresse de la connexion d'un connecteur (`connector.connect`) ; les fonctions des connecteurs
@@ -61,16 +61,14 @@ export function catalogFunctions(): CatalogFunction[] {
 /** Les connecteurs de l'instance seule, sans connecteur privé : la vue de qui ne nomme aucune organisation. */
 export const instanceScope: ConnectorScope = { declared: declaredConnector, catalog: catalogFunctions, secretOrigin: () => null }
 
-/** Les fonctions que l'hôte inscrit lui-même : celles de l'ERP et celles de ses connecteurs décrits. */
+/** Les fonctions que l'hôte inscrit lui-même : celles de l'ERP et celles de ses connecteurs décrits ; dans les essais du paquet, celles d'un connecteur simulé aussi. */
 function hostFunctions(): CatalogFunction[] {
-  return [...erpFunctions(), ...declaredConnectors().flatMap((connector) => connector.functions)]
+  return [...erpFunctions(), ...simulatedFunctions(), ...declaredConnectors().flatMap((connector) => connector.functions)]
 }
 
 /** Les fonctions que le paquet apporte : celles qu'une déclaration d'hôte (`registerHostSurface`) nomme une à une. */
 export function packageFunctions(): CatalogFunction[] {
   return [
-    mailCreateDraft,
-    mailSendDraft,
     tableSchema,
     tableRows,
     tableAggregate,

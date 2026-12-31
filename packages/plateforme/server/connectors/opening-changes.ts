@@ -78,6 +78,9 @@ export function checkedOpening(identity: Identity, input: unknown): { connector:
   if (!applicationFamily(connector) && (application === "org" || domains)) {
     throw new PlatformError("invalid_arguments", `${label} connects only through the OAuth application of this application: open it with application host, without domains.`, { reason: "application" })
   }
+  if (applicationFamily(connector)?.login && application === "host") {
+    throw new PlatformError("invalid_arguments", `${label} connects only through the organisation's own OAuth application: open it with application org, and the domains of its people.`, { reason: "application" })
+  }
   return { connector, label, application, domains: domains ? [...new Set(domains)].sort() : null }
 }
 

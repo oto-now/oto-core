@@ -10,13 +10,11 @@
 // (`editeur-de-blocs.tsx`), la zone du document est nommée, par le nombre de blocs sélectionnés quand il y en a, que dit
 // aussi une région vivante ; elle porte un anneau quand le focus est sur une sélection de blocs (`editeur-riche.css`).
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react"
-import { undo } from "@tiptap/pm/history"
 import type { Editor } from "@tiptap/core"
 import { EditorContent, useEditor } from "@tiptap/react"
 import type { BlockView, NodeKind } from "../../../schemas"
 import type { Resultat } from "../../api/resultat"
 import { Reader } from "../../ds/react/reader"
-import { Button } from "../../ds/react/primitives"
 import { rangSous, useDepotSurLaPage } from "../editeur/depot-sur-la-page"
 import { useFileDOperations } from "../editeur/file-d-operations"
 import { IndicationDEnregistrement } from "../editeur/lignes-d-etat"
@@ -24,6 +22,7 @@ import type { CiblesDesLiens } from "../en-ligne"
 import { SELECTION } from "../libelles"
 import { Publication } from "../publication"
 import { EDITEUR_RICHE } from "./libelles"
+import { LigneDAnnonce, useAnnonce } from "./annonce"
 import { morceauDuTexteColle } from "./collage"
 import { documentDesBlocs } from "./document"
 import { extensionsDeLaVue, type GestesDeLaVue } from "./extensions-de-la-vue"
@@ -54,9 +53,6 @@ export type VueDuDocumentProps = {
   /** Une page vide dont le titre est écrit : le document prend le focus à l'ouverture (AC-g2 d'E11-S05). */
   focusALOuverture?: boolean
 }
-
-/** Dix secondes : le temps de lire l'annonce d'un geste et de l'annuler, comme dans l'éditeur actuel. */
-const DUREE_D_ANNONCE_MS = 10_000
 
 const ETAT_VIDE: EtatDeLaSynchronisation = { conflits: [], alerte: null, retenus: [], annonce: null, occupee: false }
 
@@ -129,9 +125,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   const ouvrirLeLien = useRef<(() => void) | null>(null)
   const ecrireLeLien = useRef<(() => void) | null>(null)
   const selectionVide = useRef<() => boolean>(() => true)
-  // L'annonce d'un geste sur des blocs (supprimés, déplacés, copiés), dix secondes, « Annuler » quand il se défait.
-  const [annonce, setAnnonce] = useState<{ id: number; message: string; annulable: boolean; annuler?: () => void } | null>(null)
-  const annoncer = useRef((message: string, annulable: boolean, annuler?: () => void) => setAnnonce((avant) => (message === "" ? null : { id: (avant?.id ?? 0) + 1, message, annulable: annulable || annuler !== undefined, annuler })))
+  const { annonce, annoncer, proposer, effacer } = useAnnonce()
   const [zone, setZone] = useState<HTMLDivElement | null>(null)
   const [devant, setDevant] = useState<HTMLDivElement | null>(null)
   // Les blocs composés (étape 6) : leurs atomes montés, et les gestes de l'éditeur actuel qu'ils appellent.
@@ -177,6 +171,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     gestes.collage.current = {
       joindre: (fichier, rang, image) => fichiersEtCadres.joindreLeFichier(fichier, { rang, remplacer: false }, image),
       annoncer: (message, annulable = false) => annoncer.current(message, annulable),
+      proposer: (message, libelle, faire) => proposer.current(message, libelle, faire),
     }
   })
   useDepotHorsDuTexte(zone, editor, (fichier, rang) => fichiersEtCadres.joindreLeFichier(fichier, { rang, remplacer: false }, false))
@@ -196,13 +191,6 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   })
   const nombreSelectionnes = useNombreDeBlocsSelectionnes(editor)
   const annonceDeLaSelection = nombreSelectionnes > 0 ? SELECTION.nombre(nombreSelectionnes) : ""
-  const idDeLAnnonce = annonce?.id
-  useEffect(() => {
-    if (idDeLAnnonce === undefined) return
-    const minuteur = setTimeout(() => setAnnonce(null), DUREE_D_ANNONCE_MS)
-    return () => clearTimeout(minuteur)
-  }, [idDeLAnnonce])
-
   useEffect(() => {
     if (!editor) return
     const { file: laFile, blocs: servis } = depart.current
@@ -229,7 +217,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
       une.detruire()
       if (synchronisation.current === une) synchronisation.current = null
     }
-  }, [editor])
+  }, [editor, annoncer])
 
   // Une modification attend de partir ou est en route, un conflit, un bloc retenu par le contrôle ou un refus la gardent ici.
   useGardeDeDepart(etat.occupee || etat.conflits.length > 0 || etat.retenus.length > 0 || etat.alerte !== null || file.occupee)
@@ -259,23 +247,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
         {editor && <MenuDeMiseEnForme editor={editor} ouvrirLeLien={ouvrirLeLien} />}
         {editor && <ListesDeSaisie editor={editor} clavier={gestes.clavier} fichiers={fichiersEtCadres} />}
         {editor && <BulleDuLien editor={editor} prefixe={prefixeDesPages} ecrire={ecrireLeLien} />}
-        <p role="status" className="oto-caption flex min-h-5 flex-wrap items-center gap-2">
-          {annonce?.message}
-          {annonce?.annulable && editor && (
-            <Button
-              variant="ghost"
-              size="sm"
-              onClick={() => {
-                if (annonce.annuler) annonce.annuler()
-                else undo(editor.state, editor.view.dispatch)
-                setAnnonce(null)
-                editor.view.focus()
-              }}
-            >
-              Annuler
-            </Button>
-          )}
-        </p>
+        <LigneDAnnonce annonce={annonce} editor={editor} effacer={effacer} />
       </Reader>
     </ContexteDesLiens.Provider>
   )

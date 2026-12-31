@@ -53,6 +53,8 @@ export type DonneesDesConnecteurs = {
   sujets: SujetsDeRegle
   /** Pour qui la personne peut ajouter un connecteur (`accountOwnerChoices`) : elle-même, l'organisation, ses équipes. */
   proprietaires: AccountOwnerChoices
+  /** Les capacités de l'organisation (`orgLimitsView`), pour tout membre : le plafond de connecteurs d'un outil par propriétaire ; absentes, aucun geste grisé. */
+  limites?: OrgLimitsView
   /**
    * Pour qui administre l'organisation : ce que le blocage de chaque outil ouvert arrête (`deactivationImpacts`, une
    * lecture pour tous), ouvert par défaut compris. Absent pour un membre. `limites` n'est plus lu : le nombre d'outils
@@ -145,6 +147,9 @@ const ECHECS_DU_CONSENTEMENT: Readonly<Record<string, string>> = {
   ...APPLICATION_EN_ATTENTE,
   application_changed: "L'application OAuth de cet outil a été remplacée pendant la connexion ; rien n'a été rangé. Recommencez.",
   definition_changed: "Une adresse de cet outil a changé pendant la connexion ; rien n'a été rangé. Recommencez.",
+  // L'application d'une organisation chez un tiers où chacune a son adresse : le tiers a pu garder l'autorisation donnée.
+  provider_host: "Cet outil n'a pas répondu pour l'adresse saisie par votre organisation ; rien n'a été rangé. L'autorisation que vous venez de donner peut y rester active : retirez-la dans les réglages de votre compte, puis demandez à un administrateur de vérifier l'adresse.",
+  provider_organization: "Ce compte n'est pas de l'organisation à laquelle la vôtre est connectée dans cet outil ; rien n'a été rangé. L'autorisation que vous venez de donner peut y rester active : retirez-la dans les réglages de votre compte, puis recommencez avec un compte de la bonne organisation.",
 }
 
 /**
@@ -175,10 +180,11 @@ function mesConnecteurs(donnees: DonneesDesConnecteurs, moi: string): MonConnect
 
 /** Les connecteurs que la personne voit, par propriétaire : les siens, ceux de l'organisation, ceux de chaque équipe. */
 function comptesExistants(donnees: DonneesDesConnecteurs, moi: string): CompteExistant[] {
-  return donnees.accounts.flatMap(({ connector, label, owner, access }) => {
-    const acces = access === undefined ? {} : { acces: access }
-    if (owner.kind === "user") return owner.userId === moi ? [{ connecteur: connector, libelle: label, proprietaire: "user", ...acces }] : []
-    return [{ connecteur: connector, libelle: label, proprietaire: owner.kind === "org" ? "org" : `team:${owner.teamName ?? ""}`, ...acces }]
+  return donnees.accounts.flatMap(({ connector, label, owner, access, status, outdated }) => {
+    const reste = { ...(access === undefined ? {} : { acces: access }), ...(status === "disabled" || outdated === "mode" ? { horsPlafond: true as const } : {}) }
+    if (owner.kind === "user") return owner.userId === moi ? [{ connecteur: connector, libelle: label, proprietaire: "user", ...reste }] : []
+    if (owner.kind === "org") return [{ connecteur: connector, libelle: label, proprietaire: "org", ...reste }]
+    return [{ connecteur: connector, libelle: label, proprietaire: `team:${owner.teamName ?? ""}`, equipe: owner.teamId, ...reste }]
   })
 }
 
@@ -201,12 +207,14 @@ const outilsOfferts = (donnees: DonneesDesConnecteurs, moi: string) =>
 
 /** « Ajouter un connecteur » : le catalogue de la personne, les équipes qu'elle peut doter, et ce qu'elle a déjà. */
 function Ajout({ donnees, moi, ici, vide }: AjoutProps) {
+  const max = donnees.limites?.accountsPerOwnerMax
   return (
     <AjoutDUnConnecteur
       outils={outilsOfferts(donnees, moi)}
       sieges={siegesAdministres(donnees, moi)}
       equipes={donnees.proprietaires.teams}
       comptes={comptesExistants(donnees, moi)}
+      plafond={max === undefined ? undefined : { max, lien: donnees.limites?.raiseUrl ?? null }}
       organisation={donnees.organisation ?? null}
       ici={ici}
       moi={moi}

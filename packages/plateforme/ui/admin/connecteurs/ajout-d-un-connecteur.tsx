@@ -24,7 +24,7 @@ import { useHote } from "../../hote/navigation"
 import { LogoDOrganisation } from "../../marque/logo-d-organisation"
 import { DeblocageDeLOutil, PrestataireDeLOutil } from "./blocage-de-l-outil"
 import { ANCRE_DU_CATALOGUE, CatalogueDeLAjout, type GouvernanceDesOutils } from "./catalogue-de-l-ajout"
-import type { CompteExistant, FaconDeLOutil, Nommage, OutilAAjouter } from "./catalogue-des-connecteurs"
+import type { CompteExistant, FaconDeLOutil, Nommage, OutilAAjouter, PlafondParProprietaire } from "./catalogue-des-connecteurs"
 import { ConnexionChezLeTiers } from "./connexion-chez-le-tiers"
 import { AccordAvantLAjout } from "./accord-avant-l-ajout"
 import { FormulaireDAjout } from "./formulaire-d-ajout"
@@ -133,6 +133,7 @@ type OutilChoisiProps = {
   outil: OutilAAjouter
   equipes: { id: string; name: string }[]
   nommage: Nommage
+  plafond: PlafondParProprietaire | undefined
   ici: string
   gouvernance: GouvernanceDesOutils | undefined
   sujets: SujetsDeRegle
@@ -147,7 +148,7 @@ type OutilChoisiProps = {
  * Le second temps, la fiche : le retour au catalogue, l'en-tête de l'outil (son titre prend le focus), le choix de la
  * façon pour un outil qui se connecte de plusieurs façons, puis la connexion de la façon choisie.
  */
-function OutilChoisi({ outil: lOutil, equipes, nommage, ici, gouvernance, sujets, moi, retour, apresAjout, sieges }: OutilChoisiProps) {
+function OutilChoisi({ outil: lOutil, equipes, nommage, plafond, ici, gouvernance, sujets, moi, retour, apresAjout, sieges }: OutilChoisiProps) {
   const titre = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     titre.current?.focus()
@@ -199,6 +200,7 @@ function OutilChoisi({ outil: lOutil, equipes, nommage, ici, gouvernance, sujets
             equipes={equipes}
             nomPropose={outil.libelle}
             nommage={nommage}
+            plafond={plafond}
             bloque={bloque || attente !== null}
             sujets={sujets}
             moi={moi}
@@ -247,6 +249,8 @@ type AjoutDUnConnecteurProps = {
   equipes: { id: string; name: string }[]
   /** Les connecteurs que la personne voit, par propriétaire : le nom proposé n'en reprend aucun, et compte ceux de l'outil. */
   comptes: CompteExistant[]
+  /** Le plafond de connecteurs d'un outil par propriétaire ; absent : aucun. */
+  plafond?: PlafondParProprietaire
   /** Le nom de l'organisation, pour le nom proposé d'un connecteur d'organisation ; `null` : non lu. */
   organisation: string | null
   /** L'adresse de l'écran : un consentement y revient. */
@@ -268,7 +272,7 @@ type AjoutDUnConnecteurProps = {
   sieges?: SiegesAdministres[]
 }
 
-export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici, moi, gouvernance, sujets, personnalise, vide, sieges = [] }: AjoutDUnConnecteurProps) {
+export function AjoutDUnConnecteur({ outils, equipes, comptes, plafond, organisation, ici, moi, gouvernance, sujets, personnalise, vide, sieges = [] }: AjoutDUnConnecteurProps) {
   const { naviguer } = useHote()
   // Le prénom, le premier mot du nom dans l'annuaire : « Pennylane de Nadia ».
   const prenom = sujets.personnes.find((personne) => personne.id === moi)?.nom.split(" ")[0] ?? null
@@ -342,7 +346,7 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici
             <ParcoursPersonnalise fermer={abandon.quitter} occuper={setRetenu} garder={abandon.garder} branchementDe={branchementDe} />
           ) : outil ? (
             // Une instance par outil : la saisie d'un outil ne passe jamais à un autre.
-            <OutilChoisi key={outil.connecteur} outil={outil} equipes={equipes} nommage={nommage} ici={ici} gouvernance={gouvernance} sujets={sujets} moi={moi} retour={retour} apresAjout={ouvrirLeDetail} sieges={sieges.find(({ connecteur }) => connecteur === outil.connecteur)} />
+            <OutilChoisi key={outil.connecteur} outil={outil} equipes={equipes} nommage={nommage} plafond={plafond} ici={ici} gouvernance={gouvernance} sujets={sujets} moi={moi} retour={retour} apresAjout={ouvrirLeDetail} sieges={sieges.find(({ connecteur }) => connecteur === outil.connecteur)} />
           ) : (
             <CatalogueDeLAjout outils={outils} choisir={setChoisi} auRetour={revenu} moi={moi} gouvernance={gouvernance} creer={personnalise && (() => setCree(true))} />
           )}

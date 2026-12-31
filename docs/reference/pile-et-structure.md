@@ -56,7 +56,7 @@ Versions exactes et règles de montée : `.method/conventions/tech-stack.md`.
 │   ├── mcp/                                    # Six outils, MCP admin, résultats, vérification des jetons, métadonnées de ressource
 │   ├── api/                                    # Handler de /api/platform/* : adaptateurs des services
 │   ├── server/                                 # Services : la seule porte d'écriture dans platform
-│   ├── migrations/                             # Ligne de base du schéma platform et migrations additives suivantes
+│   ├── migrations/                             # Ligne de base du schéma platform et migrations additives suivantes ; une note par migration dans notes/
 │   ├── cli/                                    # `oto-platform` : `db prepare`, `migrations sync`, `migrations check`
 │   ├── widgets/                                # Widget routeur dans la conversation (Vite single-file) ; construit dans mcp/widgets/generated.ts, non publié
 │   ├── changelog.d/                            # Lignes du CHANGELOG en attente, une par changement (AAAA-MM-JJ-<sujet>.md), versées à la version, non publiées

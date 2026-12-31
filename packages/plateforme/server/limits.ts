@@ -383,8 +383,10 @@ function seatedConnectors(limits: OrgLimits, org: { slug: string }): [string, nu
  * L'état des limites comptées pour les écrans (ADR-022 § 7) : plafond et compte de chaque limite posée, `null` pour les
  * autres ; pour chaque connecteur de `host_seats_max`, plafond, désignées et comptes branchés (`hostSeats`, `{}` sans
  * sièges) ; un connecteur à sièges que la source enregistrée ne nomme pas y figure à `max: null`, avec une ligne au
- * journal du serveur. Sans limite comptée ni sièges, aucune lecture de la base ; sinon une transaction. Rien n'est grisé
- * pour l'équipe plateforme, qui passe les limites.
+ * journal du serveur. Le plafond de comptes par propriétaire se dit sans compte (`accountsPerOwnerMax`) : il dépend du
+ * connecteur et du propriétaire choisis à l'écran. Les ouvertures de connecteurs par organisation sont lues d'abord
+ * (`loadOpenings`) ; sans limite comptée ni sièges, rien d'autre, sinon une transaction de comptes. Rien n'est grisé pour
+ * l'équipe plateforme, qui passe les limites.
  */
 export async function orgLimitsView(db: PlatformDb, identity: Identity): Promise<OrgLimitsView> {
   const raiseUrl = source?.raiseUrl ?? null
@@ -392,10 +394,12 @@ export async function orgLimitsView(db: PlatformDb, identity: Identity): Promise
   const none: OrgLimitsView = { members: null, teams: null, connectors: null, hostSeats: {}, raiseUrl }
   if (passesLimits(identity)) return none
   const limits = await orgLimits(identity.org)
+  const perOwner = limits.accounts_per_owner_max
+  const uncounted: OrgLimitsView = perOwner === undefined ? none : { ...none, accountsPerOwnerMax: perOwner }
   const counted = (["members_max", "teams_max"] as const).some((name) => limits[name] !== undefined)
   const hidden = hiddenAmong(await loadOpenings(db, identity.org.id))
   const seated = seatedConnectors(limits, identity.org).filter(([connector]) => !hidden.has(connector))
-  if (!counted && seated.length === 0) return none
+  if (!counted && seated.length === 0) return uncounted
   const orgId = identity.org.id
   const { counts, seats } = await inTransaction(db, "orgLimitsView: counts", async (sql) => ({
     counts: counted ? await limitCounts(sql, orgId) : null,
@@ -408,7 +412,7 @@ export async function orgLimitsView(db: PlatformDb, identity: Identity): Promise
   const hostSeats = Object.fromEntries(
     seated.map(([connector, max]): [string, HostSeatState] => [connector, { max, used: 0, linked: 0, ...seats.get(connector) }]),
   )
-  return { ...none, members: state("members_max"), teams: state("teams_max"), hostSeats }
+  return { ...uncounted, members: state("members_max"), teams: state("teams_max"), hostSeats }
 }
 
 /** Ce qu'une organisation compte, lu sans session : ses membres et ses invitations en attente. */

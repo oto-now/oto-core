@@ -15,6 +15,7 @@ import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } 
 import { describedSummary, runDescribed, type DescribedCall, type PreparedFunction } from "./engine"
 import { notComparedLine, readBeforeConfirm, readSource, type CountedRead, type PreparedRead } from "./confirm-read"
 import { errorTable } from "./error-table"
+import type { ForwardRead } from "./forward-read"
 import { keylessCall } from "./keyless"
 import { ledgeredRun } from "./ledger"
 import { callerTransitFiles } from "./multipart"
@@ -119,6 +120,25 @@ function counted({ connector: view, fn, api }: PreparedFunction, context: Functi
   return (args, run) => ledgeredRun({ identity: context.identity, accountId, view, fn, timeoutMs: api.timeoutMs, clientKeyBypassed }, args, run)
 }
 
+/**
+ * L'appel d'une fonction qui transfère un message, avec ses deux lectures : du même connecteur, sur le même compte et le même
+ * accès, chacune inscrite au grand livre comme un appel direct. Tel quel pour une autre fonction.
+ */
+function withForward({ fn, sibling }: ServedFunction, context: FunctionContext, call: DescribedCall): DescribedCall {
+  const forward = fn.request.message?.forward
+  if (!forward) return call
+  const { credential, accountId, fetcher } = call
+  const own: DescribedCall = { credential, accountId, ...(fetcher ? { fetcher } : {}) }
+  const read = (name: string): ForwardRead => {
+    const target = sibling(name)
+    const prepared = target?.byAccess.get(context.account?.access ?? null)
+    if (target && prepared) return { prepared, schema: target.schema, counted: counted(prepared, context, own) }
+    console.error(`[platform] call: ${fn.name} reads ${name} first, which is not prepared for the access of the account`)
+    throw new PlatformError("internal", "Internal error.")
+  }
+  return { ...call, forward: { message: read(forward.message.function), files: read(forward.files.function), call: own } }
+}
+
 /** Le récapitulatif d'une fonction décrite, suivi de ce que ses lectures (`confirm.reads`) trouvent chez le service ; en tête, tout numéro qu'elles n'ont pas pu comparer. */
 async function summaryWithReads({ fn, byAccess, sibling }: ServedFunction, template: string, context: FunctionContext, args: Record<string, unknown>): Promise<FunctionSummary> {
   const summary = describedSummary(template, args)
@@ -172,7 +192,7 @@ export function catalogFunction(served: ServedFunction): CatalogFunction {
       const keyless = byAccess.get(null)
       if (keyless?.auth.kind === "none") return limitedSend({ context, connector, fn, args }, () => runDescribed(keyless, { ...keylessCall(context.identity), ...transit(keyless, context) }, args))
       const prepared = preparedFor(byAccess, fn, context)
-      const call = describedCall(prepared, context)
+      const call = withForward(served, context, describedCall(prepared, context))
       // Un envoi depuis un compte hébergé prend sa place sous les plafonds avant tout, et l'inscrit.
       return limitedSend({ context, connector, fn, args }, (answered) =>
         counted(prepared, context, call)(args, (meter) => runDescribed(prepared, { ...call, ...(answered ? { answered } : {}), ...(meter ? { meter } : {}) }, args)),

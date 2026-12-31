@@ -3,7 +3,7 @@
 // et autant de façons de s'y connecter), avec la façon de s'y connecter et les propriétaires qu'elle peut choisir.
 // Module sans « use client » : l'écran, rendu par le serveur, le calcule et ne passe à la fenêtre que des données. Sans
 // lui, la fenêtre proposerait un ajout que le service refuse (un propriétaire non admis, un outil sans port chez le tiers).
-import { connectorLogoAddress, normalizeTitle, type AccountMode, type AccountOwnerChoices, type ConnectorAccountForm, type OrgConnector, type ShownProvider } from "../../../schemas"
+import { connectorLogoAddress, normalizeTitle, type AccountMode, type AccountOwnerChoices, type ConnectorAccountForm, type LimitState, type OrgConnector, type ShownProvider } from "../../../schemas"
 import { connexionDe, faconDeLAcces, type BloqueurDeLOutil, type Connexion } from "./etat-du-compte"
 
 type Proprietaire = ConnectorAccountForm["ownerKinds"][number]
@@ -158,14 +158,28 @@ export type ProprietaireDuConnecteur = { owner_kind: "user" } | { owner_kind: "o
 /**
  * Un connecteur que la personne voit, rangé par son propriétaire (`user` : les siens ; `org` ; `team:<nom de l'équipe>`,
  * la vue d'un compte ne portant que le nom de son équipe) : le nom proposé n'en reprend aucun, et compte ceux de l'outil,
- * par la façon choisie (`acces`, le nom de l'accès du compte) quand l'outil en a plusieurs.
+ * par la façon choisie (`acces`, le nom de l'accès du compte) quand l'outil en a plusieurs. `equipe` : l'identifiant de
+ * l'équipe propriétaire, deux équipes pouvant porter le même nom ; `horsPlafond` : le service ne le compte pas dans
+ * `accounts_per_owner_max` (désactivé, ou mis de côté par un connecteur qui se connecte autrement).
  */
-export type CompteExistant = { connecteur: string; libelle: string; proprietaire: string; acces?: string }
+export type CompteExistant = { connecteur: string; libelle: string; proprietaire: string; acces?: string; equipe?: string; horsPlafond?: true }
 
 /** Ce que le nom proposé lit : les connecteurs vus, le prénom de la personne, le nom de l'organisation (absent : non lu). */
 export type Nommage = { comptes: CompteExistant[]; prenom: string | null; organisation: string | null }
 
 const cleDuProprietaire = (proprietaire: ProprietaireDuConnecteur) => (proprietaire.owner_kind === "team" ? `team:${proprietaire.nom}` : proprietaire.owner_kind)
+
+/** Le plafond de connecteurs d'un outil par propriétaire (`OrgLimitsView.accountsPerOwnerMax`), et où un administrateur le relève. */
+export type PlafondParProprietaire = { max: number; lien: string | null }
+
+/**
+ * Ce que ce propriétaire a déjà de l'outil face au plafond, compté comme le service (`requireUnderAccountsPerOwner`) :
+ * toutes façons de se connecter comprises. Un compte que la personne ne voit pas n'y est pas : le service refuse alors.
+ */
+export function etatDuPlafond(max: number, connecteur: string, proprietaire: ProprietaireDuConnecteur, comptes: readonly CompteExistant[]): LimitState {
+  const aLui = (compte: CompteExistant) => (proprietaire.owner_kind === "team" ? compte.equipe === proprietaire.team_id : compte.proprietaire === proprietaire.owner_kind)
+  return { max, used: comptes.filter((compte) => compte.connecteur === connecteur && !compte.horsPlafond && aLui(compte)).length }
+}
 
 /** Qui en a déjà : « Vous en avez », « L'équipe en a », « L'organisation en a ». */
 const DEJA: Record<ProprietaireDuConnecteur["owner_kind"], string> = { user: "Vous en avez", team: "L'équipe en a", org: "L'organisation en a" }
