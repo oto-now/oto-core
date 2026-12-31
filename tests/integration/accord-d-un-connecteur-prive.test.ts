@@ -4,6 +4,8 @@
 // définition neuve les dit, un retour non ; l'accord se range sous la clé du connecteur, pour une clé et un consentement.
 import { randomBytes } from "node:crypto"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import type { AdminDeps } from "../../packages/plateforme/mcp/admin/ops"
+import { PRIVATE_CONNECTOR_OPS } from "../../packages/plateforme/mcp/admin/tools/private-connector"
 import type { AgreementAcceptance } from "../../packages/plateforme/schemas/agreement"
 import { orgConnectorAccountForms } from "../../packages/plateforme/server/connectors/account-secret"
 import { listOwnAccounts } from "../../packages/plateforme/server/connectors/accounts"
@@ -169,5 +171,33 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(await save(erp(namespace, { terms: TERMS }))).toMatchObject({ version: 2 })
     expect((await checkRestoration(sam.db, sam.identity, namespace, { version: 1, base: 2 })).problems).toEqual([])
     expect(await restorePrivateConnector(sam.db, sam.identity, namespace, { version: 1, base: 2 })).toMatchObject({ kind: "saved", view: { version: 3 } })
+  })
+
+  it("should say, before going back to a version without terms, the accounts whose key will be refused, in the words of a save", async () => {
+    // `as AdminDeps` : ces opérations ne lisent que `db`, le reste des dépendances n'est pas monté ici.
+    const preview = (op: "save_private_connector" | "restore_private_connector", input: Record<string, unknown>) =>
+      PRIVATE_CONNECTOR_OPS[op].run({ deps: { db: sam.db } as AdminDeps, identity: sam.identity, input: { org: door.o.org.slug, ...input }, ctx: "" })
+    const namespace = newNamespace()
+    await save(erp(namespace))
+    const { key } = await save(erp(namespace, { base_url: "https://erp2.exemple.test/api" }))
+    const id = idIn(await create("lea", key))
+    expect((await door.gate("lea", `admin/accounts/${id}/secret`, { secret: { token: "k-1" } })).status).toBe(200)
+    asking()
+
+    const back = await preview("restore_private_connector", { namespace, version: 1 })
+    expect(back.data).toMatchObject({ namespace, version: 1, origin: { from: "https://erp2.exemple.test", to: "https://erp.exemple.test", accounts: 1 } })
+    const saving = await preview("save_private_connector", { definition: JSON.stringify(erp(namespace, { terms: TERMS })) })
+    const said = saving.text.split("\n").find((line) => line.startsWith("The address changes from"))
+    expect(said).toContain("1 account will be refused until their key is set again")
+    expect(back.text.split("\n")).toContain(said)
+
+    // La version déjà servie : aucune version neuve annoncée.
+    const served = await preview("restore_private_connector", { namespace, version: 2 })
+    expect(served.text).toBe(`${namespace} of ${door.o.org.slug} already serves this definition (version 2): nothing changed.`)
+
+    // Sans changement d'origine, rien de plus.
+    await save(erp(namespace, { base_url: "https://erp2.exemple.test/api/v2", terms: TERMS }))
+    const same = await preview("restore_private_connector", { namespace, version: 2 })
+    expect([same.text.includes("The address changes"), same.data]).toEqual([false, { namespace, version: 2 }])
   })
 })
