@@ -32,9 +32,11 @@ import { partagesVusDuProprietaire, type PartagesDuCompte } from "./lignes-des-c
 import { ModificationDuConnecteur } from "./modification-du-connecteur"
 import { PartageDuConnecteur } from "./partage-du-connecteur"
 import { SaisieDuCompte } from "./saisie-du-compte"
+import { aMonSiege, type SiegesAdministres } from "./sieges-administres"
+import { SectionDesSieges } from "./sieges-du-connecteur"
 import { DetailDuTest, TestDuConnecteur } from "./test-de-connexion"
 
-type Detail = { compte: AccountView; formulaire: ConnectorAccountForm | undefined; etat: EtatDuCompte; ici: string }
+type Detail = { compte: AccountView; formulaire: ConnectorAccountForm | undefined; etat: EtatDuCompte; ici: string; siegesIci?: string }
 
 /**
  * Pour qui gère un compte réel à clé : la saisie qui la pose ou la remplace ; un compte désactivé la garde, pour poser
@@ -50,7 +52,7 @@ const SANS_ESSAI: ReadonlySet<EtatDuCompte["code"]> = new Set(["bloque", "a_remp
  * L'état en un mot et sa précision, le geste chez le tiers quand il revient à la personne, et pour qui gère la clé
  * (« Remplacer la clé ») et le test, côte à côte.
  */
-function Etat({ compte, formulaire, etat, ici }: Detail) {
+function Etat({ compte, formulaire, etat, ici, siegesIci }: Detail) {
   const chezLeTiers = etat.geste === "connecter" || etat.geste === "reconnecter"
   const gereUnReel = compte.viewerLevel === "manage" && compte.mode === "reel" && formulaire !== undefined && !SANS_ESSAI.has(etat.code)
   const echec = echecDuDernierTest(compte)
@@ -72,6 +74,8 @@ function Etat({ compte, formulaire, etat, ici }: Detail) {
       acces={compte.access}
       libelle={etat.geste === "connecter" ? "Connecter" : "Reconnecter"}
       retour={ici}
+      key={String(siegesIci)}
+      siegesIci={siegesIci}
     />
   )
   const gestes = (
@@ -244,9 +248,11 @@ type DetailDuConnecteurProps = {
   fermer: string
   /** Le champ du partage attend la personne : un partage choisi avant la connexion n'a pas pu se poser. */
   partagerDAbord?: boolean
+  /** Les sièges de son outil, pour qui administre ; absent : un outil sans sièges, ou un membre. */
+  sieges?: SiegesAdministres
 }
 
-export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions, bloquePar, prestataire, sansSonAcces, gouvernance, partages, sujets, moi, ici, fermer, partagerDAbord = false }: DetailDuConnecteurProps) {
+export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions, bloquePar, prestataire, sansSonAcces, gouvernance, partages, sujets, moi, ici, fermer, partagerDAbord = false, sieges }: DetailDuConnecteurProps) {
   const etat = etatDuCompte(compte, formulaire, moi, { bloquePar, sansSonAcces })
   const gere = compte.viewerLevel === "manage"
   // À remplacer : aucun geste sur lui, sauf le désactiver (« Arrêter ») ; le partager ne servirait à personne.
@@ -274,7 +280,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
       <div className="flex flex-col gap-4">
         {gere && !aRemplacer ? <ModificationDuConnecteur compte={{ id: compte.id, label: compte.label, description: compte.description }} avant={presentation} /> : presentation}
         {compte.termsPending && <TexteAAccepter connecteur={compte.connector} acces={compte.access} outil={outil} partageRetenu={connexionDe(formulaire) === "branchement" && !compte.neverShared} />}
-        <Etat compte={compte} formulaire={formulaire} etat={etat} ici={ici} />
+        <Etat compte={compte} formulaire={formulaire} etat={etat} ici={ici} siegesIci={aMonSiege(sieges) === false ? sieges?.outil : undefined} />
         <Acces
           compte={compte}
           partages={partages}
@@ -295,6 +301,7 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
             ) : undefined
           }
         />
+        {sieges && <SectionDesSieges {...sieges} />}
         {recu && <CommentVousEnServir compte={compte} formulaire={formulaire} />}
         {compte.sends && (
           <Section titre="Envois">

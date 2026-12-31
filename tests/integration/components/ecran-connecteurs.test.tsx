@@ -1828,11 +1828,27 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
       seats: { max: 2, used: 3, linked: 1, seats: [siege(LEA, "Léa Bernard", "01", true), siege(PAUL, "Paul Durand", "02", false), siege(NADIA, "Nadia Finet", "03", false)] },
     },
   ]
+  /** L'îlot de l'écran, pour un connecteur que la fenêtre d'ajout n'offre pas. */
   const ilot = () => within(screen.getByRole("region", { name: "Sièges Messagerie Pro" }))
+  /** La section des sièges, dans la fiche d'ajout ou le détail ouvert. */
+  const section = () => within(screen.getByRole("heading", { name: "Sièges Messagerie Pro" }).closest("section") ?? document.body)
+  const aucuneSection = () => expect(screen.queryByRole("heading", { name: /^Sièges/ })).toBeNull()
+  /** La fenêtre d'ajout, sur la fiche de l'outil. */
+  const ouvrirLaFiche = (nom = "Messagerie Pro") => {
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    const fenetre = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+    fireEvent.click(fenetre.getByRole("button", { name: new RegExp(`^${nom}`) }))
+    return fenetre
+  }
+  const rendreLaFiche = (donnees: Partial<DonneesDesConnecteurs>) => {
+    rendre(donnees)
+    ouvrirLaFiche()
+  }
 
-  it("should show an administrator the ceiling, the designations in order and their state, and nothing to a member without seats data", () => {
-    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: SIEGES })
-    const sieges = ilot()
+  it("should show an administrator the ceiling, the designations in order and their state on the sheet of the tool, with no island on the screen, and nothing to a member without seats data", () => {
+    rendreLaFiche({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: SIEGES })
+    expect(screen.queryByRole("region", { name: /^Sièges/ })).toBeNull()
+    const sieges = section()
     expect(sieges.getByText("3 sièges attribués sur 2 · 1 compte connecté")).toBeInTheDocument()
     const lignes = within(sieges.getByRole("list", { name: "Les sièges Messagerie Pro" })).getAllByRole("listitem")
     expect(lignes.map((ligne) => ligne.textContent)).toEqual([
@@ -1843,19 +1859,20 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
     expect(sieges.getByText("Tous les sièges sont attribués : retirez-en un pour en attribuer un autre.")).toBeInTheDocument()
     expect(sieges.getByRole("button", { name: "Retirer le siège de Léa Bernard" })).toBeInTheDocument()
     cleanup()
-    rendre({ connectors: [MAIL, CRM, HEBERGE] })
-    expect(screen.queryByRole("region", { name: /^Sièges/ })).toBeNull()
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE] })
+    ouvrirLaFiche()
+    aucuneSection()
   })
 
   it("should offer only members without a seat, and designate the one chosen", async () => {
     fetchMock.mockResolvedValue(reponse(200, { data: { seats: SIEGES[0].seats } }))
     const libres = [{ ...SIEGES[0], seats: { ...SIEGES[0].seats!, used: 1, seats: [siege(LEA, "Léa Bernard", "01", true)] } }]
-    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: libres })
-    const champ = ilot().getByRole("combobox", { name: "Attribuer un siège à un membre" })
+    rendreLaFiche({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: libres })
+    const champ = section().getByRole("combobox", { name: "Attribuer un siège à un membre" })
     fireEvent.change(champ, { target: { value: "léa" } })
-    expect(ilot().getByText("Aucun membre de ce nom.")).toBeInTheDocument()
+    expect(section().getByText("Aucun membre de ce nom.")).toBeInTheDocument()
     fireEvent.change(champ, { target: { value: "paul" } })
-    fireEvent.click(ilot().getByRole("option", { name: "Paul Durand" }))
+    fireEvent.click(section().getByRole("option", { name: "Paul Durand" }))
     await waitFor(() => expect(rafraichir).toHaveBeenCalled())
     expect(envois()).toEqual([{ url: "/api/platform/admin/connector-seats/messagerie", methode: "POST", corps: { userId: PAUL } }])
   })
@@ -1869,10 +1886,10 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
     ]
     for (const { statut, erreur, phrase } of refus) {
       fetchMock.mockResolvedValueOnce(reponse(statut, { error: erreur }))
-      rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: vides })
-      fireEvent.change(ilot().getByRole("combobox", { name: "Attribuer un siège à un membre" }), { target: { value: "nadia" } })
-      fireEvent.click(ilot().getByRole("option", { name: "Nadia Finet" }))
-      expect(await ilot().findByRole("alert")).toHaveTextContent(phrase)
+      rendreLaFiche({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: vides })
+      fireEvent.change(section().getByRole("combobox", { name: "Attribuer un siège à un membre" }), { target: { value: "nadia" } })
+      fireEvent.click(section().getByRole("option", { name: "Nadia Finet" }))
+      expect(await section().findByRole("alert")).toHaveTextContent(phrase)
       cleanup()
     }
     expect(rafraichir).not.toHaveBeenCalled()
@@ -1880,16 +1897,16 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
 
   it("should say before removing a seat that the connected account goes with it, then remove it", async () => {
     fetchMock.mockResolvedValue(reponse(200, { data: { removal: { userId: LEA, releasedLinkedIds: ["acc_1"] } } }))
-    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: SIEGES })
-    fireEvent.click(ilot().getByRole("button", { name: "Retirer le siège de Léa Bernard" }))
-    expect(ilot().getByText("Retirer le siège de Léa Bernard ? Son compte Messagerie Pro connecté sera désactivé, et cette personne ne pourra le reconnecter sans un nouveau siège.")).toBeInTheDocument()
+    rendreLaFiche({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: SIEGES })
+    fireEvent.click(section().getByRole("button", { name: "Retirer le siège de Léa Bernard" }))
+    expect(section().getByText("Retirer le siège de Léa Bernard ? Son compte Messagerie Pro connecté sera désactivé, et cette personne ne pourra le reconnecter sans un nouveau siège.")).toBeInTheDocument()
     expect(fetchMock).not.toHaveBeenCalled()
-    fireEvent.click(ilot().getByRole("button", { name: "Retirer le siège" }))
+    fireEvent.click(section().getByRole("button", { name: "Retirer le siège" }))
     await waitFor(() => expect(rafraichir).toHaveBeenCalled())
     expect(envois()).toEqual([{ url: `/api/platform/admin/connector-seats/messagerie/${LEA}`, methode: "DELETE", corps: undefined }])
     // Sans compte connecté, la question le dit autrement.
-    fireEvent.click(ilot().getByRole("button", { name: "Retirer le siège de Paul Durand" }))
-    expect(ilot().getByText("Retirer le siège de Paul Durand ? Cette personne ne pourra plus connecter de compte Messagerie Pro.")).toBeInTheDocument()
+    fireEvent.click(section().getByRole("button", { name: "Retirer le siège de Paul Durand" }))
+    expect(section().getByText("Retirer le siège de Paul Durand ? Cette personne ne pourra plus connecter de compte Messagerie Pro.")).toBeInTheDocument()
   })
 
   it("should tell a member only whether they hold a seat of each service, with no list and no gesture", () => {
@@ -1905,8 +1922,8 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
 
   it("should keep the list and the removal but offer no designation when the ceiling could not be read", () => {
     const illisible = [{ ...SIEGES[0], seats: { ...SIEGES[0].seats!, max: null } }]
-    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: illisible })
-    const sieges = ilot()
+    rendreLaFiche({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: illisible })
+    const sieges = section()
     expect(sieges.getByText("3 sièges attribués · 1 compte connecté")).toBeInTheDocument()
     expect(sieges.getByRole("status")).toHaveTextContent("Le plafond de l'offre n'a pas pu être lu : vous pouvez consulter et retirer les sièges, pas en attribuer. Réessayez plus tard.")
     expect(sieges.queryByRole("combobox")).toBeNull()
@@ -1922,13 +1939,13 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
 
   it("should hide the island of a ceiling of 0 with no one designated, and keep only the removal while designations remain", () => {
     const fermes = [{ ...SIEGES[0], seats: { max: 0, used: 0, linked: 0, seats: [] } }]
-    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: fermes })
-    expect(screen.queryByRole("region", { name: /^Sièges/ })).toBeNull()
+    rendreLaFiche({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: fermes })
+    aucuneSection()
     expect(screen.queryByRole("region", { name: "Vos sièges" })).toBeNull()
     cleanup()
     const restants = [{ ...SIEGES[0], seats: { max: 0, used: 1, linked: 0, seats: [siege(PAUL, "Paul Durand", "02", false)] } }]
-    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: restants })
-    const sieges = ilot()
+    rendreLaFiche({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: restants })
+    const sieges = section()
     expect(sieges.getByText("L'offre n'ouvre plus aucun siège : retirez ceux qui restent.")).toBeInTheDocument()
     expect(sieges.getByText(/L'offre n'ouvre aucun siège : ne peut pas se connecter/)).toBeInTheDocument()
     expect(sieges.queryByRole("combobox")).toBeNull()
@@ -1970,9 +1987,44 @@ describe("EcranConnecteurs, the seats of a service paid by the application", () 
 
   it("should say a designation beyond a ceiling of one seat in the singular", () => {
     const un = [{ ...SIEGES[0], seats: { ...SIEGES[0].seats!, max: 1 } }]
-    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: un })
-    expect(ilot().getByText("3 sièges attribués sur 1 · 1 compte connecté")).toBeInTheDocument()
-    expect(ilot().getAllByText(/Au-delà de l'unique siège : ne peut pas se connecter/)).toHaveLength(2)
+    rendreLaFiche({ ...ADMINISTRE, connectors: [MAIL, CRM, HEBERGE], sieges: un })
+    expect(section().getByText("3 sièges attribués sur 1 · 1 compte connecté")).toBeInTheDocument()
+    expect(section().getAllByText(/Au-delà de l'unique siège : ne peut pas se connecter/)).toHaveLength(2)
+  })
+
+  it("should let an administrator take their own seat on the sheet, before any account is linked, and send them there when the departure is refused", async () => {
+    const MS_HEBERGE: OrgConnector = { ...CRM, connector: "microsoft", label: "Microsoft 365", functions: [] }
+    const vides = [{ ...SIEGES[0], connector: "microsoft", seats: { max: 2, used: 0, linked: 0, seats: [] } }]
+    fetchMock.mockResolvedValueOnce(reponse(403, { error: { code: "forbidden", details: { reason: "seat_required", administrators: [{ name: "Léa Bernard" }] } } }))
+    rendre({ ...ADMINISTRE, connectors: [MAIL, CRM, MS_HEBERGE], sieges: vides })
+    const fenetre = ouvrirLaFiche("Microsoft 365")
+    fireEvent.click(fenetre.getByRole("button", { name: "Connecter mon compte Microsoft 365" }))
+    expect(await fenetre.findByText("Aucun siège ne vous est attribué pour ce service. Attribuez-vous-en un dans « Sièges Microsoft 365 », sur cette fiche.")).toBeInTheDocument()
+    fetchMock.mockResolvedValueOnce(reponse(200, { data: {} }))
+    fireEvent.click(fenetre.getByRole("button", { name: "M'attribuer un siège" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalled())
+    expect(envois().at(-1)).toEqual({ url: "/api/platform/admin/connector-seats/microsoft", methode: "POST", corps: { userId: LEA } })
+  })
+
+  it("should drop the refusal once the seat is taken", async () => {
+    const MS_HEBERGE: OrgConnector = { ...CRM, connector: "microsoft", label: "Microsoft 365", functions: [] }
+    const de = (seats: ReturnType<typeof siege>[]) => ({ ...ADMINISTRE, connectors: [MAIL, CRM, MS_HEBERGE], sieges: [{ ...SIEGES[0], connector: "microsoft", seats: { max: 2, used: seats.length, linked: 0, seats } }] })
+    fetchMock.mockResolvedValueOnce(reponse(403, { error: { code: "forbidden", details: { reason: "seat_required" } } }))
+    const { rerender } = rendre(de([]))
+    const fenetre = ouvrirLaFiche("Microsoft 365")
+    fireEvent.click(fenetre.getByRole("button", { name: "Connecter mon compte Microsoft 365" }))
+    expect(await fenetre.findByText(/Aucun siège ne vous est attribué pour ce service/)).toBeInTheDocument()
+    rerender(ecran(de([siege(LEA, "Léa Bernard", "01", false)]), {}))
+    expect(fenetre.queryByText(/Aucun siège ne vous est attribué pour ce service/)).toBeNull()
+  })
+
+  it("should put the seats in the drawer of a connector of the tool, without offering a second seat to who holds one", () => {
+    const sieges = [{ ...SIEGES[0], connector: "crm", seats: { max: 5, used: 1, linked: 1, seats: [siege(LEA, "Léa Bernard", "01", true)] } }]
+    rendre({ ...ADMINISTRE, sieges }, { vue: { compte: BANQUE.id } })
+    const detail = detailDe(BANQUE)
+    expect(detail.getByRole("heading", { name: "Sièges Crm Pro" })).toBeInTheDocument()
+    expect(detail.getByRole("combobox", { name: "Attribuer un siège à un membre" })).toBeInTheDocument()
+    expect(detail.queryByRole("button", { name: "M'attribuer un siège" })).toBeNull()
   })
 })
 

@@ -32,6 +32,8 @@ import { useAbandon } from "./personnalise/abandon"
 import type { Branchement } from "./personnalise/etape-branchement"
 import { ParcoursPersonnalise } from "./personnalise/parcours"
 import { PlaceDuPied } from "./pied-de-la-fiche"
+import { aMonSiege, type SiegesAdministres } from "./sieges-administres"
+import { SectionDesSieges } from "./sieges-du-connecteur"
 import { connexionEnAttente, titreDeLApplication } from "./refus-des-connecteurs"
 import { adresseDeLaVue } from "./lignes-des-connecteurs"
 
@@ -137,13 +139,15 @@ type OutilChoisiProps = {
   moi: string
   retour: () => void
   apresAjout: (compte: { id: string }) => void
+  /** Les sièges de cet outil, pour qui administre ; absent : un outil sans sièges, ou un membre. */
+  sieges: SiegesAdministres | undefined
 }
 
 /**
  * Le second temps, la fiche : le retour au catalogue, l'en-tête de l'outil (son titre prend le focus), le choix de la
  * façon pour un outil qui se connecte de plusieurs façons, puis la connexion de la façon choisie.
  */
-function OutilChoisi({ outil: lOutil, equipes, nommage, ici, gouvernance, sujets, moi, retour, apresAjout }: OutilChoisiProps) {
+function OutilChoisi({ outil: lOutil, equipes, nommage, ici, gouvernance, sujets, moi, retour, apresAjout, sieges }: OutilChoisiProps) {
   const titre = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     titre.current?.focus()
@@ -180,13 +184,15 @@ function OutilChoisi({ outil: lOutil, equipes, nommage, ici, gouvernance, sujets
       <AAdopter outil={outil} gouvernance={gouvernance} />
       {!bloque && attente && <ApplicationAttendue outil={outil.libelle} etat={attente} administre={gouvernance !== undefined} />}
       {!bloque && retenue && lOutil.facons && lOutil.facons.length > 1 && <ChoixDeLaFacon facons={lOutil.facons} choisie={retenue.acces.nom} choisir={setChoisie} enEnvoi={enEnvoi} />}
+      {/* Avant la connexion : sans siège, elle est refusée. */}
+      {!bloque && sieges && <SectionDesSieges {...sieges} />}
       {/* Une instance par façon : une clé saisie, un essai ou un partage choisis pour une façon ne partent jamais par une autre. */}
       <Fragment key={outil.acces?.nom}>
         {/* À adopter, ou sans application OAuth, rien ne s'ajoute : ce que l'outil ferait, et « Annuler ». */}
         {outil.formulaire?.agreement && !bloque && !attente ? (
           <AccordAvantLAjout outil={outil} annuler={retour} />
         ) : chezLeTiers && !bloque && !attente ? (
-          <ConnexionChezLeTiers outil={outil} ici={ici} sujets={sujets} moi={moi} administre={gouvernance !== undefined} annuler={retour} signalerLEnvoi={setEnEnvoi} />
+          <ConnexionChezLeTiers outil={outil} ici={ici} sujets={sujets} moi={moi} administre={gouvernance !== undefined} annuler={retour} signalerLEnvoi={setEnEnvoi} monSiege={aMonSiege(sieges)} />
         ) : (
           <FormulaireDAjout
             outil={outil}
@@ -258,9 +264,11 @@ type AjoutDUnConnecteurProps = {
   personnalise?: { applications: string[] }
   /** L'état vide de l'écran, déjà rendu : le bouton et le mur de logos viennent avec lui ; absent, le bouton seul. */
   vide?: ReactNode
+  /** Les sièges des outils à sièges, pour qui administre : ils se configurent dans la fiche de chacun. */
+  sieges?: SiegesAdministres[]
 }
 
-export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici, moi, gouvernance, sujets, personnalise, vide }: AjoutDUnConnecteurProps) {
+export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici, moi, gouvernance, sujets, personnalise, vide, sieges = [] }: AjoutDUnConnecteurProps) {
   const { naviguer } = useHote()
   // Le prénom, le premier mot du nom dans l'annuaire : « Pennylane de Nadia ».
   const prenom = sujets.personnes.find((personne) => personne.id === moi)?.nom.split(" ")[0] ?? null
@@ -334,7 +342,7 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, organisation, ici
             <ParcoursPersonnalise fermer={abandon.quitter} occuper={setRetenu} garder={abandon.garder} branchementDe={branchementDe} />
           ) : outil ? (
             // Une instance par outil : la saisie d'un outil ne passe jamais à un autre.
-            <OutilChoisi key={outil.connecteur} outil={outil} equipes={equipes} nommage={nommage} ici={ici} gouvernance={gouvernance} sujets={sujets} moi={moi} retour={retour} apresAjout={ouvrirLeDetail} />
+            <OutilChoisi key={outil.connecteur} outil={outil} equipes={equipes} nommage={nommage} ici={ici} gouvernance={gouvernance} sujets={sujets} moi={moi} retour={retour} apresAjout={ouvrirLeDetail} sieges={sieges.find(({ connecteur }) => connecteur === outil.connecteur)} />
           ) : (
             <CatalogueDeLAjout outils={outils} choisir={setChoisi} auRetour={revenu} moi={moi} gouvernance={gouvernance} creer={personnalise && (() => setCree(true))} />
           )}

@@ -13,7 +13,7 @@ import type { AgreementAcceptance } from "../../../schemas"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Alert, Button } from "../../ds/react/primitives"
-import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, pageDuTexte, refusDuConnecteur, SANS_SIEGE, SERVICE_NON_OUVERT, siegeRequis } from "./refus-des-connecteurs"
+import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, pageDuTexte, refusDuConnecteur, SANS_SIEGE, SERVICE_NON_OUVERT, siegeAPrendre, siegeRequis } from "./refus-des-connecteurs"
 
 /**
  * Ce que le départ dit de ses refus nommés (`startConnectorConsent`, `startHostedLink`) : l'hôte qui ne donne pas sa clé
@@ -34,9 +34,9 @@ const PROPRES_DU_DEPART: MessagesDuGeste = {
  * La phrase d'un refus du départ : l'outil bloqué par un administrateur se dit comme ailleurs dans l'écran Connecteurs ;
  * le siège manquant nomme les administrateurs du refus.
  */
-function refusDuDepart(erreur: ErreurPlateforme): string {
+function refusDuDepart(erreur: ErreurPlateforme, siegesIci: string | undefined): string {
   if (erreur.code === "not_enabled" && erreur.raison === "closed") return refusDuConnecteur(erreur)
-  if (erreur.code === "forbidden" && erreur.raison === "seat_required") return siegeRequis(erreur.details)
+  if (erreur.code === "forbidden" && erreur.raison === "seat_required") return siegesIci ? siegeAPrendre(siegesIci) : siegeRequis(erreur.details)
   return messageDErreur(erreur, PROPRES_DU_DEPART)
 }
 
@@ -68,9 +68,11 @@ type ConnexionProps = {
   accord?: AgreementAcceptance
   /** Le bouton attend : l'accord n'est pas complet. */
   bloque?: boolean
+  /** Le nom de l'outil quand ses sièges sont sur la même fiche, pour qui les attribue. */
+  siegesIci?: string
 }
 
-export function ConnexionParConsentement({ ressource, connecteur, acces, libelle, nomAccessible, retour, avantDePartir, apresUnEchec, variante = "secondary", dansLePied = false, accord, bloque = false }: ConnexionProps) {
+export function ConnexionParConsentement({ ressource, connecteur, acces, libelle, nomAccessible, retour, avantDePartir, apresUnEchec, variante = "secondary", dansLePied = false, accord, bloque = false, siegesIci }: ConnexionProps) {
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState("")
 
@@ -85,7 +87,7 @@ export function ConnexionParConsentement({ ressource, connecteur, acces, libelle
       // Un texte à accepter d'abord : on va à sa page, d'où l'on part chez le tiers. Le bouton reste pris jusque-là.
       const page = pageDuTexte(reponse.erreur)
       if (page) return window.location.assign(page)
-      setErreur(refusDuDepart(reponse.erreur))
+      setErreur(refusDuDepart(reponse.erreur, siegesIci))
       setEnCours(false)
       return
     }
