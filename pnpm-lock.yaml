@@ -267,8 +267,8 @@ importers:
         specifier: 1.32.1
         version: 1.32.1(supports-color@7.2.0)(zod@4.6.7)
       '@otomata_tech/connectors':
-        specifier: github:oto-now/connectors#8530f162532e9a32d795a58faf7b882e185e4c2a&path:/ts
-        version: https://codeload.github.com/oto-now/connectors/tar.gz/8530f162532e9a32d795a58faf7b882e185e4c2a#path:/ts
+        specifier: github:oto-now/connectors#10ec7f84caf68d7c1060c716deecb3366d842c2b&path:/ts
+        version: https://codeload.github.com/oto-now/connectors/tar.gz/10ec7f84caf68d7c1060c716deecb3366d842c2b#path:/ts
       '@playwright/test':
         specifier: ^1
         version: 1.58.2
@@ -412,8 +412,8 @@ importers:
         specifier: 1.7.5
         version: 1.7.5(@modelcontextprotocol/sdk@1.32.1(supports-color@7.2.0)(zod@4.6.7))(react-dom@19.2.4(react@19.2.4))(react@19.2.4)(zod@4.6.7)
       '@otomata_tech/connectors':
-        specifier: github:oto-now/connectors#8530f162532e9a32d795a58faf7b882e185e4c2a&path:/ts
-        version: https://codeload.github.com/oto-now/connectors/tar.gz/8530f162532e9a32d795a58faf7b882e185e4c2a#path:/ts
+        specifier: github:oto-now/connectors#10ec7f84caf68d7c1060c716deecb3366d842c2b&path:/ts
+        version: https://codeload.github.com/oto-now/connectors/tar.gz/10ec7f84caf68d7c1060c716deecb3366d842c2b#path:/ts
       '@tailwindcss/postcss':
         specifier: 4.2.1
         version: 4.2.1
@@ -1215,8 +1215,8 @@ packages:
     resolution: {integrity: sha512-nn5ozdjYQpUCZlWGuxcJY/KpxkWQs4DcbMCmKojjyrYDEAGy4Ce19NN4v5MduafTwJlbKc99UA8YhSVqq9yPZA==}
     engines: {node: '>=12.4.0'}
 
-  '@otomata_tech/connectors@https://codeload.github.com/oto-now/connectors/tar.gz/8530f162532e9a32d795a58faf7b882e185e4c2a#path:/ts':
-    resolution: {gitHosted: true, integrity: sha512-PSUfAMnEFQUTp9xSGu+XBuIes9ZvnNmaDH7PGtX9blMW90teTU5Cw6riul7lrRsO/Ry3XP6eiqKDlakOopQsxQ==, path: /ts, tarball: https://codeload.github.com/oto-now/connectors/tar.gz/8530f162532e9a32d795a58faf7b882e185e4c2a}
+  '@otomata_tech/connectors@https://codeload.github.com/oto-now/connectors/tar.gz/10ec7f84caf68d7c1060c716deecb3366d842c2b#path:/ts':
+    resolution: {gitHosted: true, integrity: sha512-KeHsrL3ff+fX/2Y52+pQA+u5jwZhPHr2INdkoj3Jt4mwOeXD8TwXEU4VHVaAKe8h2u1BbVHj5StyBXHoKrMf0Q==, path: /ts, tarball: https://codeload.github.com/oto-now/connectors/tar.gz/10ec7f84caf68d7c1060c716deecb3366d842c2b}
     version: 1.286.0
 
   '@phosphor-icons/react@2.1.10':
@@ -5278,7 +5278,7 @@ snapshots:
 
   '@nolyfill/is-core-module@1.0.39': {}
 
-  '@otomata_tech/connectors@https://codeload.github.com/oto-now/connectors/tar.gz/8530f162532e9a32d795a58faf7b882e185e4c2a#path:/ts': {}
+  '@otomata_tech/connectors@https://codeload.github.com/oto-now/connectors/tar.gz/10ec7f84caf68d7c1060c716deecb3366d842c2b#path:/ts': {}
 
   '@phosphor-icons/react@2.1.10(react-dom@19.2.4(react@19.2.4))(react@19.2.4)':
     dependencies:
