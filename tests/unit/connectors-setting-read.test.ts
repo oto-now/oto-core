@@ -1,9 +1,10 @@
 // @vitest-environment node
 // Un réglage lu auprès du service avec la clé (`readFrom`, connecteurs et comptes, § Réglage lu avec la clé), sans base ni
-// réseau : le transport gardé est simulé. Les cas communs avec la lib (`connectors/_cases/setting_read.yaml`), copiés
-// (`tests/factories/setting-read-cases.ts`) ; les pannes et la redirection ; les déclarations refusées ; ce que
+// réseau : le transport gardé est simulé. Les cas communs avec la lib
+// (`@otomata_tech/connectors/setting-read-cases`) ; les pannes et la redirection ; les déclarations refusées ; ce que
 // l'écran reçoit et envoie.
 import { afterEach, describe, expect, it, vi } from "vitest"
+import { settingReadCases } from "@otomata_tech/connectors/setting-read-cases"
 import { chargeDeLaSaisie, saisieDeDepart } from "../../packages/plateforme/ui/admin/connecteurs/champs-du-compte"
 import { declaredConnector } from "../../packages/plateforme/server/catalog/connector-source"
 import { requestedAccess } from "../../packages/plateforme/server/connectors/accesses"
@@ -14,7 +15,6 @@ import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { readSetting, readSettingOf } from "../../packages/plateforme/server/connectors/setting-read"
 import { isPlatformError } from "../../packages/plateforme/server/errors"
 import { describedConnector } from "../factories/described-connector"
-import { settingReadCases } from "../factories/setting-read-cases"
 
 const wire = vi.hoisted(() => ({ fetch: null as unknown as Fetch }))
 vi.mock("../../packages/plateforme/server/connectors/address-guard", async (importOriginal) => ({
@@ -23,7 +23,8 @@ vi.mock("../../packages/plateforme/server/connectors/address-guard", async (impo
 }))
 
 const NAME = "setting_read"
-const { setting, credential, request, answers } = settingReadCases
+const { credential, request, answers } = settingReadCases
+const setting = settingReadCases.setting as Extract<ConnectorSetting, { type: "text" }>
 const KEY = credential.api_key
 
 function connector(changes: Partial<ConnectorView> = {}): ConnectorView {

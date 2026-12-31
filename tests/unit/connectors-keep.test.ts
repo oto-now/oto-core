@@ -1,10 +1,10 @@
 // @vitest-environment node
 // Garder des clés d'un objet embarqué (`output.keep`, connecteurs et comptes, § Moteur des connecteurs décrits) : une
 // liste blanche à chemin, qui refuse l'appel quand l'objet manque ou n'en est pas un ; sur un `fetch` simulé, sans base.
-// Les cas communs avec la lib (`connectors/_cases/keep.yaml`), copiés (`tests/factories/keep-cases.ts`) en attendant
-// `@otomata_tech/connectors/keep-cases` : chaque cas par le chemin réel d'appel d'une fonction décrite, chaque sortie
+// Les cas communs avec la lib (`@otomata_tech/connectors/keep-cases`) : chaque cas par le chemin réel d'appel d'une fonction décrite, chaque sortie
 // refusée contre `registerConnectors`, avec le code de la règle 32 de la fabrique.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
+import { connector, getInvoice, keepAnswerRefusals, keepCases, keepRefusals, keepRefusedOutputs } from "@otomata_tech/connectors/keep-cases"
 import { checkArguments } from "../../packages/plateforme/server/catalog/arguments"
 import type { FunctionContext } from "../../packages/plateforme/server/catalog/define"
 import { CatalogRegistrationError } from "../../packages/plateforme/server/catalog/erp"
@@ -14,7 +14,6 @@ import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorOutput 
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { memoryTokens } from "../factories/described-connector"
-import { connector, getInvoice, keepAnswerRefusals, keepCases, keepRefusals, keepRefusedOutputs } from "../factories/keep-cases"
 
 const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } })
 
@@ -92,7 +91,7 @@ describe("the shared keep cases", () => {
       return
     }
     const output = await run(one.function.name, input, one.answer)
-    if (one.function.output?.items !== undefined) {
+    if ("items" in one.function.output) {
       const items = one.shaped as unknown[]
       expect(output.data).toEqual({ items, next_cursor: null, pages: 1 })
       expect(output.text.split("\n").slice(1)).toEqual(items.map((item) => `- ${JSON.stringify(item)}`))
@@ -103,8 +102,6 @@ describe("the shared keep cases", () => {
       expect(output.text).toBe(`${one.function.name}:\n${JSON.stringify(one.shaped)}`)
     }
   })
-
-  it.todo("should play the keep cases of @otomata_tech/connectors/keep-cases, shared with the Python lib, once the connectors pin brings them")
 })
 
 describe("a refused answer", () => {

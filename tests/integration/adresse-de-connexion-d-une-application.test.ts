@@ -154,6 +154,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       }
       const refused = await refusal(my.setApplication(here.ada, client, undefined, { address: undefined }))
       expect([refused.code, refused.details?.reason]).toEqual(["invalid_arguments", "address"])
+      expect((await refusal(my.setApplication(here.ada, client, ""))).code).toBe("invalid_arguments")
     })
 
     it("should never change the address without the client id and secret entered again", async () => {

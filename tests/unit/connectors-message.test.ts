@@ -311,13 +311,17 @@ describe("the shared refused built messages (registerConnectors)", () => {
     // Chaque module généré exporte son connecteur sous `connector`, au format de `ConnectorDefinition` (« Structural
     // data only ») : le paquet le valide à la déclaration. La liste des refusés est figée : une clé de `request` que la
     // bibliothèque écrit et que le paquet n'exécute pas (`multipart` avant le corps `multipart/related`) refuserait toute
-    // la déclaration d'un hôte. Seul refusé : salesforce, pour un réglage d'un `oauth2_user`, pas pour une clé.
+    // la déclaration d'un hôte. Seul refusé : salesforce, qui ne se déclare que sur ouverture, avec l'application OAuth de
+    // chaque organisation ; déclaré ainsi, il passe.
     const library = Object.values(connectorsLibrary).flatMap((module: unknown) =>
       typeof module === "object" && module !== null && "connector" in module ? [module.connector as ConnectorDefinition] : [],
     )
     expect(library.length).toBeGreaterThan(1)
     const refused = library.map((definition) => [definition.name, refusedWith(definition)]).filter(([, verdict]) => verdict !== "declared")
-    expect(refused).toEqual([["salesforce", "salesforce: auth oauth2_user takes a single setting, the url its login address comes from, with the host it admits."]])
+    expect(refused).toEqual([["salesforce", "Connector salesforce takes its login address from the organisation's own OAuth application: declare it in onOpening and in a family of orgApplications."]])
+    const salesforce = library.filter(({ name }) => name === "salesforce")
+    const byOrganisation = { onOpening: ["salesforce"], orgApplications: { salesforce: { label: "Salesforce", connectors: ["salesforce"] } } }
+    expect(() => registerConnectors(salesforce, byOrganisation)).not.toThrow()
   })
 
   it("should refuse a message field the package does not compose, a message argument placed elsewhere and a message without a field", () => {
