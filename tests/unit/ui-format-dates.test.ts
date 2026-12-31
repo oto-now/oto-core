@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest"
 import { dateLisible } from "@otomata_tech/oto_platform/ui"
-import { ilYA } from "../../packages/plateforme/ui/format/dates"
+import { dansCombien, ilYA } from "../../packages/plateforme/ui/format/dates"
 
 describe("dateLisible (HN-E05S03-5)", () => {
   it("should write a valid ISO date in French", () => {
@@ -20,6 +20,12 @@ describe("dateLisible (HN-E05S03-5)", () => {
     // 23 h 30 UTC le 31 décembre : déjà le 1er janvier à Paris (UTC+1 en hiver) ; 22 h 30, encore le 31.
     expect(dateLisible("2026-12-31T23:30:00Z")).toBe("1 janvier 2027")
     expect(dateLisible("2026-12-31T22:30:00Z")).toBe("31 décembre 2026")
+  })
+})
+
+describe("dansCombien", () => {
+  it("should say a wait in the unit that fits, rounded up", () => {
+    expect([1, 59, 60, 61, 3_600, 3_601].map(dansCombien)).toEqual(["dans 1 seconde", "dans 59 secondes", "dans 1 minute", "dans 2 minutes", "dans 1 heure", "dans 2 heures"])
   })
 })
 

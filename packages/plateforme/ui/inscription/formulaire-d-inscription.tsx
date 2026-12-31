@@ -25,6 +25,7 @@ import { RepliDiscret } from "../components/repli-discret"
 import { Checkbox } from "../ds/react/checkbox"
 import { Field, Input } from "../ds/react/forms"
 import { Button } from "../ds/react/primitives"
+import { dansCombien } from "../format/dates"
 import { DepartVersLOrganisation } from "./depart-vers-l-organisation"
 
 /** Ce que rend la route : l'aperçu (adresses), ou l'organisation créée et ses adresses. */
@@ -116,11 +117,17 @@ function AdresseServie({ variante, saisis, adresse }: { variante: Variante | nul
   )
 }
 
+/** La borne des aperçus atteinte : quand réessayer, lu dans le refus. */
+function phraseDeLaBorne(details: ErreurPlateforme["details"]): string {
+  const attente = details?.retry_after_s
+  return `Trop d'essais en peu de temps : réessayez ${typeof attente === "number" ? dansCombien(attente) : "dans un instant"}.`
+}
+
 /** Un refus dit en français ; le texte du contrôle d'abus de l'hôte, dans sa langue, tel quel. */
 function refusDit(erreur: ErreurPlateforme): string {
   const texteDeLHote = erreur.details?.text
   if (erreur.raison === "signup_refused" && typeof texteDeLHote === "string") return texteDeLHote
-  return messageDErreur(erreur, MESSAGES)
+  return messageDErreur(erreur, { ...MESSAGES, rate_limited: phraseDeLaBorne(erreur.details) })
 }
 
 type ChampProps = { valeur: string; erreur?: string; onSaisie: (valeur: string) => void }
@@ -209,7 +216,7 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
   const valide = apercevable && (!conditions || acceptees)
   const cle = JSON.stringify(saisie)
 
-  // L'aperçu : rien n'est écrit. Un conflit se dit ; tout autre refus se tait ici et se dira à l'envoi (le contrôle
+  // L'aperçu : rien n'est écrit. Un conflit se dit, la borne des aperçus aussi ; tout autre refus se tait ici et se dira à l'envoi (le contrôle
   // d'abus de l'hôte peut refuser tant que ses conditions ne sont pas cochées).
   useEffect(() => {
     if (!apercevable) return
@@ -220,7 +227,7 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
         if (demande.current !== rang) return
         if (reponse.erreur) {
           const conflit = conflitDit(reponse.erreur)
-          if (!conflit) return
+          if (!conflit) return void (reponse.erreur.code === "rate_limited" && setErreur(refusDit(reponse.erreur)))
           const libre = varianteARetenir(conflit, { org: slugSaisi, prefix: prefixeSaisi })
           setAdresse(libre?.host ?? null)
           if (libre) return void setVariante(varianteDite(saisi, libre, conflit.host))

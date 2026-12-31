@@ -5,9 +5,10 @@
 // Portable : personnes de `createLocalFixtures`, jetons signés localement ; le point de création de l'hôte simulé. Les
 // organisations créées par le service sont retirées en fin de suite, puis les personnes oubliées.
 import { randomUUID } from "crypto"
-import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import { createPlatformDb, listMyOrganisations, listOrganisationsOfPerson, PlatformError, resolveIdentity, signUp, type OrgCreationHook, type PlatformDb, type SignupOptions } from "@otomata_tech/oto_platform/server"
+import { forgetRecentPreviews } from "../../packages/plateforme/server/admin/signup"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { failureOf, SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg, type SqlUser } from "../helpers/sql"
@@ -254,6 +255,72 @@ describe.skipIf(!sqlConfigured || pending)(pending ? `${suite} (${pendingReason(
     const stranger = createPlatformDb({ caller: { issuer: "https://issuer.signup.test", issuerKind: "oidc", subject, email, name: null } })
     expect(await signUp(stranger, { email }, draft(), { signup: SIGNUP, request })).toMatchObject({ created: false })
     expect(await fx.admin`select user_id from platform.identities where subject = ${subject}`).toHaveLength(0)
+  })
+
+  describe("the bounds on repeated previews", () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] })
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+      forgetRecentPreviews()
+    })
+
+    /** `times` aperçus admis d'affilée. */
+    async function previews(db: PlatformDb, user: { email: string }, times: number) {
+      for (let done = 0; done < times; done++) await signUp(db, user, draft(), { signup: SIGNUP, request })
+    }
+
+    it("should refuse the 21st preview of a person within a minute before asking the host, admit it once the window has passed, and count another person apart", async () => {
+      const { user, db } = await newcomer()
+      const other = await newcomer()
+      await previews(db, user, 20)
+      vi.advanceTimersByTime(18_000)
+      const admit = vi.fn(() => null)
+      // La même personne, son email écrit autrement.
+      expect(await refusal(signUp(db, { email: ` ${user.email.toUpperCase()} ` }, draft(), { signup: { ...SIGNUP, admit }, request }))).toEqual({
+        code: "rate_limited",
+        message: "Too many sign-up previews: 20 per minute and 200 per day at most. Retry in 42 s.",
+        details: { retry_after_s: 42 },
+      })
+      expect(admit).not.toHaveBeenCalled()
+      await previews(other.db, other.user, 1)
+      vi.advanceTimersByTime(42_000)
+      await previews(db, user, 1)
+    })
+
+    it("should refuse the 201st preview of a person within a day, and admit it once the first ones are a day old", async () => {
+      const { user, db } = await newcomer()
+      for (let minute = 0; minute < 10; minute++) {
+        await previews(db, user, 20)
+        vi.advanceTimersByTime(60_000)
+      }
+      const left = 24 * 3600 - 600
+      expect(await refusal(signUp(db, user, draft(), { signup: SIGNUP, request }))).toMatchObject({ code: "rate_limited", details: { retry_after_s: left } })
+      vi.advanceTimersByTime(left * 1000)
+      await previews(db, user, 1)
+    })
+
+    it("should count a call once whatever the variants it tries, a refused creation as a preview, and still create once the bound is reached", async () => {
+      const { user, db } = await newcomer()
+      const first = draft()
+      await signed(db, user, first)
+      // Aucune variante libre : l'adresse de départ, puis les huit variantes.
+      const addresses = vi.fn<OrgCreationHook["addresses"]>(() => [`${first.org}.signup.test`])
+      const exhausted: SignupOptions = { orgCreation: { ...hook, addresses } }
+      const other = { ...draft(), org: first.org }
+      expect((await refusal(signUp(db, user, other, { signup: exhausted, request })))?.code).toBe("conflict")
+      expect(addresses).toHaveBeenCalledTimes(9)
+      expect((await refusal(signUp(db, user, { ...other, confirm: true }, { signup: exhausted, request })))?.code).toBe("conflict")
+      await previews(db, user, 18)
+      expect((await refusal(signUp(db, user, draft(), { signup: SIGNUP, request })))?.code).toBe("rate_limited")
+
+      // Une création sur un nom pris est refusée sans essayer de variante ; sur un nom libre, elle aboutit.
+      addresses.mockClear()
+      expect(await refusal(signUp(db, user, { ...other, confirm: true }, { signup: exhausted, request }))).toMatchObject({ code: "rate_limited", details: { retry_after_s: 60 } })
+      expect(addresses).toHaveBeenCalledTimes(1)
+      expect(await signed(db, user, draft())).toMatchObject({ created: true })
+    })
   })
 
   it.skipIf(manyPending)("should create both organisations of two concurrent signups of the same person", async () => {

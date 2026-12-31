@@ -143,6 +143,21 @@ describe("FormulaireDInscription (AC-12)", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Captcha invalide."))
   })
 
+  it("should say in French when to retry past the bound on previews, at the preview and at creation, and keep what was typed", async () => {
+    const borne = (secondes: number) => () => reponse(429, { error: { code: "rate_limited", message: "…", details: { retry_after_s: secondes } } })
+    api({ apercu: borne(42), creations: [borne(4_000)] })
+    render(<FormulaireDInscription />)
+    nomme("Atelier")
+    expect(await screen.findByRole("alert")).toHaveTextContent("Trop d'essais en peu de temps : réessayez dans 42 secondes.")
+    expect(screen.getByLabelText("Nom de l'organisation")).toHaveValue("Atelier")
+
+    // L'aperçu refusé n'empêche pas de créer.
+    fireEvent.click(creer())
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("Trop d'essais en peu de temps : réessayez dans 2 heures."))
+    expect(screen.getByLabelText("Nom de l'organisation")).toHaveValue("Atelier")
+    expect(creer()).toBeEnabled()
+  })
+
   it("should ask the host's terms when it gives them, and send them accepted (P5)", async () => {
     api({ creations: [creee("atelier.oto.test")] })
     render(<FormulaireDInscription conditions={{ libelle: "conditions générales", url: "https://oto.test/cgu" }} />)

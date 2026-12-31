@@ -12,6 +12,7 @@ import { connectorScopeFor } from "../private-connectors/served"
 import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
+import { SlidingWindow } from "../sliding-window"
 import { accountAccess, requestedAccess } from "./accesses"
 import { liveCredential, missingField, testedOnAccountOnly } from "./account-secret"
 import { accountOwner } from "./account-rows"
@@ -29,10 +30,9 @@ export type { AccountHealth, ProbedBalance }
 
 /** Tests au plus par personne et par fenêtre, les deux sondes comptées ensemble, dans le processus. */
 const PROBES_PER_WINDOW = 10
-const PROBE_WINDOW_MS = 60_000
 
-/** Les dates des derniers tests de chaque personne, dans la fenêtre ; un processus neuf repart de zéro. */
-const recentProbes = new Map<string, number[]>()
+/** Les derniers tests de chaque personne, dans la minute ; un processus neuf repart de zéro. */
+const recentProbes = new SlidingWindow([{ max: PROBES_PER_WINDOW, ms: 60_000 }])
 
 /** Oublie les tests comptés, comme un processus neuf : pour une suite de tests qui sonde plus de 10 fois par minute. */
 export function forgetRecentProbes(): void {
@@ -45,14 +45,10 @@ export function forgetRecentProbes(): void {
  * instance de plus l'élargit d'autant, ce qui suffit à freiner un essai de clés à la chaîne.
  */
 function countProbe(identity: Identity): void {
-  const now = Date.now()
-  const recent = (recentProbes.get(identity.user.id) ?? []).filter((at) => at > now - PROBE_WINDOW_MS)
-  if (recent.length >= PROBES_PER_WINDOW) {
-    recentProbes.set(identity.user.id, recent)
-    const retryAfter = Math.max(1, Math.ceil((recent[0] + PROBE_WINDOW_MS - now) / 1000))
+  const retryAfter = recentProbes.count(identity.user.id)
+  if (retryAfter !== null) {
     throw new PlatformError("rate_limited", `Too many tests: ${PROBES_PER_WINDOW} per minute at most. Retry in ${retryAfter} s.`, { retry_after_s: retryAfter })
   }
-  recentProbes.set(identity.user.id, [...recent, now])
 }
 
 /** Le refus d'un connecteur dont la sonde ne se joue pas (`invalid_arguments`, `no_probe`). */

@@ -5,6 +5,7 @@ const DATE = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "
 // d'une même minute s'y distinguent.
 const DATE_ET_HEURE = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })
 const HEURE = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", hour: "2-digit", minute: "2-digit", second: "2-digit" })
+const ATTENTE = new Intl.RelativeTimeFormat("fr")
 const SECONDES = new Intl.NumberFormat("fr-FR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })
 
 function instant(iso: string | null | undefined): Date | undefined {
@@ -51,6 +52,12 @@ export function dateCourte(iso: string | null | undefined): string | undefined {
 export function dureeLisible(millisecondes: number | null | undefined): string | undefined {
   if (millisecondes === null || millisecondes === undefined) return undefined
   return millisecondes < 1000 ? `${millisecondes} ms` : `${SECONDES.format(millisecondes / 1000)} s`
+}
+
+/** « dans 42 secondes », « dans 3 minutes », « dans 2 heures » : une attente, arrondie au-dessus pour ne jamais finir trop tôt. */
+export function dansCombien(secondes: number): string {
+  if (secondes < 60) return ATTENTE.format(secondes, "second")
+  return secondes < 3600 ? ATTENTE.format(Math.ceil(secondes / 60), "minute") : ATTENTE.format(Math.ceil(secondes / 3600), "hour")
 }
 
 // `numeric: "auto"` : « hier », « avant-hier », « le mois dernier » plutôt que « il y a 1 jour ».

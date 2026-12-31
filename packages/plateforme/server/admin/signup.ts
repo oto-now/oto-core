@@ -1,5 +1,5 @@
 // L'inscription libre (E12-S01, ADR-023) : une personne vérifiée crée une organisation, autant qu'elle en veut (décision
-// du 2026-10-01 : aucune borne dans le paquet, l'hôte borne par `admit` s'il le veut), et en devient l'administratrice, si l'hôte l'active (`signup` de `handlePlateforme`). Chaque refus se décide ici, avant
+// du 2026-10-01 : aucune borne de leur nombre dans le paquet, l'hôte borne par `admit` s'il le veut ; seule la répétition des aperçus est bornée, `countPreview`), et en devient l'administratrice, si l'hôte l'active (`signup` de `handlePlateforme`). Chaque refus se décide ici, avant
 // l'écriture (ADR-012 § 3) ; `signup_org` en est la seconde barrière et tient la création en une transaction. Les
 // adresses sont celles du point de création de l'hôte (`OrgCreationHook`, E09-S02), contrôlées comme pour une création
 // par l'équipe plateforme : une organisation sans adresse n'existe pour personne (ADR-004). Sans ce module, seule
@@ -8,6 +8,7 @@ import { signupSchema } from "../../schemas"
 import type { SignupConflict } from "../../schemas/admin"
 import type { PlatformDb } from "../db"
 import { fromDatabaseError, invalidInput, isPlatformError, PlatformError, uniqueConstraint } from "../errors"
+import { SlidingWindow } from "../sliding-window"
 import { createConflict, type OrgDraft } from "./orgs"
 import { applicationAddresses, setupAddresses, type AddressSetup, type CreationAddresses, type OrgCreationHook } from "./org-creation"
 
@@ -25,6 +26,30 @@ export type SignupOptions = {
 export type SignupResult =
   | { created: false; org: OrgDraft; addresses: CreationAddresses }
   | { created: true; org: OrgDraft & { id: string }; hosts: string[]; setup: AddressSetup[] | null }
+
+/** Aperçus au plus par personne, par minute et par jour glissants, dans le processus. */
+const PREVIEWS_PER_MINUTE = 20
+const PREVIEWS_PER_DAY = 200
+
+const recentPreviews = new SlidingWindow([
+  { max: PREVIEWS_PER_MINUTE, ms: 60_000 },
+  { max: PREVIEWS_PER_DAY, ms: 24 * 60 * 60_000 },
+])
+
+/** Oublie les aperçus comptés, comme un processus neuf : pour une suite de tests qui en demande plus que la borne. */
+export function forgetRecentPreviews(): void {
+  recentPreviews.clear()
+}
+
+/**
+ * Compte un aperçu de la personne (son email vérifié, normalisé), ou le refuse au-delà d'une borne (`rate_limited`,
+ * `retry_after_s`). Un appel compte pour un, quel que soit le nombre de variantes qu'il essaie.
+ */
+function countPreview(email: string): void {
+  const retryAfter = recentPreviews.count(email)
+  if (retryAfter === null) return
+  throw new PlatformError("rate_limited", `Too many sign-up previews: ${PREVIEWS_PER_MINUTE} per minute and ${PREVIEWS_PER_DAY} per day at most. Retry in ${retryAfter} s.`, { retry_after_s: retryAfter })
+}
 
 /** Le contrôle d'abus de l'hôte ; son exception, ni servie ni journalisée avec son message. */
 async function admitted(signup: SignupOptions, input: { email: string; request: Request; acceptedTerms: boolean }): Promise<void> {
@@ -126,9 +151,10 @@ async function freeVariant(db: PlatformDb, signup: SignupOptions, draft: OrgDraf
 }
 
 /**
- * Inscrit une organisation, en deux temps comme `createOrg` (AC-6, AC-7) : Zod ; email vérifié de l'appelant ; `admit` de l'hôte ; adresses de l'hôte, prises refusées ;
+ * Inscrit une organisation, en deux temps comme `createOrg` (AC-6, AC-7) : Zod ; email vérifié de l'appelant ; pour un aperçu, sa borne (`countPreview`) ; `admit` de l'hôte ; adresses de l'hôte, prises refusées ;
  * sans `confirm`, la création est jouée puis annulée : rien n'est gardé, et un préfixe pris se dit dès l'aperçu. Confirmé, `signup_org` crée l'identité s'il le faut, l'organisation, son arbre, ses
  * adresses et son administrateur ; puis le point de l'hôte termine ses adresses (`created`). Un refus `conflict` nomme le champ pris et propose une variante libre (`SignupConflict`).
+ * Une création confirmée ne se compte que si son nom est pris, avant les variantes : aboutie, elle n'est ni comptée ni refusée par la borne.
  */
 export async function signUp(
   db: PlatformDb,
@@ -140,12 +166,14 @@ export async function signUp(
   if (!parsed.success) throw invalidInput(parsed.error)
   const email = caller.email.trim().toLowerCase()
   if (!email) throw new PlatformError("forbidden", "Sign up needs a verified email address.", { reason: "email_required" })
+  const { org: slug, name, prefix, confirm } = parsed.data
+  if (!confirm) countPreview(email)
   await admitted(signup, { email, request, acceptedTerms: parsed.data.accepted_terms === true })
 
-  const { org: slug, name, prefix, confirm } = parsed.data
   const draft: OrgDraft = { slug, name, prefix, host: null }
   const result = await attempt(db, signup, draft, confirm === true)
   if (result.taken) {
+    if (confirm) countPreview(email)
     const { error, field, host } = result.taken
     const details: SignupConflict = { field, host, suggestion: await freeVariant(db, signup, draft, field) }
     throw new PlatformError("conflict", error.message, details)

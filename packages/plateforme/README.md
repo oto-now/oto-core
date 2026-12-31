@@ -1284,7 +1284,9 @@ Une personne connectée crée une organisation, autant qu'elle en veut, et en de
   l'organisation choisie. `AdressesDuRail.inscription` (le chemin de la page d'inscription) y ajoute « Créer une
   organisation ».
 - **Refus** : `email_required`, `signup_refused` (le
-  texte d'`admit`, dans `details.text`), `conflict` pour un slug, un préfixe ou une adresse pris (`details` : `field`, `org` ou
+  texte d'`admit`, dans `details.text`), `rate_limited` (`details.retry_after_s`) au-delà de 20 aperçus par minute ou de 200
+  par jour et par personne, comptés dans le processus avant `admit` (une création sur un nom pris compte aussi ; une
+  création qui aboutit n'est ni comptée ni refusée), `conflict` pour un slug, un préfixe ou une adresse pris (`details` : `field`, `org` ou
   `prefix` ; `host`, l'adresse prise ; `suggestion`, une variante libre `{ org, prefix, host }`, absente si aucune
   n'est trouvée).
 
