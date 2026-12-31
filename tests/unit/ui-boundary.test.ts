@@ -51,6 +51,29 @@ describe("ui/ boundary (eslint.config.mjs)", { timeout: 30_000 }, () => {
     }
   })
 
+  it("should reject every Next module, types included, but not a module whose name only contains next", async () => {
+    for (const target of ["next", "next/image", "next/dynamic", "next/font/google"]) {
+      expect(await ruleIds(`import "${target}"\n`), target).toContain("no-restricted-imports")
+    }
+    expect(await ruleIds(`import type { Metadata } from "next"\nexport type M = Metadata\n`)).toContain("no-restricted-imports")
+    expect(await boundaryErrors(`import "next-themes"\nimport "./next"\n`)).toEqual([])
+  })
+
+  it("should accept the Metadata type alone in the share image, which keeps every other restriction of ui/", async () => {
+    const shareImage = path.join(root, "packages/plateforme/ui/public/image-de-partage.tsx")
+    expect(await boundaryErrors(`import type { Metadata } from "next"\nexport type M = Metadata\n`, shareImage)).toEqual([])
+    for (const code of [
+      `import { Metadata } from "next"\nexport type M = Metadata\n`,
+      `import type { NextConfig } from "next"\nexport type C = NextConfig\n`,
+      `import { ImageResponse } from "next/og"\nexport const r = ImageResponse\n`,
+      `import type { ImageProps } from "next/image"\nexport type P = ImageProps\n`,
+      `import "pg"\n`,
+      `import "@/lib/utils/cn"\n`,
+    ]) {
+      expect(await ruleIds(code, shareImage), code).toContain("no-restricted-imports")
+    }
+  })
+
   it("should reject lucide-react and the Phosphor barrel, but accept a per-icon import and a type import", async () => {
     expect(await ruleIds(`import "lucide-react"\n`)).toContain("no-restricted-imports")
     expect(await ruleIds(`import { Path } from "@phosphor-icons/react"\n`)).toContain("no-restricted-imports")
