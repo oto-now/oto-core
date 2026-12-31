@@ -96,6 +96,7 @@ describe("every built-in function that touches a page, read by another administr
     ],
     "comment.edit": [{ by: "id", args: ({ comment }) => ({ comment, text: MARK }) }],
     "comment.delete": [{ by: "id", args: ({ comment }) => ({ comment }) }],
+    "comment.mark_read": [{ by: "id", args: ({ thread }) => ({ threads: [{ thread, up_to: "2999-01-01T00:00:00Z" }] }) }],
     "comment.resolve": [{ by: "id", args: ({ thread }) => ({ thread }) }],
   }
 

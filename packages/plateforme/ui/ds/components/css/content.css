@@ -427,6 +427,7 @@
 .oto-fil-etiquette { cursor: help; }
 /* La coche du fil, toujours visible, ne rétrécit pas ; inerte pour qui ne peut pas résoudre, elle s'efface à moitié et garde son infobulle. */
 .oto-fil-etat { flex: none; }
+.oto-fil-gestes { display: flex; flex: none; gap: var(--space-1); }
 .oto-fil-etat[aria-disabled="true"] { opacity: 0.45; cursor: not-allowed; }
 .oto-fil-etat[aria-disabled="true"]:hover { background: var(--island); }
 /* Le genre d'un contenu (« Page ⇄ Procédure ») bloqué ou en cours d'envoi : désactivé par la couleur, comme un bouton `disabled` (`_interaction.css`), le focus et l'infobulle qui dit pourquoi restant (`aria-disabled`). */

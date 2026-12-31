@@ -11,7 +11,7 @@ import type { Tx } from "../../packages/plateforme/server/sql"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { asCaller, failureOf, seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededOrg, type SeededPerson } from "../helpers/sql"
 
-const VERSION = "20261113180000"
+const VERSION = "20261231100000"
 const pending = (await pendingMigrations()).includes(VERSION)
 
 const suite = !sqlConfigured
@@ -141,6 +141,25 @@ describe.skipIf(!sqlConfigured || pending)(suite, () => {
       ownComment: 1,
     })
     expect(await left(w)).toEqual({ threads: 3, comments: 3 })
+  })
+
+  it.each(SESSIONS)("should let a member mark for herself only the threads she reads, see her own marks only, and never remove one (session %s)", async (session) => {
+    const w = await world()
+    const closed = await thread(w, w.closed, w.paul)
+    const open = await thread(w, w.open, w.paul)
+    const mark = (threadId: string, whose: SeededPerson) => (sql: Tx) => sql`
+      insert into platform.comment_reads (thread_id, user_id, org_id, read_through) values (${threadId}, ${whose.id}, ${w.org.id}, now()) returning thread_id`
+    const all = (sql: Tx) => sql`select user_id from platform.comment_reads where org_id = ${w.org.id}`
+    const again = (whose: SeededPerson) => (sql: Tx) => sql`update platform.comment_reads set read_through = null where user_id = ${whose.id} returning thread_id`
+    expect({
+      onClosed: await attempt(w.lea, mark(closed.id, w.lea), session),
+      forPaul: await attempt(w.lea, mark(open.id, w.paul), session),
+      own: await attempt(w.lea, mark(open.id, w.lea), session),
+      ownAgain: await attempt(w.lea, again(w.lea), session),
+      seenByAnother: await attempt(w.ada, all, session),
+      changedByAnother: await attempt(w.ada, again(w.lea), session),
+      removed: await attempt(w.lea, (sql) => sql`delete from platform.comment_reads where user_id = ${w.lea.id} returning thread_id`, session),
+    }).toEqual({ onClosed: "42501", forPaul: "42501", own: 1, ownAgain: 1, seenByAnother: 0, changedByAnother: 0, removed: expect.stringMatching(/^42501 permission denied/) })
   })
 
   it.each(SESSIONS)("should let the author of a thread or a writer of the page change its status, naming herself only, and nothing else of the thread (session %s)", async (session) => {

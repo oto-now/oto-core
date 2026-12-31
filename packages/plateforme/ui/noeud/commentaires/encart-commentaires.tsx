@@ -8,16 +8,16 @@
 // Sans lui, les fils d'une page ne se lisent nulle part à l'écran.
 import { useId, useState } from "react"
 import { X } from "@phosphor-icons/react/dist/csr/X"
-import type { CommentThreadStatus, CommentThreadView } from "../../../schemas/comments"
+import { MARKED_THREADS_MAX, type CommentThreadStatus, type CommentThreadView } from "../../../schemas/comments"
 import { messageDErreur } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Alert, Badge, Button, IconButton } from "../../ds/react/primitives"
 import { Tabs } from "../../ds/react/tabs"
 import { Tooltip } from "../../ds/react/tooltip"
-import { envoyerUnCommentaire } from "./api"
+import { envoyerUnCommentaire, marquerLesFils } from "./api"
 import { CarteDeFil } from "./carte-de-fil"
 import { ChampDeCommentaire } from "./champ-de-commentaire"
-import { FOCUS, useCommentaires, useFocusDemande, type Brouillon, type Commentaires } from "./contexte"
+import { filsNonLus, FOCUS, useCommentaires, useFocusDemande, type Brouillon, type Commentaires } from "./contexte"
 import { CHAMP, COMMENTAIRES, FIL, REFUS } from "./libelles"
 
 /** Le nouveau fil en cours d'écriture : sur la page entière, ou sur un passage et sa citation. */
@@ -92,6 +92,42 @@ function CommenterLaPage({ commentaires }: { commentaires: Commentaires }) {
   )
 }
 
+/** « Tout marquer comme lu » : les fils non lus de la page, dès deux ; chacun a son propre geste. Montré, il garde sa place,
+ * inerte sans non lu : les cartes ne remontent pas sous le doigt. */
+function ToutMarquerCommeLu({ fils, commentaires }: { fils: readonly CommentThreadView[]; commentaires: Commentaires }) {
+  const [envoi, setEnvoi] = useState(false)
+  const [erreur, setErreur] = useState<string | null>(null)
+  const nonLus = filsNonLus(fils)
+  const [montre, setMontre] = useState(false)
+  if (nonLus.length >= 2 && !montre) setMontre(true)
+  if (nonLus.length < 2 && !montre) return null
+  const marquer = async () => {
+    if (envoi) return
+    setEnvoi(true)
+    setErreur(null)
+    const reponse = await marquerLesFils({ read: true, threads: nonLus.slice(0, MARKED_THREADS_MAX).map((fil) => ({ thread: fil.id, upTo: fil.writtenAt })) })
+    setEnvoi(false)
+    if (reponse.erreur) {
+      setErreur(messageDErreur(reponse.erreur))
+      return
+    }
+    commentaires.marquer(reponse.data.threads, false)
+    commentaires.demanderLeFocus(FOCUS.liste)
+  }
+  return (
+    <>
+      <Button size="sm" variant="ghost" className="oto-commenter-la-page" disabled={nonLus.length === 0} aria-busy={envoi || undefined} onClick={() => void marquer()}>
+        {COMMENTAIRES.toutMarquerLu}
+      </Button>
+      {erreur !== null && (
+        <p role="alert" className="oto-field-error">
+          {erreur}
+        </p>
+      )}
+    </>
+  )
+}
+
 const libelleDOnglet = (nom: string, nombre: number) => (
   <>
     {nom} <Badge count>{nombre}</Badge>
@@ -115,6 +151,7 @@ function FilsLus({ fils, commentaires }: { fils: readonly CommentThreadView[]; c
     >
       {/* Pendant l'écriture d'un nouveau fil, le bouton s'efface : un seul nouveau fil à la fois. */}
       {!commentaires.brouillon && <CommenterLaPage commentaires={commentaires} />}
+      {commentaires.onglet === "open" && <ToutMarquerCommeLu fils={ouverts} commentaires={commentaires} />}
       <ListeDesFils fils={commentaires.onglet === "open" ? ouverts : resolus} commentaires={commentaires} />
     </Tabs>
   )

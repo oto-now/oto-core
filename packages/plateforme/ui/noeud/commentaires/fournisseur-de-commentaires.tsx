@@ -190,6 +190,13 @@ export function FournisseurDeCommentaires({ chemin, revision, blocsPublies, fils
     },
     [parGeste],
   )
+  const marquer = useCallback(
+    (ids: readonly string[], nonLu: boolean) =>
+      parGeste((avant) =>
+        avant.phase === "lue" ? { phase: "lue", vue: { ...avant.vue, threads: avant.vue.threads.map((fil) => (ids.includes(fil.id) ? { ...fil, unread: nonLu } : fil)) } } : avant,
+      ),
+    [parGeste],
+  )
   const retirer = useCallback(
     (id: string) => {
       parGeste((avant) => (avant.phase === "lue" ? { phase: "lue", vue: { ...avant.vue, threads: avant.vue.threads.filter((fil) => fil.id !== id) } } : avant))
@@ -218,11 +225,12 @@ export function FournisseurDeCommentaires({ chemin, revision, blocsPublies, fils
       fermerLeBrouillon,
       ouvrirLeFil,
       adopter,
+      marquer,
       retirer,
       focus,
       demanderLeFocus,
     }),
-    [chemin, lecture, relire, publies, onglet, encartOuvert, actif, blocActif, brouillon, commenter, retirerLaCitation, fermerLeBrouillon, ouvrirLeFil, adopter, retirer, focus],
+    [chemin, lecture, relire, publies, onglet, encartOuvert, actif, blocActif, brouillon, commenter, retirerLaCitation, fermerLeBrouillon, ouvrirLeFil, adopter, marquer, retirer, focus],
   )
   return (
     <ContexteDesCommentaires.Provider value={valeur}>

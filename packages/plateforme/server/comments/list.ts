@@ -128,6 +128,7 @@ function threadData(thread: CommentThreadView, link: string | null, served: Serv
     comments: thread.comments.length,
     last_by: last?.author ?? null,
     last_at: last?.createdAt ?? null,
+    last_written_at: thread.writtenAt,
     unread: thread.unread,
     new_to_assistant: thread.assistantReadAt === null,
     ...(link === null ? {} : { url: link }),
@@ -191,6 +192,7 @@ export async function listThreads(context: FunctionContext, asked: CommentListAr
       ...pages.flatMap((page) => [...(onePage ? [] : [`On ${page.node.path}:`]), ...page.threads.map((thread) => line(page, thread))]),
       ...(next === null ? [] : [`… and ${left.length - n} more: the same call with "cursor": "${next}".`]),
       ...(whole || pages.length === 0 ? [] : [`Whole threads of a page, with the calls to reply and resolve: ${call({ path: "<page>" })}, or the same call with "full": true.`]),
+      ...(next === null && ready.some((page) => page.threads.some((thread) => thread.unread)) ? [`Only if the user asks to mark threads as read: ${callOf(identity.org.prefix, "comment.mark_read", { threads: [{ thread: "<id>", up_to: "<its last_written_at>" }] })}`] : []),
       ...(onePage || next !== null ? [] : [`Next time, only what is new: ${call({ ...given(request), since: asOf })}`]),
     ].join("\n\n")
     const threads = pages.flatMap((page) => page.threads)

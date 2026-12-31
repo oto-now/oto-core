@@ -8,7 +8,7 @@
 // Retiré : le catalogue en dur (sources : E07-S01, E04-S01, E08-S05), la recherche par mots de `find` et `context` (→ `ranking.ts`) ;
 // `searchFunctions` ne sert plus que l'index des fonctions de l'hôte.
 import { normalizeTitle } from "../../schemas"
-import { commentAdd, commentDelete, commentEdit, commentList, commentResolve } from "../comments/functions"
+import { commentAdd, commentDelete, commentEdit, commentList, commentMarkRead, commentResolve } from "../comments/functions"
 import { isKeylessConnector } from "../connectors/keyless"
 import { mailCreateDraft, mailSendDraft } from "../connectors/simulated/mail"
 import { fileKeep } from "../files/keep-function"
@@ -101,6 +101,7 @@ export function packageFunctions(): CatalogFunction[] {
     commentEdit,
     commentDelete,
     commentResolve,
+    commentMarkRead,
     teamSharesFunction,
     // Les membres et les équipes d'une organisation, sous le jeton de la personne qui agit.
     ...memberFunctions,

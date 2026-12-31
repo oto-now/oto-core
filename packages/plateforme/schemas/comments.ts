@@ -55,6 +55,22 @@ export const threadStatusSchema = z.strictObject({ status: z.enum(COMMENT_THREAD
 
 export type ThreadStatusInput = z.input<typeof threadStatusSchema>
 
+/** Fils marqués au plus par un geste de l'écran : autant que l'accueil en suit. */
+export const MARKED_THREADS_MAX = 200
+
+/**
+ * `POST comment-threads/read` : marquer des fils comme lus (`read: true`), chacun jusqu'à `upTo`, la dernière écriture que
+ * la personne a eue sous les yeux (`writtenAt` du fil), ou comme non lus.
+ */
+export const markThreadsSchema = z
+  .strictObject({
+    read: z.boolean(),
+    threads: z.array(z.strictObject({ thread: z.uuid(), upTo: z.iso.datetime({ offset: true }).optional() })).min(1).max(MARKED_THREADS_MAX),
+  })
+  .refine((value) => !value.read || value.threads.every((one) => one.upTo !== undefined), { path: ["threads"], message: "Marking as read needs upTo for each thread: the last writing the person has seen" })
+
+export type MarkThreadsInput = z.input<typeof markThreadsSchema>
+
 // Les arguments des fonctions de `call` (`server/comments/functions.ts`), décrits pour le contrat que `read` sert
 // (`mcp-patterns.md § 3`). Sans eux, l'assistant d'une personne ne peut ni répondre à un fil ni le résoudre.
 const commentedPath = nodePathSchema.describe("Path of the commented page, procedure or table, e.g. ventes/devis.")
@@ -135,6 +151,26 @@ export const commentResolveArgsSchema = z.strictObject({
   status: z.enum(COMMENT_THREAD_STATUSES).default("resolved").describe("resolved (default) closes the thread; open reopens a resolved thread."),
 })
 
+/** Fils marqués au plus par un appel de `comment.mark_read` : une réponse de `comment.list`. */
+export const COMMENT_MARKS_MAX = 50
+
+/** `comment.mark_read` : marquer des fils comme lus par la personne, ou comme non lus (`read: false`). */
+export const commentMarkReadArgsSchema = z
+  .strictObject({
+    threads: z
+      .array(
+        z.strictObject({
+          thread: threadId,
+          up_to: sinceSchema.optional().describe("The last_written_at that comment.list gave for this thread, copied unchanged: a comment written or edited since then stays unread. Required to mark as read."),
+        }),
+      )
+      .min(1)
+      .max(COMMENT_MARKS_MAX)
+      .describe(`The threads the user has just seen or named, ${COMMENT_MARKS_MAX} at most.`),
+    read: z.boolean().default(true).describe("true (default): mark as read; false: mark as unread again."),
+  })
+  .refine((value) => !value.read || value.threads.every((one) => one.up_to !== undefined), { path: ["threads"], message: "Give up_to for each thread: its last_written_at in the answer of comment.list" })
+
 /**
  * Un commentaire tel que le lit l'appelant. `author` : le nom de son auteur, nul quand il n'est plus membre ou a été
  * oublié (« Ancien membre » à l'écran) ; `mine` : l'appelant en est l'auteur, lui seul le modifie et le supprime ;
@@ -182,10 +218,14 @@ export type CommentThreadView = {
   /** Ouvert, adressé à l'assistant, et sans réponse d'un assistant depuis (« en attente d'un assistant »). */
   waitingAssistant: boolean
   /**
-   * Ouvert, destiné à l'appelant, et un commentaire d'un autre suit sa dernière visite de la page : la règle de son
-   * accueil (`unreadBy`). La page de l'hôte lit les fils avant de compter la visite en cours.
+   * Ouvert, destiné à l'appelant, et un commentaire d'un autre qu'il n'a pas vu, ni en ouvrant la page ni en marquant le
+   * fil : la règle de son accueil (`unreadBy`). La page de l'hôte lit les fils avant de compter la visite en cours.
    */
   unread: boolean
+  /** Ouvert et destiné à l'appelant : il peut le marquer comme lu ou non lu. */
+  followed: boolean
+  /** La dernière écriture du fil, création ou modification d'un commentaire : ce que porte une marque « lu ». */
+  writtenAt: string
   /**
    * Quand l'assistant de l'appelant a reçu tous les commentaires des autres ; nul s'il lui en reste un à lire. Transmis, pas
    * traité. Visible de l'appelant seul, et sans effet sur `unread`.

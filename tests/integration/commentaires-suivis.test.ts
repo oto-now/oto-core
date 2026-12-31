@@ -8,7 +8,9 @@
 // Suite portable.
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
+import { editComment } from "../../packages/plateforme/server/comments/comments"
 import { followedThreads, readFollowed, homeComments, pagesWithNewComments } from "../../packages/plateforme/server/comments/followed"
+import { markThreads } from "../../packages/plateforme/server/comments/person-reads"
 import { listComments, postComment, setThreadStatus } from "../../packages/plateforme/server/comments/threads"
 import { recentBlock } from "../../packages/plateforme/server/context/blocks/recent"
 import { recordNodeView } from "../../packages/plateforme/server/node-views"
@@ -18,7 +20,7 @@ import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { spyDb, SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261229193100"
+const VERSION = "20261231100000"
 const pending = (await pendingMigrations()).includes(VERSION)
 
 const NETWORK_TIMEOUT = 60_000
@@ -104,6 +106,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       marc: [talk],
       paul: [],
     })
+    expect(line.writtenAt).toMatch(/\.\d+\+00:00$/)
     expect({ ...line, at: null }).toEqual({
       id: mention,
       path: p.path,
@@ -113,6 +116,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
       excerpt: `@${o.people.lea.name} peux-tu confirmer la remise ?`,
       at: null,
       unread: true,
+      writtenAt: line.writtenAt,
       assistantReadAt: null,
     })
   })
@@ -132,6 +136,74 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     const afterAReply = await unreadOf()
 
     expect([before, afterTheView, afterAReply]).toEqual([[[thread, true]], [[thread, false]], [[thread, true]]])
+  })
+
+  it("should let the person mark a thread read up to what she saw without opening the page, unread again, and the latest of the visit and the mark win", async () => {
+    const p = await page("Remises de fin d'année")
+    const { db, identity } = as("lea")
+    const thread = await post("marc", { path: p.path, text: `@${o.people.lea.name} à relire.` })
+    const line = async () => (await home("lea", [p]))[0]
+    const mark = async (read: boolean, upTo?: string) => markThreads(db, identity, { read, threads: [{ thread, upTo: upTo ?? (await line()).writtenAt }] })
+    const steps: [string, boolean][] = []
+    const note = async (step: string) => steps.push([step, (await line()).unread])
+
+    const shown = (await line()).writtenAt
+    await post("marc", { path: p.path, thread, text: "Et la durée ?" })
+    await mark(true, shown)
+    await note("marked up to what was shown, a comment came since")
+    await mark(true)
+    await note("marked")
+    await mark(true, shown)
+    await note("an older mark never goes back")
+    await mark(false)
+    await note("marked unread")
+    await recordNodeView(db, identity, { path: p.path })
+    await note("page opened since")
+    await mark(false)
+    await note("marked unread after the visit")
+    // Une date à venir ne couvre que ce qui est écrit.
+    await mark(true, "2999-01-01T00:00:00Z")
+    await note("marked up to a date to come")
+    await post("marc", { path: p.path, thread, text: "Merci." })
+    await note("commented again")
+    await mark(true)
+    const [last] = (await listComments(as("marc").db, as("marc").identity, p.path)).threads[0].comments.slice(-1)
+    await editComment(as("marc").db, as("marc").identity, last.id, { text: "Merci, et la remise ?" })
+    await note("edited since")
+
+    expect(steps.map(([step, unread]) => `${step}: ${unread ? "unread" : "read"}`)).toEqual([
+      "marked up to what was shown, a comment came since: unread",
+      "marked: read",
+      "an older mark never goes back: read",
+      "marked unread: unread",
+      "page opened since: read",
+      "marked unread after the visit: unread",
+      "marked up to a date to come: read",
+      "commented again: unread",
+      "edited since: unread",
+    ])
+    // L'écran de la page suit la même règle ; l'autre personne du fil n'en sait rien.
+    const onPage = (await listComments(db, identity, p.path)).threads[0]
+    expect([onPage.unread, onPage.followed]).toEqual([true, true])
+  })
+
+  it("should mark every thread asked or none, and refuse a thread the person cannot read like an unknown one", async () => {
+    const p = await page("Page de Ventes")
+    const mine = await post("marc", { path: p.path, text: `@${o.people.lea.name} à relire.` })
+    const upTo = new Date().toISOString()
+    const attempt = (who: Who, threads: string[]) =>
+      markThreads(as(who).db, as(who).identity, { read: true, threads: threads.map((thread) => ({ thread, upTo })) }).then(
+        () => "marked",
+        (error: { code: string; message: string }) => [error.code, error.message.split(" on a page")[0]],
+      )
+    const unknown = "5d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d"
+    expect([await attempt("paul", [mine]), await attempt("lea", [mine, unknown])]).toEqual([
+      ["not_found", `No comment thread ${mine}`],
+      ["not_found", `No comment thread ${unknown}`],
+    ])
+    expect((await home("lea", [p])).map((line) => line.unread)).toEqual([true])
+    await expect(markThreads(as("lea").db, { ...as("lea").identity, viaGrant: true }, { read: false, threads: [{ thread: mine }] })).rejects.toMatchObject({ code: "forbidden" })
+    await expect(markThreads(as("lea").db, as("lea").identity, { read: true, threads: [{ thread: mine }] })).rejects.toMatchObject({ code: "invalid_arguments" })
   })
 
   it("should mark unread on the screen of the page exactly the threads that the follow-up of the home marks unread, before and after a visit (D8)", async () => {

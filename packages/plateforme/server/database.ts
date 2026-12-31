@@ -348,6 +348,55 @@ export type Database = {
           },
         ]
       }
+      comment_reads: {
+        Row: {
+          marked_at: string
+          org_id: string
+          read_through: string | null
+          screen_through: string | null
+          thread_id: string
+          user_id: string
+        }
+        Insert: {
+          marked_at?: string
+          org_id: string
+          read_through?: string | null
+          screen_through?: string | null
+          thread_id: string
+          user_id: string
+        }
+        Update: {
+          marked_at?: string
+          org_id?: string
+          read_through?: string | null
+          screen_through?: string | null
+          thread_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "comment_reads_member_fkey"
+            columns: ["org_id", "user_id"]
+            isOneToOne: false
+            referencedRelation: "members"
+            referencedColumns: ["org_id", "user_id"]
+          },
+          {
+            foreignKeyName: "comment_reads_org_id_fkey"
+            columns: ["org_id"]
+            isOneToOne: false
+            referencedRelation: "orgs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "comment_reads_thread_id_fkey"
+            columns: ["thread_id"]
+            isOneToOne: false
+            referencedRelation: "comment_threads"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       comment_threads: {
         Row: {
           block_id: string | null

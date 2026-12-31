@@ -18,6 +18,7 @@ export const COMMENTAIRES = {
   aucunResolu: "Aucun fil résolu.",
   filsOuverts: "Fils ouverts",
   filsResolus: "Fils résolus",
+  toutMarquerLu: "Tout marquer comme lu",
   fermer: "Fermer les commentaires",
 } as const
 
@@ -46,6 +47,9 @@ export const FIL = {
   resoudreAide: "Résoudre tout le fil : il passe dans « Résolus », reste lisible et peut être rouvert",
   rouvrir: "Rouvrir le fil",
   rouvrirAide: "Rouvrir le fil : il revient dans « Ouverts »",
+  marquerLu: "Marquer comme lu",
+  marquerNonLu: "Marquer comme non lu",
+  nonLu: "Non lu",
   reserve: "Résoudre ou rouvrir ce fil revient à son auteur ou à un rédacteur de la page",
   repondre: "Répondre",
   enAttente: "en attente d'un assistant",
