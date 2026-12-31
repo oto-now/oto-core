@@ -397,6 +397,24 @@ describe("EditeurDeBlocs, menu de la poignée (E05-S10, AC-a2, AC-a5)", () => {
     expect(api.envoyes[0].ops?.[0]).toMatchObject({ input: { type: "heading", text: "Suite revue", data: { level: 4 } } })
   })
 
+  it("should keep the element and the field of a heading while it is written, and follow its level", async () => {
+    monter()
+    const titre = ouvrirLeChamp("Modifier ce titre — Objet")
+    const element = titre.closest("h2")
+    ecrire(titre, "Objet revu")
+    expect(champ("Modifier ce titre — Objet revu")).toBe(titre)
+    expect(document.activeElement).toBe(titre)
+    expect(titre.closest("h2")).toBe(element)
+    expect(element).toHaveAttribute("aria-label", "Objet revu")
+    expect(element).toHaveClass("oto-titre-repliable", { exact: true })
+
+    fireEvent.click(menuDu("Objet revu").getByRole("menuitemradio", { name: "Moyen titre" }))
+    const devenu = await screen.findByRole("textbox", { name: "Modifier ce titre — Objet revu" })
+    expect(devenu.closest("h3")).not.toBeNull()
+    expect(devenu.closest("h2")).toBeNull()
+    await waitFor(() => expect(document.activeElement).toBe(champ("Modifier ce titre — Objet revu")))
+  })
+
   // Chaque titre se replie, ouvert à l'arrivée : son chevron cache sa section sans rien envoyer, et ce navigateur s'en souvient.
   it("should give every title a chevron that folds its section without sending, remembered by this browser", async () => {
     const annexes = { ...bloc("a8000000-0000-4000-8000-000000000008", "heading", "Annexes", { level: 1 }), revision: 2 }

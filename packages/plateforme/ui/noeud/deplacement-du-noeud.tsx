@@ -8,7 +8,7 @@
 // AC-b7 (E05-S10) : le formulaire et l'envoi servent le « Déplacer » du rail (`coque/deplacement-dans-le-rail.tsx`).
 // E05-S13 (AC-20, HN-E05S13-10) : le bouton d'en-tête (`DeplacementDuNoeud`, AC-b4) est retiré, doublon du rail.
 import { useEffect, useId, useState, type KeyboardEvent } from "react"
-import { FormProvider, useForm, useFormContext } from "react-hook-form"
+import { FormProvider, useForm, useFormContext, useWatch } from "react-hook-form"
 import { moveNodeSchema, type MoveSpace } from "../../schemas"
 import { appelerPlateforme, type ErreurPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
@@ -116,7 +116,7 @@ export function FormulaireDeDeplacement({ chemin, destinations, sousPages, depla
   const [erreur, setErreur] = useState("")
   const [fait, setFait] = useState("")
   const form = useForm<Choix>({ defaultValues: { parent: AUCUN } })
-  const parent = form.watch("parent")
+  const parent = useWatch({ control: form.control, name: "parent" })
   const nouveauChemin = parent === AUCUN ? null : cheminSous(parent, chemin)
   const { isSubmitting } = form.formState
 

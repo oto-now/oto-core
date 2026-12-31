@@ -6,7 +6,7 @@
 import type { AnchorHTMLAttributes } from "react"
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
-import type { HomeContent, HomeContentsPage } from "@otomata_tech/oto_platform/schemas"
+import type { Activity, ActivityPage, HomeContent, HomeContentsPage } from "@otomata_tech/oto_platform/schemas"
 import { ContexteDeLHote } from "@otomata_tech/oto_platform/ui"
 import { Reprendre } from "../../../packages/plateforme/ui/accueil/reprendre"
 
@@ -37,12 +37,17 @@ function LienDeLHote({ href, children, ...reste }: AnchorHTMLAttributes<HTMLAnch
   )
 }
 
-function monter(premiere: { data: HomeContentsPage } | { error: string }) {
-  render(
+const FIL_VIDE: ActivityPage = { activities: [], truncated: false }
+
+function monter(premiere: { data: HomeContentsPage } | { error: string }, premierFil = FIL_VIDE) {
+  // Un élément neuf à chaque appel : `relire` rend la carte à nouveau, comme une relecture de la page de l'hôte.
+  const carte = () => (
     <ContexteDeLHote.Provider value={{ Lien: LienDeLHote, chemin: "/", naviguer: vi.fn() }}>
-      <Reprendre premiere={premiere} premierFil={{ data: { activities: [], truncated: false } }} moi="u-moi" hrefDuJournal="/journal" modeleDeConversation="/journal?conversation=OTOCODEDECONVERSATION" prefixeDesPages="/n/" />
-    </ContexteDeLHote.Provider>,
+      <Reprendre premiere={premiere} premierFil={{ data: premierFil }} moi="u-moi" hrefDuJournal="/journal" modeleDeConversation="/journal?conversation=OTOCODEDECONVERSATION" prefixeDesPages="/n/" />
+    </ContexteDeLHote.Provider>
   )
+  const { rerender } = render(carte())
+  return { relire: () => rerender(carte()) }
 }
 
 /** Les paramètres de chaque lecture de l'API, dans l'ordre. */
@@ -150,6 +155,26 @@ describe("Reprendre, the card of the home (1.4.13)", () => {
     fireEvent.click(screen.getByRole("radio", { name: "Moi" }))
     await waitFor(() => expect(screen.getByRole("link", { name: /Vous avez modifié la page Tarifs/ })).toHaveAttribute("href", "/n/ventes/tarifs"))
     expect(fetchMock.mock.calls.map(([adresse]) => String(adresse))).toEqual(["/api/platform/home/activities?scope=me"])
+  })
+
+  it("should name the days of the feed from the Paris day of each render, a card left open past midnight included", () => {
+    const activite = (id: number, at: string): Activity => ({ id, at, userId: "u-moi", userName: "Léa Roux", verb: "edited", kind: "page", path: `ventes/page_${id}`, title: `Page ${id}`, count: 1, ctx: null })
+    const journees = () => screen.getAllByRole("heading", { level: 3 }).map((titre) => titre.textContent)
+    // 23 h 50 à Paris le 26 : le jour y change à 22 h UTC.
+    vi.setSystemTime(new Date("2026-09-26T21:50:00Z"))
+    const { relire } = monter({ data: { items: [], hasMore: false } }, { activities: [activite(3, "2026-09-26T21:40:00Z"), activite(2, "2026-09-25T21:59:00Z"), activite(1, "2026-09-24T10:00:00Z")], truncated: false })
+    fireEvent.click(screen.getByRole("tab", { name: "Fil" }))
+    expect(journees()).toEqual(["Aujourd'hui", "Hier", "24 septembre 2026"])
+    const ligne = screen.getByRole("link", { name: /Page 3/ })
+    ligne.focus()
+
+    // Minuit passé : rien ne bouge seul, le rendu suivant renomme les journées sans remonter leurs lignes.
+    vi.setSystemTime(new Date("2026-09-26T22:05:00Z"))
+    expect(journees()).toEqual(["Aujourd'hui", "Hier", "24 septembre 2026"])
+    relire()
+    expect(journees()).toEqual(["Hier", "25 septembre 2026", "24 septembre 2026"])
+    expect(document.activeElement).toBe(ligne)
+    expect(fetchMock).not.toHaveBeenCalled()
   })
 
   it("should put the filters on the line of the tabs, after them and before the panel", () => {
