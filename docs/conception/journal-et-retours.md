@@ -114,7 +114,7 @@ Les procédures publiées lisibles se servent aussi en prompts MCP ([procédures
 
 ## Sécurité et confidentialité
 
-- Valeurs dont le nom indique un secret masquées à tous les niveaux, à l'écriture (H07) et à la lecture (HN-E05S05-20).
+- Valeurs dont le nom indique un secret masquées à tous les niveaux, à l'écriture (H07) et à la lecture (HN-E05S05-20) ; entrées de `sources:` masquées à l'écriture ([sources d'une page](sources-d-une-page.md)).
 - Les valeurs des arguments marqués « donnée personnelle » retirées à l'écriture, arguments, cible et erreur ; la rétention par la purge de l'hôte.
 - La demande d'une personne (phrase de `context`, mots de `find`) jamais journalisée, ni relue d'une ligne ancienne, par personne, son autrice comprise.
 - Les personnes déclarées par l'hôte pseudonymisées à l'écriture du journal, du journal de l'équipe plateforme et des retours ; une ligne écrite avant reste en clair jusqu'à la purge.

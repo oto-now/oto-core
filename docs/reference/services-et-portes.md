@@ -48,7 +48,8 @@ dans une transaction, journal. Il rend `{ data }` ou lève `PlatformError`.
 **Hors de `server/`, dans `schemas/`**, des fonctions pures qu'importent `server/` et `ui/` :
 le rendu des blocs (`blocks-render.ts`, dont le `.md` d'une page et son inverse, `pageMarkdown` et
 `readPageMarkdown`, qui retire d'un `.md` importé son frontmatter YAML et en lit titre et résumé,
-`frontmatter.ts`, que `set_markdown` écarte aussi du corps) et la syntaxe des liens `[[…]]` (`link-syntax.ts`, seul lecteur des liens, du
+`frontmatter.ts`, que `set_markdown` écarte aussi du corps ; sa clé `sources:`, lue, rendue et masquée
+pour le journal par `sources.ts`) et la syntaxe des liens `[[…]]` (`link-syntax.ts`, seul lecteur des liens, du
 code en ligne qui les cache et des clôtures, `openingFence` et `closesFence`) : un `[[…]]` est un
 lien à l'écran si et seulement si la publication l'extrait. S'y ajoutent la lecture, la déduction
 et le contrôle d'un CSV (`csv.ts`, `csv-cells.ts`), que l'écran joue avant l'envoi et que le service

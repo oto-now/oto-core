@@ -64,39 +64,45 @@ async function nodesById(sql: Tx, orgId: string, ids: readonly string[]): Promis
  * lignes de tableau comprises (`[[ventes/suivi_prospects#P-001]]`). Lus après la décision : ces nœuds
  * sont visibles de l'appelant. Aucune lecture sans nœud.
  */
-async function publishedRefs(db: PlatformDb, identity: Identity, nodeIds: readonly string[]): Promise<Map<string, Pick<DocBlock, "id" | "key">[]>> {
+export async function publishedRefs(db: PlatformDb, identity: Identity, nodeIds: readonly string[]): Promise<Map<string, Pick<DocBlock, "id" | "key">[]>> {
   const byNode = new Map<string, Pick<DocBlock, "id" | "key">[]>()
   if (nodeIds.length === 0) return byNode
   const rows = await inTransaction(db, "links: target blocks", (sql) => sql<{ id: string; key: string | null; node_id: string }[]>`
     select id, key, node_id from platform.blocks where org_id = ${identity.org.id} and state = 'published' and node_id = any(${nodeIds})`)
-  for (const { id, key, node_id } of rows) byNode.set(node_id, [...(byNode.get(node_id) ?? []), { id, key }])
+  for (const { id, key, node_id } of rows) {
+    // Ajouté sur place : recopier la liste à chaque ligne coûte le carré des lignes d'un grand tableau.
+    const refs = byNode.get(node_id)
+    if (refs) refs.push({ id, key })
+    else byNode.set(node_id, [{ id, key }])
+  }
   return byNode
 }
 
+/** Le nœud qu'un chemin désigne, et cet ancien chemin quand il l'a quitté. */
+type Place = { node: TargetNode; movedFrom?: string }
+
 /**
- * Chaque chemin et le nœud visible qu'il désigne : le nœud qui l'occupe, sinon celui dont c'est un ancien
- * chemin. Nœuds par chemin, alias des chemins restants et leurs nœuds : une lecture par étape, dans une
- * transaction ; les niveaux ensuite, hors d'elle.
+ * Chaque chemin et le nœud qu'il désigne, visible ou non : le nœud qui l'occupe, sinon celui dont c'est un ancien chemin.
+ * Nœuds par chemin, alias des chemins restants et leurs nœuds : une lecture par étape. L'appelant juge les niveaux.
  */
-async function placesOf(db: PlatformDb, identity: Identity, paths: readonly string[]): Promise<Map<string, { node: TargetNode; movedFrom?: string }>> {
-  const org = identity.org.id
-  const { byPath, aliases, moved } = await inTransaction(db, "links: targets", async (sql) => {
-    const found = new Map((await nodesByPath(sql, org, paths)).map((node) => [node.path, node]))
-    // Un chemin occupé, même par un nœud invisible, n'est l'ancien chemin d'aucun autre (M02).
-    const old = await aliasesAt(sql, org, paths.filter((path) => !found.has(path)))
-    const targets = await nodesById(sql, org, [...new Set(old.map((alias) => alias.node_id))])
-    return { byPath: found, aliases: old, moved: new Map(targets.map((node) => [node.id, node])) }
-  })
-  // Un filtre de liste compare `nodeLevels` à 1 seulement (`security-patterns.md § Droits dans le service`).
-  const levels = await nodeLevels(db, identity, [...byPath.values(), ...moved.values()].map((node) => node.id))
-  const visible = (node: TargetNode) => (levels.get(node.id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read
-  const places = new Map<string, { node: TargetNode; movedFrom?: string }>()
-  for (const [path, node] of byPath) if (visible(node)) places.set(path, { node })
-  for (const alias of aliases) {
+export async function nodesAt(sql: Tx, orgId: string, paths: readonly string[]): Promise<Map<string, Place>> {
+  const places = new Map<string, Place>((await nodesByPath(sql, orgId, paths)).map((node) => [node.path, { node }]))
+  // Un chemin occupé, même par un nœud invisible, n'est l'ancien chemin d'aucun autre (M02).
+  const old = await aliasesAt(sql, orgId, paths.filter((path) => !places.has(path)))
+  const moved = new Map((await nodesById(sql, orgId, [...new Set(old.map((alias) => alias.node_id))])).map((node) => [node.id, node]))
+  for (const alias of old) {
     const node = moved.get(alias.node_id)
-    if (node && visible(node)) places.set(alias.old_path, { node, movedFrom: alias.old_path })
+    if (node) places.set(alias.old_path, { node, movedFrom: alias.old_path })
   }
   return places
+}
+
+/** Les places de `nodesAt` que l'appelant lit : une transaction, puis les niveaux en un lot, hors d'elle. */
+async function placesOf(db: PlatformDb, identity: Identity, paths: readonly string[]): Promise<Map<string, Place>> {
+  const places = await inTransaction(db, "links: targets", (sql) => nodesAt(sql, identity.org.id, paths))
+  // Un filtre de liste compare `nodeLevels` à 1 seulement (`security-patterns.md § Droits dans le service`).
+  const levels = await nodeLevels(db, identity, [...places.values()].map(({ node }) => node.id))
+  return new Map([...places].filter(([, { node }]) => (levels.get(node.id) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read))
 }
 
 /**

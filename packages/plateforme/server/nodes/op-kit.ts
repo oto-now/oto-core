@@ -3,6 +3,7 @@
 // `ops.ts` importe `section-ops.ts` et `block-ops.ts`, qui en ont besoin ; sans lui, les trois
 // modules s'importeraient en cycle.
 import type { Places } from "../pseudonym/gate"
+import type { SourceEntry } from "../../schemas/sources"
 import type { BlockInput, WriteOpBody } from "../../schemas"
 import type { PlatformErrorCode } from "../errors"
 import type { DocBlock } from "./document"
@@ -22,9 +23,9 @@ export type WorkBlock = DocBlock & { uid: number }
  */
 /**
  * `places` : le markdown d'une portée pseudonymisé, avec sa table de places, quand la porte MCP pseudonymise ; `find` de
- * `replace_text` qui porte un jeton s'y cherche (`replace-text.ts`).
+ * `replace_text` qui porte un jeton s'y cherche (`replace-text.ts`). `sources` : ce que `sources:` demande, lu par `set_markdown`.
  */
-export type OpState = { blocks: WorkBlock[]; path: string; nextUid: number; revision?: number; tolerant?: boolean; keptAsText?: number; places?: (text: string) => Places }
+export type OpState = { blocks: WorkBlock[]; path: string; nextUid: number; revision?: number; tolerant?: boolean; keptAsText?: number; places?: (text: string) => Places; sources?: SourceEntry[] }
 
 /**
  * Ce qu'une opération a touché : les blocs qu'elle a écrits (`uid`), et son fragment de réponse,

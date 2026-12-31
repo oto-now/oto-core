@@ -34,6 +34,19 @@ function scalar(value: string): string {
   return (comment === -1 ? text : text.slice(0, comment)).trim()
 }
 
+/** La clé (sans casse ni accent) et la valeur écrite d'une ligne `clé: valeur` de premier niveau ; `null` pour toute autre ligne. */
+function topField(line: string): { key: string; value: string } | null {
+  const key = YAML_KEY.exec(line)
+  const value = key ? line.slice(key[0].length) : ""
+  return !key || (value !== "" && value[0] !== " " && value[0] !== "\t") ? null : { key: normalizeTitle(key[1]), value }
+}
+
+/** Une ligne qui prolonge la clé au-dessus d'elle : vide, indentée, ou élément de liste. */
+const continues = (line: string): boolean => isBlankLine(line) || /^[ \t]/.test(line) || /^-(?:[ \t]|$)/.test(line)
+
+/** La ligne `---` ou `...` qui ferme un frontmatter. */
+export const closesFrontmatter = (line: string): boolean => ["---", "..."].includes(line.trimEnd())
+
 /**
  * Le frontmatter en tête des lignes d'un texte : une première ligne `---`, des lignes YAML simples (`clé: valeur`,
  * élément de liste, ligne indentée, ligne vide), puis `---` ou `...` ; `null` sinon, et la ligne `---` reste un
@@ -44,15 +57,29 @@ export function splitFrontmatter(lines: readonly string[]): FrontMatter | null {
   const fields = new Map<string, string>()
   for (let at = 1; at < Math.min(lines.length, FRONTMATTER_LINES_MAX); at++) {
     const line = lines[at]
-    const bare = line.trimEnd()
-    if (bare === "---" || bare === "...") return { fields, end: at + 1 }
-    if (isBlankLine(line) || /^[ \t]/.test(line) || /^-(?:[ \t]|$)/.test(line)) continue
-    const key = YAML_KEY.exec(line)
-    const value = key ? line.slice(key[0].length) : ""
-    if (!key || (value !== "" && value[0] !== " " && value[0] !== "\t")) return null
-    fields.set(normalizeTitle(key[1]), scalar(value))
+    if (closesFrontmatter(line)) return { fields, end: at + 1 }
+    if (continues(line)) continue
+    const field = topField(line)
+    if (!field) return null
+    fields.set(field.key, scalar(field.value))
   }
   return null
+}
+
+/** Les lignes qu'une clé de premier niveau occupe : la sienne (`at`) et celles qui la prolongent, jusqu'à `end` exclu. */
+type FrontMatterRange = { at: number; end: number }
+
+/** Chaque place de la clé `key` dans un frontmatter lu (`splitFrontmatter`) : une clé écrite deux fois en a deux. */
+export function frontmatterRanges(lines: readonly string[], front: FrontMatter, key: string): FrontMatterRange[] {
+  const ranges: FrontMatterRange[] = []
+  const last = front.end - 1
+  for (let at = 1; at < last; at++) {
+    if (continues(lines[at]) || topField(lines[at])?.key !== key) continue
+    let end = at + 1
+    while (end < last && continues(lines[end])) end++
+    ranges.push({ at, end })
+  }
+  return ranges
 }
 
 /** La première valeur non vide parmi `keys`, ou `undefined`. */

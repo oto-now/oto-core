@@ -216,6 +216,20 @@ describe("replace_text on the page or a block, counted, and set_markdown (E11-S1
       message: "Op 1 (set_markdown): text is empty; set_markdown writes the whole body of the page. Nothing was written.",
     })
   })
+
+  it("should take the sources: of a front matter, leave the body to a text that holds nothing else, and refuse two keys", () => {
+    const front = "---\nsources:\n  - https://example.com/a\n---"
+    const before = doc([paragraph("Un.")])
+    const alone = applyOps(before, [{ op: "set_markdown", text: front }], { path: "ventes/devis" })
+    expect([alone.blocks.map((block) => block.text), alone.sources]).toEqual([["Un."], [expect.objectContaining({ target: { kind: "url", url: "https://example.com/a" }, remove: false })]])
+    const both = applyOps(before, [{ op: "set_markdown", text: `${front}\n\nDeux.` }], { path: "ventes/devis" })
+    expect([both.blocks.map((block) => block.text), both.sources?.length]).toEqual([["Deux."], 1])
+    expect(applyOps(before, [{ op: "set_markdown", text: "---\ntitle: T\n---\nDeux." }], { path: "ventes/devis" }).sources).toBeUndefined()
+    const two = { code: "invalid_arguments", message: "Give one sources: key per write, with every source under it. Nothing was written." }
+    expect(refused([{ op: "set_markdown", text: front }, { op: "set_markdown", text: front }])).toMatchObject(two)
+    // Une autre opération n'y lit rien : le texte entre dans le corps, comme avant.
+    expect(applyOps(before, [{ op: "add_section", section: "S", text: front }], { path: "ventes/devis" }).sources).toBeUndefined()
+  })
 })
 
 describe("bounds checked by the service (AC23)", () => {

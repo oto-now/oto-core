@@ -96,6 +96,8 @@ const writeTable: Contract = {
       "A CSV or a spreadsheet the user gives you becomes a table: use table.import, in pieces of 40,000 characters, each starting with the header line.",
       // E11-S18 (AC-9, AC-11, AC-12) : l'opération qui l'écrit, le frontmatter, plusieurs fichiers.
       `A markdown file the user gives you becomes a page with write: its first # heading is the title, the rest goes in ops [{"op": "set_markdown", "text": "<the rest>"}]; a YAML front matter (--- … ---) is not content: take title and summary from it. Several files: ${p}_call node.write_many, 50 pages per call, parents first.`,
+      // La clé `sources:` (`docs/conception/sources-d-une-page.md` § Écrire), dite ici : la description de `write` est à son plafond.
+      'To cite the sources of a page, start the text of set_markdown with a front matter whose sources: key holds one source per line, 20 at most per page; alone, without a body, it leaves the body as it is: "---\\nsources:\\n  - \\"[[reunions/comite|Transcript]] (2026-12-10)\\"\\n  - \\"[Notes](/f/<id>)\\"\\n  - \\"https://drive.example.com/d/abc\\"\\n---". A source is a page, a file or an https address; label and date are optional. Naming a source again replaces its label and date; "- remove [[path]]", or the same with a file or an address, removes it; a source you do not name stays. When a markdown file has this key, keep it at the head of the text; if the file uses it for something else, leave it out.',
       // E10-S02 (lot f, AC-f2) : un fichier que l'assistant a déjà, déposé par lien.
       `Use ${p}_call upload.link ${UPLOAD_RULE}.`,
     ],

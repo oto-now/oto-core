@@ -12,6 +12,7 @@ import type { Tx } from "../sql"
 import { planDraftWrites, type DraftUpdate } from "./diff"
 import { displayRefs, type DocBlock } from "./document"
 import type { NodeRow } from "./lookup"
+import { saveSources, type PreparedSources } from "./sources"
 
 /**
  * Les colonnes de `blocks` que lit `docBlock`, pour `sql(…)` (E01-S10), identifiants pris dans cette liste
@@ -159,6 +160,8 @@ export type DraftSave<B extends DocBlock> = {
    * l'en-tête, à la place de `stamp`.
    */
   open?: () => Promise<string | null>
+  /** Les sources à poser après les blocs (`saveSources`, qui rend le tampon du brouillon : il ne se relit plus). */
+  sources?: PreparedSources | null
 }
 
 type Conflict = { what: "header" } | { what: "block"; block: DocBlock } | { what: "draft" }
@@ -377,9 +380,9 @@ export async function saveDraft<B extends DocBlock>(db: PlatformDb, save: DraftS
       for (const update of plan.updates) await writeUpdate(sql, save, update)
       const inserted = await insertBlocks(sql, save, plan.inserts)
       await deleteBlocks(sql, save, plan.deletes)
-      const draft = await loadDraft(db, save.node.id)
-      if (!draft) throw new DraftStopped({ what: "draft" }, null)
-      return { blocks: plan.next.map((block) => inserted.get(block) ?? block), stamp: draft.stamp }
+      const stamp = save.sources ? await written(saveSources(sql, save.node, save.sources), { what: "draft" }) : (await loadDraft(db, save.node.id))?.stamp
+      if (stamp === undefined) throw new DraftStopped({ what: "draft" }, null)
+      return { blocks: plan.next.map((block) => inserted.get(block) ?? block), stamp }
     })
   } catch (error) {
     // Hors d'une requête de l'écriture (BEGIN, session, COMMIT) : le refus de la base traduit (H04).

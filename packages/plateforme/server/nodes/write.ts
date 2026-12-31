@@ -37,6 +37,7 @@ import { withCurrentLinks } from "./current-links"
 import { insertNode, provenanceOf, savedResult, type Saved, type WriteAtPath, type WriteOrigin } from "./write-result"
 import { attachFiles, refuseFilesOnCreate } from "./write-files"
 import { keepAuthorCtx, writeAtomically, writesAtomically } from "./write-atomic"
+import { prepareSources } from "./sources"
 import { checkSpace, ownerAtCreation, requireExposureConfirmed, spaceLine } from "./write-space"
 
 export type { WriteOrigin } from "./write-result"
@@ -211,6 +212,7 @@ async function saveEdits(db: PlatformDb, identity: Identity, edit: Edit): Promis
   const next: WorkBlock[] = placeBlocks(applied.blocks)
   const header = edit.created ? null : pendingHeader(body, node)
   const table = node.kind === "table" ? tableHeaderEdit(edit, draft, identity.org.prefix) : null
+  const sources = applied.sources ? await prepareSources(db, identity, { node, state: edit.created ? null : state, entries: applied.sources }) : null
   // Sans brouillon lu au départ : le tampon du brouillon ouvert, relu.
   const reread = async (): Promise<string | null> => {
     const again = body.draft_stamp === undefined && (header || table) ? await loadDraft(db, node.id) : null
@@ -228,7 +230,7 @@ async function saveEdits(db: PlatformDb, identity: Identity, edit: Edit): Promis
   // Une création a ouvert son brouillon dans sa propre transaction, qui tient aussi cette écriture.
   const stamp = draft ? (body.draft_stamp ?? draft.stamp) : edit.created ? await reread() : null
   const saved = await saveDraft(db, {
-    ...(draft || edit.created ? {} : { open }),
+    ...(draft || edit.created ? {} : { open }), sources,
     node,
     orgId: identity.org.id,
     userId: identity.user.id,
@@ -240,7 +242,7 @@ async function saveEdits(db: PlatformDb, identity: Identity, edit: Edit): Promis
     provenance: provenanceOf(identity, edit.origin),
     prefix: identity.org.prefix,
   })
-  return { blocks: saved.blocks, stamp: saved.stamp, touched: applied.touched, header, headerChange: table?.text, keptAsText: applied.keptAsText }
+  return { blocks: saved.blocks, stamp: saved.stamp, touched: applied.touched, header, headerChange: table?.text, keptAsText: applied.keptAsText, sources: sources?.change }
 }
 
 /** L'en-tête en attente (`node_drafts`) : titre, résumé, genre (page ↔ procédure, N26). */
