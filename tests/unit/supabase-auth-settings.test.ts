@@ -339,6 +339,17 @@ Hook d'inscription : la migration ${HOOK_MIGRATIONS[0]} du paquet, qui crée sa 
     expect([...active.calls, ...inactive.calls].every((call) => call.method === "GET")).toBe(true)
   })
 
+  it.each([[], ["--open-signup"]])("should never copy unverified email settings from the reference (%s)", async (...option: string[]) => {
+    const unverified = { mailer_autoconfirm: true, mailer_allow_unverified_email_sign_ins: true }
+    const target = freshProject(unverified)
+    const api = managementApi({ [SOURCE]: { ...ourProject(), ...unverified }, [TARGET]: target })
+
+    const { code } = await run([...ARGS, "--from", SOURCE, ...option, "--apply"], api)
+
+    expect(code).toBe(0)
+    expect(target).toMatchObject({ mailer_autoconfirm: false, mailer_allow_unverified_email_sign_ins: false })
+  })
+
   it("should force only the hook and « Confirm email » with --open-signup --apply, a closed signup staying copied from the reference", async () => {
     const target = freshProject({ hook_before_user_created_enabled: true, mailer_autoconfirm: true })
     const source = { ...ourProject(), hook_before_user_created_enabled: null, disable_signup: true, mailer_autoconfirm: true }

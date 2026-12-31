@@ -8,8 +8,9 @@
  * d'hôte où l'invitation, le consentement des assistants ou les emails échouent faute de l'un d'eux.
  *
  * Usage : `pnpm auth:settings --to <ref> --site-url <url> [--redirect <motif>]… [--from <ref>] [--open-signup] [--apply]`.
- * Valeurs voulues : celles du projet `--from` (le nôtre), sinon celles de `MANAGED` ; l'adresse du site
- * et les adresses de retour viennent des seuls paramètres, jamais d'un autre projet. `--open-signup`,
+ * Valeurs voulues : celles du projet `--from` (le nôtre), sinon celles de `MANAGED` ; les deux réglages de
+ * l'email vérifié viennent toujours de `MANAGED`. L'adresse du site et les adresses de retour viennent
+ * des seuls paramètres, jamais d'un autre projet. `--open-signup`,
  * pour un hôte dont l'inscription est ouverte ou qui crée lui-même les comptes : le hook qui refuse tout
  * compte sans invitation est voulu désactivé, « Confirm email » reste actif ; l'option se redonne à
  * chaque passage. Sans `--apply`,
@@ -51,21 +52,23 @@ const MAGIC_LINK = `<p>Voici votre lien pour ouvrir votre session. Si une invita
 const SMTP_SOURCE = 'E02-S01 (action JB 5), hors mot de passe'
 
 /**
- * Réglages copiés du projet `--from`, sinon posés à `value` ; sans `value` (SMTP), copiés de `--from`
+ * Réglages copiés du projet `--from`, sinon posés à `value` (toujours, s'ils sont `imposed`) ; sans
+ * `value` (SMTP), copiés de `--from`
  * seulement : nos comptes d'envoi ne s'écrivent pas dans le dépôt. Liste fermée. Jamais ici : les
  * limites de débit (`rate_limit_*`, `smtp_max_frequency` : celles de notre projet sont relevées pour
  * les tests, `status.md`), les secrets (mot de passe SMTP, secrets des fournisseurs et du hook), les
  * identifiants des fournisseurs.
- * @type {{ key: string, value?: unknown, source: string }[]}
+ * @type {{ key: string, value?: unknown, imposed?: true, source: string }[]}
  */
 export const MANAGED = [
   { key: 'disable_signup', value: false, source: 'fiche D1 B : inscription ouverte, filtrée par le hook' },
   { key: 'hook_before_user_created_enabled', value: true, source: 'fiche D1 B, E02-S01, H11' },
   { key: 'hook_before_user_created_uri', value: HOOK_URI, source: 'E02-S01 (action JB 2), H11' },
-  { key: 'mailer_autoconfirm', value: false, source: '« Confirm email » gardé : H12, E02-S01 N41, HN-E01S09-3' },
+  { key: 'mailer_autoconfirm', value: false, imposed: true, source: '« Confirm email » gardé : H12, E02-S01 N41, HN-E01S09-3' },
   {
     key: 'mailer_allow_unverified_email_sign_ins',
     value: false,
+    imposed: true,
     source: "« Allow unverified email sign in » coupé : HN-E01S09-3, accept_invitations se fie au claim email d'une session",
   },
   { key: 'mailer_otp_exp', value: 86400, source: "E02-S01 (action JB 4) : lien d'invitation valable 24 h" },
@@ -91,13 +94,13 @@ export const MANAGED = [
 
 /**
  * Ce que `--open-signup` remplace dans `MANAGED` ; une valeur posée ici l'emporte sur `--from`. Sans le
- * hook, l'email vérifié est ce qui protège l'inscription libre et l'entrée automatique.
+ * hook, l'email vérifié est ce qui protège l'inscription libre et l'entrée automatique : ses deux réglages
+ * sont imposés dans `MANAGED`, avec ou sans l'option.
  * @type {Map<string, { value?: unknown, source: string }>}
  */
 const OPEN_SIGNUP = new Map([
   ['disable_signup', { source: 'fiche D1 B : inscription ouverte, sans le hook' }],
   ['hook_before_user_created_enabled', { value: false, source: '--open-signup : aucun filtre sur invitation' }],
-  ['mailer_autoconfirm', { value: false, source: "--open-signup : « Confirm email » gardé, l'email vérifié protège l'inscription" }],
 ])
 
 // Fournisseurs (E09-S03) : activés seulement quand la cible porte leur identifiant et leur secret, posés
@@ -193,9 +196,9 @@ function redirectsRow(current, redirects) {
  */
 function planSettings(target, source, options) {
   /** @type {Row[]} */
-  const rows = MANAGED.map(({ key, value, source: why }) => {
+  const rows = MANAGED.map(({ key, value, imposed, source: why }) => {
     const open = options.openSignup ? OPEN_SIGNUP.get(key) : undefined
-    const wanted = open?.value ?? (source ? source[key] : value)
+    const wanted = open?.value ?? (source && !imposed ? source[key] : value)
     if (wanted === undefined || wanted === null) {
       return { key, current: target[key], note: source ? 'sans valeur dans le projet de référence' : 'copié de --from seulement' }
     }
