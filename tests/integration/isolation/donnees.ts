@@ -283,7 +283,7 @@ async function one<T>(query: PromiseLike<readonly T[]>, what: string): Promise<T
 
 /**
  * Une ligne de B dans chaque table que le script Démo ne remplit pas (AC3) : ancien chemin, invitation,
- * accès plateforme révoqué de `p`, journal admin, `ctx` et journal, envoi simulé, demande de consentement, quatrième retour
+ * accès plateforme révoqué de `p`, journal admin, `ctx` et journal, compte et envoi simulés, demande de consentement, quatrième retour
  * (le script en pose trois dans chaque organisation : `FB-0004` n'existe que chez B).
  */
 async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; people: Record<Who, SqlUser> }) {
@@ -304,7 +304,13 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`insert into platform.platform_orgs (org_id) values (${b.id})`
   await admin`insert into platform.platform_access_blocks (org_id, blocked_by, origin, lifted_at) values (${b.id}, ${people.b.id}, 'access', now())`
   await fx.seedCtxJournal({ id: b.id }, people.b, [{ tool: `${b.prefix}_read`, target: MARKERS.page.path }])
-  const account = await one(admin<{ id: string }[]>`select id from platform.accounts where org_id = ${b.id} and label = 'Mail Ventes'`, "account of B read")
+  await admin`insert into platform.connector_activations (org_id, connector, state, activated_by) values (${b.id}, 'mail', 'active', ${people.b.id})`
+  const account = await one(
+    admin<{ id: string }[]>`
+      insert into platform.accounts (org_id, connector, owner_kind, owner_user_id, label, mode)
+      values (${b.id}, 'mail', 'user', ${people.b.id}, 'Mail Ventes', 'simule') returning id`,
+    "account of B insert",
+  )
   await admin`
     insert into platform.sim_outbox (org_id, account_id, connector, function, payload, created_by)
     values (${b.id}, ${account.id}, 'mail', 'mail.create_draft', ${admin.json({ to: "tournees@example.invalid" })}, ${people.b.id})`

@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Catalogue des fonctions derrière `call` (E03-S01, AC23, H80, H81) : fonctions de test ; le
-// catalogue livré porte le mail simulé (E04-S01).
+// catalogue livré ne porte aucun connecteur simulé (#258).
 import * as z from "zod/v4"
 import { describe, expect, it } from "vitest"
 import { checkArguments } from "../../packages/plateforme/server/catalog/arguments"
@@ -90,11 +90,9 @@ const FUNCTIONS: CatalogFunction[] = [ROWS, WRITE, DRAFT, SEND, INVOICE, ALERT]
 const NONE: ReadonlySet<string> = new Set()
 
 describe("catalog (AC23)", () => {
-  // E04-S01 y inscrit le mail simulé, E07-S01 la lecture des tableaux ; les fonctions ERP (E08-S05) suivront.
-  it("should ship the simulated mail and the table functions, call citing table.rows for every organisation", () => {
+  // E07-S01 y inscrit la lecture des tableaux ; les connecteurs et l'ERP viennent de l'hôte, aucun n'est simulé (#258).
+  it("should ship the table functions and no connector, simulated or not, call citing table.rows for every organisation", () => {
     expect(catalogFunctions().map((fn) => fn.name)).toEqual([
-      "mail.create_draft",
-      "mail.send_draft",
       "table.schema",
       "table.rows",
       "table.aggregate",

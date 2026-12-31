@@ -11,6 +11,7 @@
 // Jamais de clé de service ici (architecture §6) : sans appelant, `tx` lève une erreur nommée, il ne se
 // replie sur rien. Une écriture que le serveur seul affirme passe par `tx(fn, "server")` : même appelant, rôle
 // `platform_server` (`withServerSession`).
+import type postgres from "postgres"
 import { PlatformConfigError, translateCaller, withAnonSession, withCallerSession, withServerSession, type Caller, type TranslatedCaller, type Tx } from "./sql"
 
 // Déclarée dans `sql.ts`, que `db.ts` importe : l'inverse ferait deux modules qui s'importent.
@@ -57,20 +58,24 @@ function designates(caller: Caller | undefined): caller is Caller {
  * donc une traduction par requête (`retranslate` l'oublie, après une entrée qui crée l'identité) ; chaque transaction
  * porte ensuite son identifiant interne en `sub`.
  *
+ * `sql` : la connexion (postgres.js) de l'hôte, pour son outillage hors Next (un semeur) ; ce client y ouvre ses
+ * transactions aux mêmes rôles, claims et refus, sans lire `PLATFORM_DATABASE_URL`, et ne la ferme jamais. Absente, le pool
+ * du paquet. Ce que le serveur fait sans appelant (`withRunnerSession`) reste sur le pool du paquet.
+ *
  * `admitted` : à poser seulement pour finir le geste d'une personne déjà entrée, sans son jeton (`PlatformDb.secondFactor`).
  */
-export function createPlatformDb(session: { caller: Caller | undefined; admitted?: true }): PlatformDb {
-  const { caller } = session
+export function createPlatformDb(session: { caller: Caller | undefined; admitted?: true; sql?: postgres.Sql }): PlatformDb {
+  const { caller, sql: hostSql } = session
   const secondFactor = caller?.secondFactor === true ? "proven" : session.admitted ? "admitted" : undefined
   let translated: Promise<Caller | TranslatedCaller> | undefined
   const sessionCaller = (known: Caller) =>
-    (translated ??= "userId" in known ? Promise.resolve(known) : translateCaller(known).then((userId) => ({ ...known, userId })))
+    (translated ??= "userId" in known ? Promise.resolve(known) : translateCaller(known, hostSql).then((userId) => ({ ...known, userId })))
   return {
     ...(secondFactor ? { secondFactor } : {}),
     tx: async <T>(fn: (sql: Tx) => Promise<T>, session?: TxSession): Promise<T> => {
       if (!designates(caller)) throw new PlatformConfigError("caller absent : l'hôte doit passer l'appelant vérifié de la session")
       const known = await sessionCaller(caller)
-      return session === "server" ? withServerSession(known, fn) : withCallerSession(known, fn)
+      return session === "server" ? withServerSession(known, fn, hostSql) : withCallerSession(known, fn, hostSql)
     },
     retranslate: () => {
       translated = undefined

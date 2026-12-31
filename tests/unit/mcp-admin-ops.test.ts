@@ -25,6 +25,7 @@ import { hex } from "../helpers/plateforme"
 import { ERP, erpDefinition } from "../helpers/private-connectors"
 import type { Row, Tables } from "../helpers/simulated-db"
 import { isoInstants, seedWithAdmin, spyDb, sqlConfigured, type SeededData, type SentQuery, type SpyOptions, portable } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const CODE = /^ctx: ([0-9A-HJKMNP-TV-Z]{4}-[0-9A-HJKMNP-TV-Z]{4}) \(admin session, valid 24 hours\)$/
 const MISSING = "Missing or unknown admin ctx. Call admin_context first and pass its ctx code."
@@ -32,7 +33,7 @@ const STALE = "Admin ctx expired after 24 hours: call admin_context again, then 
 const HOUR = 3600 * 1000
 /** Ce que fait `create`, dans son contrat (`op help`). */
 const CREATE_SUMMARY =
-  "Creates an organisation with its root page, context page, personal spaces, your platform access (7 days, with the required reason), its first address and, optional, its first administrator (admin_email): someone of the client, invited with the admin role by the invitation email of the web app (Équipes); never you nor a colleague."
+  "Creates an organisation with its root page, context page, personal spaces, your platform access (7 days, with the required reason, which its administrators read), its first address and, optional, its first administrator (admin_email): someone of the client, invited with the admin role by the invitation email of the web app (Équipes); never you nor a colleague."
 const NETWORK_TIMEOUT = 60_000
 const SETUP_TIMEOUT = 180_000
 /** La migration de la supervision (N9) : ses opérations se sautent tant que le projet ne l'a pas. */
@@ -381,7 +382,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
           // Décision du 2026-10-14 : le récapitulatif dit lequel des deux cas se produira, ici une invitation.
           `First administrator: alice@example.com, invited with the admin role once it is created, by the invitation email of the web app (Équipes), with a link to https://${draft.host}, valid 7 days; they become a member when they sign in with that address.`,
           // E05-S13 (AC-7) : plus de promesse d'un écran client qui montre et révoque l'accès.
-          "You get a platform access to it for 7 days, with your reason. Its journal, which its administrators read, records the changes you make in the web app and your calls to its MCP server; your calls to this admin server are in the admin journal, which the platform team reads.",
+          "You get a platform access to it for 7 days, with your reason. Its administrators read this reason, and its journal, which records the changes you make in the web app and your calls to its MCP server; your calls to this admin server are in the admin journal, which the platform team reads.",
           "Nothing was created. Show this to the user and ask for explicit approval, then call again with confirm: true.",
         ].join("\n"),
       )

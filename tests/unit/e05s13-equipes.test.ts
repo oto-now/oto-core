@@ -12,6 +12,7 @@ import { ORG, TEAMS } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import type { Row } from "../helpers/simulated-db"
 import { portable, seedWithAdmin, sqlConfigured, type SeededData } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const SETUP_TIMEOUT = 180_000
 const TEAM_HEADER =

@@ -13,6 +13,9 @@
 >   prospects), jouée sur les hosts à chaque campagne.
 > - `<p>_` : toute organisation.
 >
+> Les lignes qui appellent `mail.*` (D2, CA1, CN1…) ne se jouent que dans les essais du paquet : depuis le 2026-12-31, aucune
+> instance, Démo comprise, n'a le `mail` simulé.
+>
 > Toutes les lignes sont **V1**, sauf celles marquées **(V2)** : elles demandent un connecteur
 > réel (Sellsy, mail réel).
 >

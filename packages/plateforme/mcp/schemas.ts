@@ -86,7 +86,7 @@ export function inputSchemas(prefix: string) {
       .superRefine(refineReadTarget),
     call: z.object({
       ctx,
-      function: z.string().trim().min(1).max(100).describe("Function name, e.g. table.rows or mail.create_draft."),
+      function: z.string().trim().min(1).max(100).describe("Function name, e.g. table.rows or table.write."),
       arguments: z
         .record(z.string(), z.unknown())
         .optional()

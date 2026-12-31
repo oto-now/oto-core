@@ -9,7 +9,7 @@ dans une transaction, journal. Il rend `{ data }` ou lève `PlatformError`.
 
 | Module de `server/` | Rôle | Portes |
 |---------------------|------|--------|
-| `sql.ts`, `db.ts` | Pool postgres.js (`PLATFORM_DATABASE_URL`, rôle `platform_app`, sans requêtes préparées, TLS hors machine locale, cinq connexions par instance) ; `withCallerSession` et `withAnonSession` : une transaction par opération, rôle, claims et délais posés en local, claims hérités vidés ; `createPlatformDb({ caller })`, face `db.tx` ; `createAnonPlatformDb()` pour les lectures anonymes | toutes |
+| `sql.ts`, `db.ts` | Pool postgres.js (`PLATFORM_DATABASE_URL`, rôle `platform_app`, sans requêtes préparées, TLS hors machine locale, cinq connexions par instance) ; `withCallerSession` et `withAnonSession` : une transaction par opération, rôle, claims et délais posés en local, claims hérités vidés ; `createPlatformDb({ caller, sql? })`, face `db.tx`, sur le pool ou sur la connexion que l'hôte fournit (`sql`) ; `createAnonPlatformDb()` pour les lectures anonymes | toutes |
 | `errors.ts` | `PlatformError` et ses codes ; traduction des codes de la base (`PT409` → `stale_revision`) ; `inTransaction`, seule aide de transaction ; `READ_PAGE_ROWS` | toutes |
 | `issuer.ts`, `identity.ts` | Émetteur configuré (Supabase Auth ou OIDC) ; organisation de l'adresse (`X-Forwarded-Host`, sinon `Host`), personne traduite, rôle, équipes, équipe plateforme | toutes |
 | `access.ts`, `access-levels.ts`, `access-facts.ts` | Niveaux calculés en TypeScript (calcul pur) sur l'identité, les ancêtres du nœud et les règles, lus par lots ; lots `nodeLevels` et `accountLevels` ; messages de refus « à qui demander » ; décision d'un changement de propriétaire | tous les services |

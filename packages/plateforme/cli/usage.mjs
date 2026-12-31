@@ -26,10 +26,12 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform access own-org [--db-url <url>] --org <slug> [--lift-block] [--yes --by <email>]
         oto-platform access count [--db-url <url>]
         oto-platform private-connector purge-version [--db-url <url>] --org <slug> --namespace <custom_…> --version <n> [--version <n> …] [--place <place>] [--yes --by <email>]
+        oto-platform connectors activate <nom> [--db-url <url>] --org <slug> --by <email> --declaration <module> [--apply]
         oto-platform grants check [--strict]
 
   Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, transit purge,
-  origins forget, agreements read, agreements count, org, access, private-connector purge-version)
+  origins forget, agreements read, agreements count, org, access, private-connector purge-version,
+  connectors activate)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
     du shell). --db-url à mot de passe (admin:…@, vide compris, ou ?password=) : refusé. Les deux, ou
@@ -252,7 +254,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
 
   access open|allow|date|leave|own-org|count
     L'accès de l'équipe plateforme aux organisations (platform_grants). open : rouvre ou renouvelle pour 7 jours l'accès
-    d'un membre de l'équipe (--email), avec son motif (--reason : la demande du client) ; refusé
+    d'un membre de l'équipe (--email), avec son motif (--reason : la demande du client, qui lit ce motif) ; refusé
     quand le client a mis fin à un accès. allow : lève ce refus pour un client sans administrateur, sur sa demande écrite
     (--request : où la lire) et avec l'accord du responsable de l'hôte, sans ouvrir d'accès ; refusé quand le client a un
     administrateur, qui le fait dans l'application. date : donne 7 jours aux accès
@@ -279,6 +281,21 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
                  aussi les versions non purgées, servie comprise, qui portent la même valeur à cette place
     --yes        purge (sans lui, rien n'est écrit)
     --by         email d'un membre de l'équipe plateforme (platform_staff) ; exigé avec --yes
+
+  connectors activate <nom> [--db-url <url>] --org <slug> --by <email> --declaration <module> [--apply]
+    Active un connecteur dans une organisation, ou le débloque, par le geste de l'écran Connecteurs : mêmes
+    contrôles, même journal de l'organisation, au nom de --by. Sans --apply, juge le geste, dit ce qui serait
+    fait et n'écrit rien. Refusé si le connecteur ou l'organisation n'existe pas, si --by n'y est pas
+    administrateur (membre, ou accès de l'équipe plateforme en cours), si un second facteur est exigé, ou si le
+    prestataire du connecteur est à montrer : une personne l'ouvre alors de sa session web. Le geste court sur
+    la connexion du serveur, PLATFORM_DATABASE_URL, exigée en plus de l'adresse d'administration.
+    --db-url       adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
+    --org          slug de l'organisation
+    --by           email d'un membre de l'équipe plateforme (platform_staff), exigé même sans --apply : son
+                   droit est jugé
+    --declaration  module de l'hôte qui appelle registerConnectors et réexporte activatingConnector, de
+                   @otomata_tech/oto_platform/server ; en TypeScript, avec NODE_OPTIONS="--import tsx"
+    --apply        active (sans lui, rien n'est écrit)
 
   grants check [--strict]
     Compare les droits de la base sur le schéma platform à la table des droits du paquet

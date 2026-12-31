@@ -24,6 +24,9 @@ const SUPABASE_HORS_DU_PORT = {
   group: ["@supabase/*"],
   message: "server/, api/ et mcp/ parlent à la base par db.tx : @supabase/* n'entre que dans server/invitations.ts (ADR-012 § 1), chargé à la demande.",
 };
+// ui/ sans Next (ADR-008 § 2) : la navigation vient de l'hôte, par props (`Lien`, `hrefDuNoeud`). Une expression, pas un
+// `group`, dont le motif `next` toucherait aussi `./next`.
+const NEXT = { regex: "^next(/|$)", message: "ui/ ne dépend pas de Next : navigation, liens et images viennent de l'hôte, par props." };
 const ACCESS_FILES = ["packages/plateforme/server/access.ts", "packages/plateforme/server/access-facts.ts", "packages/plateforme/server/access-folder-team.ts"];
 const SUPABASE_PORT_FILES = ["packages/plateforme/server/invitations.ts"];
 
@@ -119,11 +122,19 @@ const eslintConfig = [
       ],
     },
   },
-  {
+  ...[
+    { files: ["packages/plateforme/ui/**/*.{ts,tsx}"], next: [NEXT] },
+    // Les deux motifs s'ajoutent : un type seulement, et le seul nom `Metadata`.
+    {
+      files: ["packages/plateforme/ui/public/image-de-partage.tsx"],
+      next: [{ ...NEXT, allowTypeImports: true }, { ...NEXT, allowImportNames: ["Metadata"] }],
+    },
+  ].map(({ next, ...block }) => ({
     // Frontière ui/ (FR-INST-03, ADR-001) : un ERP hôte doit pouvoir embarquer ui/ sans tirer la
     // base. ui/ parle à api/ par HTTP ; il n'importe ni server/, ni migrations/, ni client DB.
     // Ce bloc remplace le `no-restricted-imports` du bloc précédent pour ui/ : il en reprend `@/*`.
-    files: ["packages/plateforme/ui/**/*.{ts,tsx}"],
+    // Le second bloc le remplace à son tour pour l'image de partage : seul ce qu'elle prend de Next y diffère.
+    ...block,
     rules: {
       "import/no-restricted-paths": [
         "error",
@@ -158,12 +169,10 @@ const eslintConfig = [
           paths: [
             { name: "pg", message: "ui/ n'embarque aucun client de base : il parle à api/ par HTTP." },
             { name: "postgres", message: "ui/ n'embarque aucun client de base : il parle à api/ par HTTP." },
-            // ADR-008 § 2 : la navigation vient de l'hôte, par props (`Lien`, `hrefDuNoeud`).
-            { name: "next/navigation", message: "ui/ n'importe aucun routeur : la navigation vient de l'hôte, par props." },
-            { name: "next/link", message: "ui/ n'importe aucun routeur : l'hôte passe son composant de lien en prop." },
             ...ICONES,
           ],
           patterns: [
+            ...next,
             {
               group: ["@otomata_tech/oto_platform/server", "@otomata_tech/oto_platform/migrations*"],
               message: "ui/ ne dépend jamais de server/ ni de migrations/ : il parle à api/ par HTTP.",
@@ -175,7 +184,7 @@ const eslintConfig = [
         },
       ],
     },
-  },
+  })),
   {
     // Frontière schemas/ (H02, E02-S01) : du Zod pur, importé par toutes les faces, ui/ compris. Il
     // n'importe ni une autre face, ni un client de base, ni Next, ni l'hôte : sinon ui/ tirerait la

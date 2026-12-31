@@ -10,6 +10,7 @@ import type { ReferencePerson } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { portable, sqlConfigured, testAdminSql, type SqlReferenceOrg, type TestSql } from "../helpers/sql"
 import { privateFolderPending, privateFolderSuite } from "../helpers/pending-migrations"
+import "../helpers/mail-simule"
 
 // Ces tests supposent le dossier `private` en base (fiche D107) : sautés, la version nommée, tant que
 // 20260928120000 n'est pas appliquée au projet (`database-patterns.md § Règles`).

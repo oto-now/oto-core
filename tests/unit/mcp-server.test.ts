@@ -16,6 +16,7 @@ import type { Identity } from "../../packages/plateforme/server/identity"
 import { JSON_ARRAY_MAX } from "../../packages/plateforme/server/json"
 import { getPrompt, listPrompts } from "../../packages/plateforme/server/prompts"
 import { connectDeps } from "../helpers/mcp"
+import "../helpers/mail-simule"
 
 // `requireCtx` reste le vrai (forme vérifiée avant la base), sauf quand un test lui fait accepter
 // un code : la base de ces tests est intouchable.
