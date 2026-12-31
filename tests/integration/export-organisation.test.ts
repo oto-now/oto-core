@@ -558,7 +558,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const reads = rowsIn(files, "comment_assistant_reads")
     expect(reads).toEqual([{ thread_id: threads.get(shown), ...line, last_comment_at: "2026-03-02T10:00:00+00:00", read_at: "2026-03-02T11:00:00+00:00", path: "ventes/lisible", title: "Page lisible" }])
     const marks = rowsIn(files, "comment_reads")
-    expect(marks).toEqual([{ thread_id: threads.get(shown), ...line, read_through: null, marked_at: "2026-03-02T12:00:00+00:00", path: "ventes/lisible", title: "Page lisible" }])
+    expect(marks).toEqual([{ thread_id: threads.get(shown), ...line, read_through: null, screen_through: null, marked_at: "2026-03-02T12:00:00+00:00", path: "ventes/lisible", title: "Page lisible" }])
     expect(Object.keys(marks[0])).toEqual(Object.keys(FIELDS.comment_reads))
     expect([Object.keys(favorites[0]), Object.keys(reads[0])]).toEqual([Object.keys(FIELDS.node_favorites), Object.keys(FIELDS.comment_assistant_reads)])
     // Ni nom, ni identifiant d'un contenu qu'elle ne lit pas, ni une autre personne, ni une autre organisation, dans ces fichiers comme dans les autres.

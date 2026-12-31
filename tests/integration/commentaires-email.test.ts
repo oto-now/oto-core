@@ -290,6 +290,24 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     expect(to((await pass(now)).mails, "claire").map((mail) => mail.text.includes("fin d'année"))).toEqual([true])
   })
 
+  it("should still send a direct mention that only the assistant marked as read, until the person marks it on screen", async () => {
+    const now = new Date()
+    const received = async (marks: ("screen" | "assistant")[]) => {
+      await fresh()
+      const p = await page("Relance de janvier")
+      await post("lea", { path: p.path, text: `@${o.people.claire.name} ton avis ?` })
+      await post("lea", { path: p.path, text: "Un point sans mention." })
+      const { threads } = await listComments(session("claire").db, session("claire").identity, p.path)
+      const input = { read: true, threads: threads.map((thread) => ({ thread: thread.id, upTo: thread.writtenAt })) }
+      for (const origin of marks) await markThreads(session("claire").db, session("claire").identity, input, origin)
+      return to((await pass(now)).mails, "claire").map((mail) => ["ton avis ?", "sans mention"].map((text) => mail.text.includes(text)))
+    }
+    expect(await received(["assistant"])).toEqual([[true, false]])
+    expect(await received(["screen"])).toEqual([])
+    // L'appel de l'assistant n'efface pas ce que la personne a déjà dit à l'écran.
+    expect(await received(["screen", "assistant"])).toEqual([])
+  })
+
   it("should send nothing of a page to a person who no longer reads it (AC3)", async () => {
     await fresh()
     const [lost, read] = [await page("Page retirée à Marc"), await page("Page que Marc lit")]

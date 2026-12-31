@@ -1,17 +1,19 @@
 -- Migration : platform_commentaires_marques_lus
 -- Description : ce qu'une personne marque comme lu des commentaires (`docs/conception/commentaires.md` § Marquer comme lu).
 -- `comment_reads` : une ligne par fil et par personne, la dernière écriture (création ou modification d'un commentaire)
--- qu'elle dit avoir vue, nulle quand elle l'a marqué non lu, et l'heure de ce geste. Sans elle, un fil ne se lit qu'en
+-- qu'elle dit avoir vue, nulle quand elle l'a marqué non lu, jusqu'où elle l'a dit à l'écran (`screen_through`, nulle
+-- quand seul son assistant a marqué le fil pour elle), et l'heure du dernier geste. Sans elle, un fil ne se lit qu'en
 -- ouvrant sa page : traité ailleurs, avec son assistant par exemple, il reste « Non lu ».
 --
 -- À part de `comment_assistant_reads`, qui dit ce que son assistant a reçu et ne marque rien pour elle. Chacun lit et
--- écrit ses seules lignes, sur un fil qu'il lit (`comment_threads_select_reader` s'applique dans la policy) : l'auteur
--- d'un commentaire n'apprend pas qu'il a été lu. Une personne retirée ou oubliée (clé vers `members`), un fil supprimé
+-- écrit ses seules lignes, sur un fil qu'il lit (`comment_threads_select_reader` s'applique dans la policy) : la table ne
+-- montre à personne d'autre ce qui a été lu ; un appel d'assistant garde sa ligne au journal. Une personne retirée ou oubliée (clé vers `members`), un fil supprimé
 -- ou sa page purgée emportent leurs lignes. Aucune suppression sous une session. Exportée dans l'archive de la personne
 -- seule.
 --
 -- `comment_digest_person_reads(commentaires)` rend, pour chaque commentaire, les personnes qui l'ont marqué lu tel qu'il
--- est écrit : l'email groupé ne le cite plus, mention directe comprise. Au rôle du serveur seul, en session sans
+-- est écrit, et si c'est à l'écran (`on_screen`) : l'email groupé ne le cite plus ; une mention directe part encore quand
+-- seul l'assistant l'a marqué. Au rôle du serveur seul, en session sans
 -- personne, comme les autres `comment_digest_*`.
 --
 -- Additif : une table et une fonction, aucune ligne réécrite. S'applique avant le code qui la lit ; le paquet d'avant
@@ -21,10 +23,11 @@ CREATE TABLE platform.comment_reads (
     user_id uuid NOT NULL,
     org_id uuid NOT NULL,
     read_through timestamp with time zone,
+    screen_through timestamp with time zone,
     marked_at timestamp with time zone DEFAULT now() NOT NULL
 );
 
-COMMENT ON TABLE platform.comment_reads IS 'Les fils de commentaires qu''une personne a marqués : la dernière écriture qu''elle dit avoir vue, nulle pour un fil marqué non lu, et l''heure du geste. Lue et écrite par elle seule.';
+COMMENT ON TABLE platform.comment_reads IS 'Les fils de commentaires qu''une personne a marqués : la dernière écriture qu''elle dit avoir vue, nulle pour un fil marqué non lu ; jusqu''où elle l''a dit à l''écran ; l''heure du geste. Lue et écrite par elle seule.';
 
 ALTER TABLE ONLY platform.comment_reads
     ADD CONSTRAINT comment_reads_pkey PRIMARY KEY (thread_id, user_id);
@@ -62,12 +65,12 @@ REVOKE ALL ON TABLE platform.comment_reads FROM PUBLIC, anon, authenticated, pla
 
 GRANT SELECT ON TABLE platform.comment_reads TO authenticated;
 
-GRANT INSERT(thread_id),INSERT(user_id),INSERT(org_id),INSERT(read_through) ON TABLE platform.comment_reads TO authenticated;
+GRANT INSERT(thread_id),INSERT(user_id),INSERT(org_id),INSERT(read_through),INSERT(screen_through) ON TABLE platform.comment_reads TO authenticated;
 
-GRANT UPDATE(read_through),UPDATE(marked_at) ON TABLE platform.comment_reads TO authenticated;
+GRANT UPDATE(read_through),UPDATE(screen_through),UPDATE(marked_at) ON TABLE platform.comment_reads TO authenticated;
 
 CREATE FUNCTION platform.comment_digest_person_reads(p_comments uuid[])
-    RETURNS TABLE(comment_id uuid, user_id uuid)
+    RETURNS TABLE(comment_id uuid, user_id uuid, on_screen boolean)
     LANGUAGE plpgsql STABLE SECURITY DEFINER
     SET search_path TO ''
     AS $$
@@ -77,7 +80,7 @@ begin
     raise exception 'server session without a person only' using errcode = '42501';
   end if;
   return query
-    select c.id, m.user_id
+    select c.id, m.user_id, coalesce(m.screen_through >= greatest(c.created_at, c.edited_at), false)
       from platform.comments c
       join platform.comment_reads m on m.thread_id = c.thread_id and m.read_through >= greatest(c.created_at, c.edited_at)
      where c.id = any (p_comments);

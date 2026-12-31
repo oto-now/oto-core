@@ -169,7 +169,7 @@ export const commentMarkRead = defineFunction({
   class: "write",
   origin: "paquet",
   description:
-    "Marks comment threads as read by the user, as if they had opened the page, or as unread again (read: false). Call it only when the user asks for it, or says yes when you offer it, and only for threads you have just shown them: never on your own because you read a thread. Their home and the page stop showing these threads as unread, and the grouped email leaves them out; a comment written or edited afterwards makes the thread unread again. It answers nothing and resolves nothing. Take up_to from last_written_at in the answer of comment.list. In French: marquer comme lu, c'est lu, tout marquer comme lu, marquer comme non lu.",
+    "Marks comment threads as read by the user, as if they had opened the page, or as unread again (read: false). Call it only when the user asks for it, or says yes when you offer it, and only for threads you have just shown them: never on your own because you read a thread. Their home and the page stop showing these threads as unread, and the grouped email leaves them out, except a comment that mentions the user; a comment written or edited afterwards makes the thread unread again. It answers nothing and resolves nothing. Take up_to from last_written_at in the answer of comment.list. In French: marquer comme lu, c'est lu, tout marquer comme lu, marquer comme non lu.",
   schema: commentMarkReadArgsSchema,
   examples: [
     { threads: [{ thread: "5d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d", up_to: "2026-12-31T00:24:08.092603+00:00" }] },
@@ -178,7 +178,7 @@ export const commentMarkRead = defineFunction({
   refusals: ["Unknown thread: not a thread of a page you can read. No thread is marked then, not even the others.", "up_to missing for a thread to mark as read."],
   next: ["comment.list"],
   run: async (context, args) => {
-    const { read, threads, nodeIds } = await markThreads(context.db, context.identity, { read: args.read, threads: args.threads.map(({ thread, up_to }) => ({ thread, ...(up_to === undefined ? {} : { upTo: up_to }) })) })
+    const { read, threads, nodeIds } = await markThreads(context.db, context.identity, { read: args.read, threads: args.threads.map(({ thread, up_to }) => ({ thread, ...(up_to === undefined ? {} : { upTo: up_to }) })) }, "assistant")
     return {
       text: `${threads.length} comment ${plural(threads.length, "thread")} marked as ${read ? "read" : "unread"} for the user.${read ? " A comment written or edited since you listed them stays unread." : ""}`,
       data: { read, threads },

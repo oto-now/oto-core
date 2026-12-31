@@ -86,7 +86,7 @@ async function readFacts(session, people) {
     members: new Map(members.map((member) => [`${member.org_id}:${member.user_id}`, member])),
     reads: new Set(reading.map((row) => `${row.node_id}:${row.user_id}`)),
     assistantReads: new Set(assistantReading.map((row) => `${row.comment_id}:${row.user_id}`)),
-    personReads: new Set(personReading.map((row) => `${row.comment_id}:${row.user_id}`)),
+    personReads: new Map(personReading.map((row) => [`${row.comment_id}:${row.user_id}`, row.on_screen])),
     orgs: new Map(orgs.map((org) => [org.id, org])),
   }
 }
@@ -158,9 +158,12 @@ export async function notifyComments({ session, send, now, printError, styles })
   for (const person of people) {
     const member = members.get(`${person.orgId}:${person.userId}`)
     const org = orgs.get(person.orgId)
-    // Ce qu'elle a marqué lu ne part pas ; ce que son assistant a lu non plus, sauf une mention directe.
+    // Ce qu'elle a marqué lu à l'écran ne part pas ; ce que son assistant a lu ou marqué non plus, sauf une mention directe.
     const told = (/** @type {any} */ comment) =>
-      personReads.has(`${comment.id}:${person.userId}`) || (assistantReads.has(`${comment.id}:${person.userId}`) && !comment.mentions.includes(person.userId))
+{
+      const key = `${comment.id}:${person.userId}`
+      return personReads.get(key) === true || ((personReads.has(key) || assistantReads.has(key)) && !comment.mentions.includes(person.userId))
+    }
     const readable = person.comments.filter((comment) => reads.has(`${comment.node_id}:${person.userId}`) && !told(comment))
     if (!member?.email || !org || readable.length === 0 || !isDue(member.sent_at, now)) continue
     const origin = linkOrigin(org.hosts)

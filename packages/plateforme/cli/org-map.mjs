@@ -174,7 +174,7 @@ export const EXPORTED = [
 export const OWN = [
   table('node_favorites', { key: ['org_id', 'user_id', 'node_id'], columns: cols('org_id user_id node_id created_at'), people: ['user_id'] }),
   table('comment_assistant_reads', { key: ['thread_id', 'user_id'], columns: cols('thread_id user_id org_id last_comment_at read_at'), people: ['user_id'] }),
-  table('comment_reads', { key: ['thread_id', 'user_id'], columns: cols('thread_id user_id org_id read_through marked_at'), people: ['user_id'] }),
+  table('comment_reads', { key: ['thread_id', 'user_id'], columns: cols('thread_id user_id org_id read_through screen_through marked_at'), people: ['user_id'] }),
 ]
 
 /** Ce que l'export retire à l'intérieur d'une colonne (`provenanceOf`, `org-scope.mjs`), et pourquoi. @type {Record<string, Record<string, string>>} */

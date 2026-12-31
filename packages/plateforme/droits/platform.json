@@ -188,12 +188,14 @@
           "INSERT": [
             "org_id",
             "read_through",
+            "screen_through",
             "thread_id",
             "user_id"
           ],
           "UPDATE": [
             "marked_at",
-            "read_through"
+            "read_through",
+            "screen_through"
           ]
         }
       }

@@ -28,9 +28,10 @@ export type MarkedThreads = { read: boolean; threads: string[]; nodeIds: string[
  * Marque des fils comme lus (`read: true`), chacun jusqu'à l'écriture `upTo` que la personne a vue, ou comme non lus. Tous
  * ou aucun : un fil inconnu, ou d'une page qu'elle ne lit pas, lève `not_found` sans dire lequel des deux, et rien n'est
  * écrit. `forbidden` à qui n'est entré que par un accès plateforme : la marque part avec l'appartenance. Marquer lu deux
- * fois ne recule jamais.
+ * fois ne recule jamais. `origin` : à l'écran, ou par son assistant ; `screen_through` ne suit que l'écran, et l'email groupé
+ * cite encore une mention directe que seul l'assistant a marquée.
  */
-export async function markThreads(db: PlatformDb, identity: Identity, input: unknown): Promise<MarkedThreads> {
+export async function markThreads(db: PlatformDb, identity: Identity, input: unknown, origin: "screen" | "assistant" = "screen"): Promise<MarkedThreads> {
   const parsed = markThreadsSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   if (identity.viaGrant) throw new PlatformError("forbidden", "Only a member of the organisation marks comment threads as read here.")
@@ -49,13 +50,15 @@ export async function markThreads(db: PlatformDb, identity: Identity, input: unk
     const unknown = ids.find((id) => !readable.has(id))
     if (unknown !== undefined) throw new PlatformError("not_found", `No comment thread ${unknown} on a page of ${identity.org.name}. No thread was marked.`)
     await sql`
-      insert into platform.comment_reads (thread_id, user_id, org_id, read_through)
-      select c.thread_id, ${me}::uuid, c.org_id, case when ${read}::boolean then least(max(${writtenAt(sql, "c")}), max(s.up_to::timestamptz)) end
+      insert into platform.comment_reads (thread_id, user_id, org_id, read_through, screen_through)
+      select seen.thread_id, ${me}::uuid, ${org}::uuid, seen.through, case when ${origin === "screen"}::boolean then seen.through end from (
+        select c.thread_id, case when ${read}::boolean then least(max(${writtenAt(sql, "c")}), max(s.up_to::timestamptz)) end as through
         from unnest(${ids}::uuid[], ${ids.map((id) => upTo.get(id) ?? null)}::text[]) as s(id, up_to)
         join platform.comments c on c.thread_id = s.id and c.org_id = ${org}
-       group by c.thread_id, c.org_id
+       group by c.thread_id) seen
       on conflict (thread_id, user_id) do update
-        set read_through = case when excluded.read_through is not null then greatest(comment_reads.read_through, excluded.read_through) end, marked_at = now()`
+        set read_through = case when excluded.read_through is not null then greatest(comment_reads.read_through, excluded.read_through) end,
+            screen_through = case when excluded.read_through is not null then greatest(comment_reads.screen_through, excluded.screen_through) end, marked_at = now()`
     return { read, threads: ids, nodeIds }
   })
 }

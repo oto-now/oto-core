@@ -353,6 +353,7 @@ export type Database = {
           marked_at: string
           org_id: string
           read_through: string | null
+          screen_through: string | null
           thread_id: string
           user_id: string
         }
@@ -360,6 +361,7 @@ export type Database = {
           marked_at?: string
           org_id: string
           read_through?: string | null
+          screen_through?: string | null
           thread_id: string
           user_id: string
         }
@@ -367,6 +369,7 @@ export type Database = {
           marked_at?: string
           org_id?: string
           read_through?: string | null
+          screen_through?: string | null
           thread_id?: string
           user_id?: string
         }
