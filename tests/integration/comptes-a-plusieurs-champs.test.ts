@@ -10,13 +10,15 @@
 import { randomBytes } from "crypto"
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
 import { runCall } from "../../packages/plateforme/server/calls"
-import { setAccountSecret } from "../../packages/plateforme/server/connectors/account-secret"
+import { declaredConnector } from "../../packages/plateforme/server/catalog/connector-source"
+import { connectorForms, setAccountSecret } from "../../packages/plateforme/server/connectors/account-secret"
 import { listOrgAccounts } from "../../packages/plateforme/server/connectors/accounts"
 import { loadOpenConnectors } from "../../packages/plateforme/server/connectors/activations"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import type { Fetch } from "../../packages/plateforme/server/connectors/http"
 import { EXCHANGES_AT_ONCE, exchangePlaces } from "../../packages/plateforme/server/connectors/exchange-slots"
+import { probeAccount, probeConnector } from "../../packages/plateforme/server/connectors/probe"
 import { TOKEN_EXCHANGE_TIMEOUT_MS } from "../../packages/plateforme/server/connectors/token-endpoint"
 import { TOKEN_EXCHANGE_LOCK } from "../../packages/plateforme/server/connectors/token-store"
 import { decryptCredential, encryptToken } from "../../packages/plateforme/server/connectors/vault"
@@ -241,6 +243,20 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     await fx.admin`update platform.accounts set token_expires_at = now() - interval '1 minute' where id = ${live.id}`
     await call(`${REFRESH}.get_company`, live.label)
     expect(sent).toEqual([entered.refresh_token, rotated])
+  })
+
+  it("should send no refresh token before the account exists, and probe the account once it is kept, its new refresh token kept too", async () => {
+    const entered = { client_id: newSecret(), client_secret: newSecret(), refresh_token: newSecret() }
+    const rotated = newSecret()
+    const send = answering(async () => ({ access_token: newSecret(), expires_in: 3600, refresh_token: rotated }))
+    const dry = await refusal(probeConnector(ada.db, ada.identity, { connector: REFRESH, input: { fields: entered } }))
+    const said = `Connector ${REFRESH} may use up the refresh token entered: test the account once it is added.`
+    expect([send.mock.calls.length, dry.code, dry.details, dry.message]).toEqual([0, "invalid_arguments", { reason: "no_probe" }, said])
+    expect([REFRESH, EXCHANGE].map((name) => connectorForms(name, declaredConnector(name))[0].probe)).toEqual([{ available: true, balance: false, accountOnly: true }, { available: true, balance: false }])
+    const live = await account(REFRESH)
+    await set(live.id, { secret: entered })
+    await probeAccount(ada.db, ada.identity, { account_id: live.id }, { origin: ORIGIN })
+    expect([exchanges(send), await secretOf(live.id)]).toEqual([1, { fields: { ...entered, refresh_token: rotated } }])
   })
 
   it.each([

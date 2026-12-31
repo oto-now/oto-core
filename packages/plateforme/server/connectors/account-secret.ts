@@ -208,6 +208,9 @@ export async function orgConnectorAccountForms(db: PlatformDb, identity: Identit
   return [...connectorAccountForms(), ...served.flatMap(formsOf)].map((form) => (due.has(form.connector) ? { ...form, agreement: true as const } : form))
 }
 
+/** L'échange peut remplacer le jeton de rafraîchissement saisi, et seul un compte garde le neuf : pas de sonde à blanc. */
+export const testedOnAccountOnly = (auth: DeclaredAccess["auth"]): boolean => auth.kind === "refresh_token"
+
 /** Les formulaires d'un connecteur déclaré, nommé `connector` (son nom, ou la clé d'un connecteur privé), un par accès. */
 export function connectorForms(connector: string, declared: DeclaredConnector | null): ConnectorAccountForm[] {
   return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe }) => {
@@ -222,7 +225,7 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
           ...(definition.accountIdentity ? { hosted: { ready: hostedLinks !== null } } : {}),
           ownerKinds,
           // La sonde à blanc refuse un mot de passe (`probe.ts`), et l'écran l'essaierait à chaque sortie de champ.
-          probe: { available: probe !== null && auth.kind !== "session", balance: definition.probe?.balance !== undefined },
+          probe: { available: probe !== null && auth.kind !== "session", balance: definition.probe?.balance !== undefined, ...(probe !== null && testedOnAccountOnly(auth) ? { accountOnly: true as const } : {}) },
           ...(declared?.translatedDescription && fields.length > 0 ? { description: declared.translatedDescription } : {}),
           fields,
           settings: (definition.settings ?? []).map((setting) => (setting.type === "choice" ? { ...setting, choices: [...setting.choices] } : { ...setting })),
