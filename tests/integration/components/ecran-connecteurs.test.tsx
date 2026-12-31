@@ -979,6 +979,28 @@ describe("EcranConnecteurs, adding a connector", () => {
     expect(envois().map((envoi) => envoi.url)).toEqual(["/api/platform/admin/accounts", `/api/platform/admin/accounts/${CREE}/secret`])
   })
 
+  it("should not test before the addition a key that a test would spend, say why, test the account once added, and keep « Tester » on it", async () => {
+    parRoute({
+      "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "Crm Pro" } } }),
+      [`POST admin/accounts/${CREE}/secret`]: () => reponse(200, { data: { account: { id: CREE } } }),
+      [`POST admin/accounts/${CREE}/probe`]: () => reponse(200, { data: { probe: { ...SAINE, at: "2026-11-14T09:00:00.000Z" } } }),
+    })
+    const formulaires: ConnectorAccountForm[] = [{ ...FORMULAIRE_CRM, probe: { available: true, balance: false, accountOnly: true } }]
+    const { unmount } = rendre({ formulaires })
+    const fenetre = ouvrirLaFenetre()
+    fireEvent.click(carte(fenetre, "Crm Pro"))
+    const formulaire = within(fenetre.getByRole("form", { name: "Ajouter Crm Pro" }))
+    expect(formulaire.getByText("Pas de test avant l'ajout : il pourrait rendre inutilisable le jeton que vous saisissez. Le connecteur se teste une fois ajouté.")).toBeInTheDocument()
+    fireEvent.change(formulaire.getByLabelText("Clé d'API"), { target: { value: CLE } })
+    fireEvent.blur(formulaire.getByLabelText("Clé d'API"))
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter le connecteur" }))
+    await waitFor(() => expect(naviguer).toHaveBeenCalledTimes(1))
+    expect(envois().map((envoi) => envoi.url)).toEqual(["/api/platform/admin/accounts", `/api/platform/admin/accounts/${CREE}/secret`, `/api/platform/admin/accounts/${CREE}/probe`])
+    unmount()
+    rendre({ formulaires }, { vue: { compte: BANQUE.id } })
+    expect(screen.getByRole("button", { name: "Tester Banque" })).toBeInTheDocument()
+  })
+
   it("should let an administrator give the connector of a tool without a form to a team by sharing it to that team alone, never to themselves", async () => {
     // « mail » n'a pas de formulaire : son compte se crée au mode que le connecteur admet, simulé, pour l'organisation ou une équipe.
     parRoute({ "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "mail · Finance" } } }), "POST admin/account-rules": () => reponse(201, { data: { rule: {} } }) })

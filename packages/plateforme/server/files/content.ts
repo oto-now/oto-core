@@ -1,8 +1,8 @@
 // Le contrôle du contenu d'un fichier déposé (`fichiers-et-stockage.md` § Type, taille et quota) : le début des octets
 // comparé au type que dit l'extension, à chaque entrée d'un fichier (`service.ts`, `transit.ts`, `uploads-write.ts`).
 // Une image ou un son se juge par famille : un JPEG enregistré en `.png`, un WAV en `.mp3`, se lisent partout, et sont
-// courants. Un texte ne se reconnaît pas à une signature : il est refusé s'il est binaire. Le type servi reste celui de
-// l'extension. Sans lui, un fichier porterait un type que rien ne vérifie.
+// courants. Un texte ne se reconnaît pas à une signature : il est refusé s'il est binaire. Le type d'un téléchargement reste
+// celui de l'extension ; une image montrée à un assistant prend celui de son contenu. Sans lui, un fichier porterait un type que rien ne vérifie.
 import type { FileType } from "../../schemas"
 import { fileTypeOf } from "../../schemas"
 import { PlatformError } from "../errors"
@@ -129,6 +129,25 @@ const RULES: Readonly<Record<FileType, Rule>> = {
 
 /** `name` a-t-il une règle ici : un type d'hôte n'en a pas, et son contenu n'est pas à lire. */
 export const contentChecked = (name: string): boolean => fileTypeOf(name) !== null
+
+/** Les quatre images qu'un assistant voit (`read-file-media.ts`). */
+type ShownImage = "png" | "jpeg" | "gif" | "webp"
+
+/** L'image que `bytes` est, d'après sa signature, quel que soit le nom du fichier ; `null` : aucune des quatre. */
+export function shownImageOf(bytes: Uint8Array): ShownImage | null {
+  const format = formatOf(bytes)
+  return format === "png" || format === "jpeg" || format === "gif" || format === "webp" ? format : null
+}
+
+/**
+ * Un PDF à montrer à un assistant : son en-tête en tête, ou précédé d'octets comme au dépôt, hors la signature d'un
+ * autre format et hors un texte qui s'ouvre par une balise (une page qui cite `%PDF-`).
+ */
+export function holdsPdf(bytes: Uint8Array): boolean {
+  const format = formatOf(bytes)
+  if (format !== null) return format === "pdf"
+  return RULES.pdf.admits(bytes, format) && !new TextDecoder().decode(bytes.subarray(0, PDF_HEADER_WITHIN)).trimStart().startsWith("<")
+}
 
 /**
  * Refuse un fichier dont le début (`CONTENT_START_BYTES` octets, ou plus) ne tient pas le type de son nom :

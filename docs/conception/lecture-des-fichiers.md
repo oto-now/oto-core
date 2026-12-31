@@ -1,7 +1,7 @@
 # Lecture des fichiers par un assistant
 
 - **Statut** : validé avec Alexis le 15/10/2026
-- **Dernière révision** : 2026-11-30
+- **Dernière révision** : 2026-12-31
 
 ## Résumé
 
@@ -56,9 +56,10 @@ Read one part with section: "<name>"; the whole text with section: "*".
 
 ### Une image ou un PDF
 
-- `read {file}` d'une image `png`, `jpeg`/`jpg`, `gif` ou `webp` rend une ligne de texte (nom, taille, type), puis le contenu `{type: "image", data, mimeType}` du résultat MCP, que l'assistant voit. Le type vient de l'extension (`FILE_TYPES`), jamais de l'objet. Un `svg` n'est jamais rendu, parce qu'il peut porter un script : il sert son source sur `raw`.
+- `read {file}` d'une image `png`, `jpeg`/`jpg`, `gif` ou `webp` rend une ligne de texte (nom, taille, type), puis le contenu `{type: "image", data, mimeType}` du résultat MCP, que l'assistant voit. L'extension dit quels fichiers se montrent ; le type montré est celui du contenu. Un `svg` n'est jamais rendu, parce qu'il peut porter un script : il sert son source sur `raw`.
 - Un PDF rend la même ligne, qui dit toujours « or `"raw": true` for a download link » (un hôte peut ignorer la ressource), puis `{type: "resource", resource: {uri, mimeType: "application/pdf", blob}}`, que l'assistant lit par sa propre lecture des PDF. L'`uri` est l'adresse stable du fichier (`/f/<id>` sur l'origine de la requête), jamais une URL signée.
 - Au-delà du plafond de 3 Mo (§ Bornes), lu sur la taille du fichier avant tout téléchargement, l'URL signée de `raw` vient à la place, avec la raison.
+- Avant de montrer le fichier, le serveur lit le début de ses octets (`shownImageOf`, `holdsPdf`, `server/files/content.ts`). Une des quatre images part sous son vrai type, quel que soit son nom (un JPEG nommé `.png`, admis au dépôt, part en `image/jpeg`). Un PDF ne se montre que sous un nom `.pdf` : il peut avoir des octets avant son en-tête, comme au dépôt (`%PDF-` dans les 1 024 premiers), sauf la signature d'un autre format ou un texte qui s'ouvre par une balise. Tout autre désaccord : aucun octet ne part, l'URL signée vient à la place, et le texte le dit.
 - `ToolOutput.media` porte le fichier ; seul `formatResult` le met en forme, après le texte, dans `content`. Le base64 n'entre jamais dans `structuredContent` et ne compte pas dans le plafond de 45 000 caractères, mesuré sur lui.
 - Mesuré sur Claude Code : l'image est vue même avec `structuredContent` ; la ressource PDF est rangée dans un fichier local, que le modèle lit avec son outil de lecture de fichiers (absent d'un Claude Code sans outils). claude.ai et ChatGPT restent à mesurer (§ Questions ouvertes).
 
@@ -196,3 +197,4 @@ Read one part with section: "<name>"; the whole text with section: "*".
 - 2026-10-21 : lot 6 écrit avec l'étape 2 du chantier « fichier » : `read {file}` sans `path` lit un fichier en transit de l'appelant, mêmes lecteurs, bornes, politique de l'hôte et curseur, lié au fichier ; un fichier joint lu par `file` seul se lit sur son nœud — décidé par Alexis (source : [fichiers et stockage](fichiers-et-stockage.md) § Adresse unique et lecture d'un fichier en transit).
 - 2026-10-22 : `json` lu par un lecteur texte du paquet, en lignes, comme `txt` — décidé par Alexis avec le type `json` ([fichiers et stockage](fichiers-et-stockage.md), « Type `json` »).
 - 2026-11-30 : une image matricielle ou un PDF de 3 Mo au plus rendu en place (contenu `image`, ressource intégrée à l'adresse stable), au-delà ou sur `raw` d'un binaire une URL signée de 5 minutes en téléchargement sans lecture de l'objet, le source d'un format texte sur `raw` ; `raw` exclusif de `section` et du curseur ; `svg` jamais rendu ; le texte d'un PDF propose toujours `raw` ; image, PDF et URL refusés sous la pseudonymisation — décidé par Alexis (source : proposition du lot image et PDF).
+- 2026-12-31 : une image est montrée sous le type de son contenu, quel que soit son nom ; tout autre contenu qui dément l'extension d'une image ou d'un PDF n'est pas montré, l'URL signée vient à la place, et la réponse le dit — décidé par le responsable du dépôt (source : ses décisions pour ce chantier).

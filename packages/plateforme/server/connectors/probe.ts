@@ -13,7 +13,7 @@ import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { accountAccess, requestedAccess } from "./accesses"
-import { checkedSettings, liveCredential, missingField } from "./account-secret"
+import { checkedSettings, liveCredential, missingField, testedOnAccountOnly } from "./account-secret"
 import { accountOwner } from "./account-rows"
 import { lastProbeOf, managedAccount } from "./accounts"
 import { requireActivable } from "./activations"
@@ -56,8 +56,8 @@ function countProbe(identity: Identity): void {
 }
 
 /** Le refus d'un connecteur dont la sonde ne se joue pas (`invalid_arguments`, `no_probe`). */
-function noProbe(connector: string, why = "declares no probe"): PlatformError {
-  return new PlatformError("invalid_arguments", `Connector ${connector} ${why}: it cannot be tested.`, { reason: "no_probe" })
+function noProbe(connector: string, why = "declares no probe", then = "it cannot be tested"): PlatformError {
+  return new PlatformError("invalid_arguments", `Connector ${connector} ${why}: ${then}.`, { reason: "no_probe" })
 }
 
 /** Le solde au chemin déclaré : un nombre JSON fini, sinon `null` (absent, texte, objet) ; jamais deviné. */
@@ -228,7 +228,8 @@ function checkedFields(declared: DeclaredAccess, fields: Record<string, string>)
  * ni compte, ni marque, ni jeton gardé ; la même garde d'adresse qu'un appel (`guardedFetch`). Ouverte à tout membre.
  * Refus : connecteur inconnu (`not_found`) ; fermé par un administrateur (`not_enabled`, `closed`) ; accès absent,
  * inconnu ou de trop (`invalid_arguments`, `access` : celui du compte à créer, pour un connecteur à plusieurs) ; sans
- * sonde, à consentement (`oauth2_user`), à session (`session_login`) ou à compte rattaché (`invalid_arguments`, `no_probe`) ; champ manquant, inconnu ou de
+ * sonde, à consentement (`oauth2_user`), à session (`session_login`), à jeton de rafraîchissement saisi
+ * (`oauth2_refresh_token`) ou à compte rattaché (`invalid_arguments`, `no_probe`) ; champ manquant, inconnu ou de
  * l'hôte, réglage inconnu, hors de ses valeurs ou manquant (`invalid_arguments`) ; plus de 10 tests par minute
  * (`rate_limited`). Une clé refusée par le tiers rend une issue non saine, jamais un refus.
  */
@@ -246,7 +247,8 @@ export async function probeConnector(db: PlatformDb, identity: Identity, input: 
   if (!declared.probe) throw noProbe(connector)
   if (declared.auth.kind === "user_consent") throw noProbe(connector, "connects by consent")
   // Sans compte, rien ne retiendrait un mot de passe refusé, et chaque test en enverrait un de plus : il se teste sur le compte.
-  if (declared.auth.kind === "session") throw noProbe(connector, "signs in with a password, tested on the account only")
+  if (declared.auth.kind === "session") throw noProbe(connector, "signs in with a password", "test the account once it is added")
+  if (testedOnAccountOnly(declared.auth)) throw noProbe(connector, "may use up the refresh token entered", "test the account once it is added")
   if (declared.definition.accountIdentity) throw noProbe(connector, "connects through its own sign-in")
   const fields = checkedFields(declared, given.fields)
   const settings = accountSettings(declared.definition, Object.fromEntries(Object.entries(checkedSettings(declared, given.settings ?? {})).flatMap(([name, value]) => (value === null ? [] : [[name, value]]))))

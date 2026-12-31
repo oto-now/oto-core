@@ -70,10 +70,12 @@ async function restore(call: OpCall): Promise<AdminOutput> {
     requirePlatformTeam(identity)
     const detail = await readPrivateConnector(db, identity, namespace, version)
     requireNotPurged(detail, version)
-    // Le contrôle d'un enregistrement : ses problèmes d'aujourd'hui, et ce que la version reprise change aux comptes.
-    const checked = await checkPrivateConnector(db, identity, detail.document)
+    // Le contrôle que fera la confirmation : ses problèmes d'aujourd'hui, et ce que la version reprise change aux comptes.
+    const checked = await checkPrivateConnector(db, identity, detail.document, { restoring: true })
     const target = `private_connector:${namespace}`
     if (checked.problems.length > 0) return { ...refusedCheckText(checked.problems), target, nextActions: [] }
+    // La version servie elle-même : la confirmation ne ferait rien (`restorePrivateConnector`), l'aperçu le dit.
+    if (version === detail.version && !detail.removedAt) return { ...outcomeText(identity.org.slug, { kind: "unchanged", view: detail }, ""), target, nextActions: [] }
     const { text, data } = aboutToRestoreText(checked, detail, version)
     return { text: [text, nothingWas("changed")].join("\n"), data, target, nextActions: [] }
   }

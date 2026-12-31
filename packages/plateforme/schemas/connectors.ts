@@ -586,8 +586,11 @@ export type ConnectorAccountForm = {
   description?: string
   /** Les propriétaires admis, d'après les `modes` de la déclaration : `byo_user` → `user`, `byo_org` → `org` et `team`. */
   ownerKinds: ("org" | "team" | "user")[]
-  /** Le connecteur déclare une sonde : la sonde à blanc et « Tester » sont disponibles ; `balance` : elle lit un solde. */
-  probe: { available: boolean; balance: boolean }
+  /**
+   * Le connecteur déclare une sonde : la sonde à blanc et « Tester » sont disponibles ; `balance` : elle lit un solde ;
+   * `accountOnly` : « Tester » seul, sur le compte enregistré, la sonde à blanc pouvant user le jeton saisi (`oauth2_refresh_token`).
+   */
+  probe: { available: boolean; balance: boolean; accountOnly?: true }
   fields: { name: string; label: string; secret: boolean }[]
   settings: (
     | { name: string; label: string; type: "choice"; choices: string[]; default?: string }

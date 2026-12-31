@@ -1,7 +1,7 @@
 "use client"
 
 // Le formulaire d'un outil à clé, ou sans clé à saisir, dans la fenêtre « Ajouter un connecteur » : les champs de sa
-// déclaration, la clé essayée dès qu'elle est complète (`useEssaiDeLaCle`, sans rien écrire), le nom, proposé d'après le
+// déclaration, la clé essayée dès qu'elle est complète (`useEssaiDeLaCle`, sans rien écrire ; jamais si `accountOnly`), le nom, proposé d'après le
 // propriétaire que le partage décide et recalculé tant que la personne n'y a pas touché (`nomDuConnecteur`), avec une
 // description facultative quand ce propriétaire a déjà un connecteur de l'outil, « Qui pourra s'en servir », puis ce
 // que l'assistant pourra faire. « Ajouter le connecteur » crée le compte (`POST admin/accounts`), pose sa clé (`…/secret`), sa description
@@ -154,6 +154,8 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
   const rafraichir = useRafraichir()
   const { formulaire } = outil
   const sonde = formulaire?.probe.available === true
+  /** La clé s'essaie avant l'ajout ; sinon le compte seul se teste, une fois créé (`accountOnly`). */
+  const sondeABlanc = sonde && !formulaire.probe.accountOnly
   const { essai, essayer, issueConnue, enVue } = useEssaiDeLaCle(outil.connecteur)
   /** Le test raté, sur « Ajouter », demande confirmation : seul « Ajouter quand même » crée alors le compte. */
   const [question, setQuestion] = useState(false)
@@ -187,7 +189,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
     form.setFocus("label")
   })
   const erreurDuNom = errors.label ? (errors.label.type === "server" ? errors.label.message : NOM_INVALIDE) : undefined
-  const cleDe = (saisie: Partial<SaisieDesChamps>) => (sonde && formulaire ? cleAEssayer(champsDe(saisie), formulaire) : null)
+  const cleDe = (saisie: Partial<SaisieDesChamps>) => (sondeABlanc && formulaire ? cleAEssayer(champsDe(saisie), formulaire) : null)
 
   /** À la sortie d'un champ : la clé complète et pas encore essayée part à la sonde, et la question tombe. */
   function essayerSiPrete() {
@@ -263,7 +265,8 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, bloque, 
             <ChampsDuCompte formulaire={formulaire} />
           </div>
         )}
-        {sonde && <AnnonceDeLEssai essai={essai} />}
+        {sondeABlanc && <AnnonceDeLEssai essai={essai} />}
+        {formulaire?.probe.accountOnly && <p className="oto-caption">Pas de test avant l&apos;ajout : il pourrait rendre inutilisable le jeton que vous saisissez. Le connecteur se teste une fois ajouté.</p>}
         {formulaire && !sonde && <p className="oto-caption">Pas de test automatique pour cet outil : essayez-le dans votre assistant IA.</p>}
         {!formulaire && <p className="oto-caption">Aucune clé à saisir pour cet outil.</p>}
         {nomDemande && <NomEtDescription nomPropose={nomPropose} nom={nom} suitLePartage={nommage !== undefined} erreur={erreurDuNom} description={(nom ? nom.deja : outil.miens.length) > 0} />}
