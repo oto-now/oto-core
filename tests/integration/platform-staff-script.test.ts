@@ -135,7 +135,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "platform:staff in OIDC mode" : 
     const kept = await rows()
     const removed = runOidc("remove", email)
 
-    expect(added).toEqual({ status: 0, printed: `${email.toUpperCase()} ajouté à l'équipe plateforme.\n` })
+    expect(added.status).toBe(0)
+    expect(added.printed.split("\n")[0]).toBe(`${email.toUpperCase()} ajouté à l'équipe plateforme.`)
+    expect(added.printed).toContain("Si la personne reste refusée, elle est déjà connue sous un autre e-mail ou sans organisation")
     expect(row).toEqual({ user_id: expect.stringMatching(/^[0-9a-f-]{36}$/), email, name: null })
     expect(again).toEqual({ status: 0, printed: `${email} est déjà dans l'équipe plateforme.\n` })
     expect(kept).toEqual([row])

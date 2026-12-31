@@ -329,6 +329,9 @@ OIDC :
   Supabase ; la personne entre au MCP admin avec un jeton dont l'email vérifié est celui-là. Quand
   l'émetteur connaît déjà une personne membre sous cet email, `add` n'écrit rien, la nomme et demande
   `--user` (une personne membre d'aucune organisation n'est pas reconnue par son email).
+  L'identifiant se confirme avec la personne par un autre canal avant `--user`. Pour le nouveau titulaire d'un email,
+  jamais connecté : l'inviter dans une de ses organisations (l'ancien titulaire n'y étant plus membre), qu'il se
+  connecte, relancer `add <email>`, puis `add <email> --user <identifiant>`. Aucune option ne force un identifiant neuf.
 - **Équipe plateforme, retour d'une personne retirée** : `pnpm platform:staff add <email> --user <identifiant>`
   reprend l'identifiant interne auquel son sujet reste lié dans `platform.identities` ; un identifiant
   inconnu de l'émetteur est refusé, sans rien écrire.

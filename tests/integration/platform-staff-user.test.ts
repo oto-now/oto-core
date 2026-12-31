@@ -142,7 +142,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "platform:staff add --user in OI
 
     // Son email a changé depuis : la même personne, déjà dans l'équipe sous l'ancien, n'y entre pas deux fois.
     const renamed = `test-${randomBytes(6).toString("hex")}@example.invalid`
-    expect(run(ISSUER, "add", renamed, "--user", member.id)).toEqual({ status: 0, printed: `${member.id} est déjà dans l'équipe plateforme.\n` })
+    expect(run(ISSUER, "add", renamed, "--user", member.id)).toEqual({ status: 0, printed: `${member.id} est déjà dans l'équipe plateforme, sous l'e-mail ${member.email}.\n` })
     expect(await staffRows(renamed)).toEqual([])
   })
 
@@ -151,6 +151,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "platform:staff add --user in OI
     const second = { ...seed.person(), email: first.email }
     await connectedMember(first)
     await connectedMember(second)
+    await seed.admin`update platform.members set name = ${`Nom\n  faux\u001b[2K ${"x".repeat(200)}`} where user_id = ${first.id}`
 
     const refused = run(ISSUER, "add", first.email)
     const written = await staffRows(first.email)
@@ -161,6 +162,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "platform:staff add --user in OI
     expect({ status: refused.status, written }).toEqual({ status: 1, written: [] })
     expect(refused.printed).toMatch(listed(first.id))
     expect(refused.printed).toMatch(listed(second.id))
+    // Le nom tient sur sa ligne, sans caractère de contrôle, borné.
+    expect(refused.printed).toContain(`${first.id} · Nom faux [2K ${"x".repeat(67)} · `)
+    expect(refused.printed).not.toContain("\u001b")
 
     const chosen = run(ISSUER, "add", first.email, "--user", second.id)
     if (chosen.status === 0) await grant(second.id)

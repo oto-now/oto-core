@@ -33,6 +33,8 @@ import { ADMIN_VARIABLES, adminSql, envFileTexts, jsonRows, maskValues, messageO
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..')
 const PAGE = 1000
+/** Le plus long nom qu'une ligne de la sortie affiche. */
+const NAME_SHOWN = 80
 const USAGE = 'Usage : pnpm platform:staff add <email> [--user <identifiant>] | remove <email> | list\n  --user (mode OIDC) : reprend cet identifiant interne : personne déjà connue de cet émetteur, ou retirée puis rajoutée'
 /** La seule variable du mode OIDC : `platform_staff` par la connexion d'administration. */
 const ADMIN_DATABASE_VARIABLE = 'PLATFORM_ADMIN_DATABASE_URL'
@@ -99,6 +101,13 @@ async function remove({ sql, admin }, email, print) {
 }
 
 /**
+ * Un nom lu dans `members`, écrit par la personne : sur une ligne, sans caractère de contrôle ni de mise en forme,
+ * `NAME_SHOWN` au plus, pour qu'il ne passe pas pour une autre ligne de la sortie.
+ * @param {string | null} name
+ */
+const shownName = (name) => (name ?? '').replace(/[\s\p{Cc}\p{Cf}]+/gu, ' ').trim().slice(0, NAME_SHOWN) || 'sans nom'
+
+/**
  * Mode OIDC : la ligne de cet email, sans compte Supabase, sous un identifiant neuf ; rien quand une
  * ligne porte déjà l'email (sans casse : la colonne est en minuscules). Quand l'émetteur connaît déjà une
  * personne sous cet email, rien non plus : sous un identifiant neuf elle serait refusée
@@ -120,7 +129,7 @@ async function addByEmail({ sql }, email, print, issuer) {
   }
   if (known.length > 0) {
     print(`${email} est déjà connu de cet émetteur : rien n'est écrit.`)
-    for (const row of known) print(`  ${row.user_id} · ${row.name ?? 'sans nom'} · dernière connexion : ${row.seen ?? 'inconnue'}`)
+    for (const row of known) print(`  ${row.user_id} · ${shownName(row.name)} · dernière connexion : ${row.seen ?? 'inconnue'}`)
     print(`Si l'une de ces personnes est la bonne : pnpm platform:staff add ${email} --user <identifiant>.`)
     return 1
   }
@@ -133,7 +142,12 @@ async function addByEmail({ sql }, email, print, issuer) {
   } catch (error) {
     throw new Error(`Ajout impossible : ${messageOf(error)}`)
   }
-  print(added.length > 0 ? `${email} ajouté à l'équipe plateforme.` : `${email} est déjà dans l'équipe plateforme.`)
+  if (added.length === 0) {
+    print(`${email} est déjà dans l'équipe plateforme.`)
+    return 0
+  }
+  print(`${email} ajouté à l'équipe plateforme.`)
+  print(`Si la personne reste refusée, elle est déjà connue sous un autre e-mail ou sans organisation : pnpm platform:staff remove ${email} ; qu'elle se connecte à l'application sous cet e-mail, membre d'une organisation (l'y inviter au besoin) ; puis pnpm platform:staff add ${email}, et add ${email} --user <identifiant>.`)
   return 0
 }
 
@@ -164,9 +178,10 @@ async function addWithUser({ sql }, { email, userId, issuer }, print) {
       print(`${email} ajouté à l'équipe plateforme sous ${userId}.`)
       return 0
     }
-    const same = await sql`select 1 from platform.platform_staff where user_id = ${userId}`
-    if (same.length > 0) {
-      print(`${userId} est déjà dans l'équipe plateforme.`)
+    const [same] = await sql`select email from platform.platform_staff where user_id = ${userId}`
+    if (same) {
+      const under = same.email === wanted ? '' : `, sous l'e-mail ${same.email ?? 'non renseigné'}`
+      print(`${userId} est déjà dans l'équipe plateforme${under}.`)
       return 0
     }
   } catch (error) {
