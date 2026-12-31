@@ -543,6 +543,7 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     const withThreads = await organisation()
     for (const thread of threads.values()) {
       for (const user of [me.id, claire.id]) await fx.admin`insert into platform.comment_assistant_reads (thread_id, user_id, org_id, last_comment_at, read_at) values (${thread}, ${user}, ${a.org.id}, '2026-03-02T10:00:00Z', '2026-03-02T11:00:00Z')`
+      for (const user of [me.id, claire.id]) await fx.admin`insert into platform.comment_reads (thread_id, user_id, org_id, read_through, marked_at) values (${thread}, ${user}, ${a.org.id}, null, '2026-03-02T12:00:00Z')`
     }
 
     const mine = async () => filesOf(leaKey.open(path.join((await run({ ...adaRequest(), privateSpace: me.email, publicKey: leaKey.publicKey })).out, `prive-${me.id}.tar.gpg`)))
@@ -556,26 +557,29 @@ describe.skipIf(!sqlConfigured)(name("organisation export"), () => {
     expect(byId(favorites)).toEqual(byId(expected.map(([node_id, address, title]) => ({ ...line, node_id, created_at: "2026-03-02T10:00:00+00:00", path: address, title }))))
     const reads = rowsIn(files, "comment_assistant_reads")
     expect(reads).toEqual([{ thread_id: threads.get(shown), ...line, last_comment_at: "2026-03-02T10:00:00+00:00", read_at: "2026-03-02T11:00:00+00:00", path: "ventes/lisible", title: "Page lisible" }])
+    const marks = rowsIn(files, "comment_reads")
+    expect(marks).toEqual([{ thread_id: threads.get(shown), ...line, read_through: null, screen_through: null, marked_at: "2026-03-02T12:00:00+00:00", path: "ventes/lisible", title: "Page lisible" }])
+    expect(Object.keys(marks[0])).toEqual(Object.keys(FIELDS.comment_reads))
     expect([Object.keys(favorites[0]), Object.keys(reads[0])]).toEqual([Object.keys(FIELDS.node_favorites), Object.keys(FIELDS.comment_assistant_reads)])
     // Ni nom, ni identifiant d'un contenu qu'elle ne lit pas, ni une autre personne, ni une autre organisation, dans ces fichiers comme dans les autres.
     const whole = Object.values(files).map((bytes) => bytes.toString("latin1")).join("\n")
     expect([...unseen, threads.get(closed) ?? "", threads.get(binned) ?? "", claire.id, b.org.id].filter((id) => whole.includes(id))).toEqual([])
     expect([HIDDEN, PRIVATE_WORD, OTHER_WORD].map((word) => found(files, word))).toEqual([[], [], []])
-    expect(manifestIn(files).lignes).toMatchObject({ node_favorites: 4, comment_assistant_reads: 1 })
+    expect(manifestIn(files).lignes).toMatchObject({ node_favorites: 4, comment_assistant_reads: 1, comment_reads: 1 })
     expect(files["CHAMPS.md"].toString()).toContain("## `donnees/node_favorites.jsonl`")
     expect(files["LISEZ-MOI.md"].toString()).toContain("Seuls y sont les contenus que vous lisez encore")
 
     // L'archive de l'organisation ne porte rien de ces lignes, et le dit avec les mêmes raisons.
     expect(withThreads.left).toEqual(before.left)
     expect(await organisation()).toEqual(withThreads)
-    expect(Object.keys(withThreads.data).filter((file) => /favorites|assistant_reads/.test(file))).toEqual([])
-    expect(withThreads.left.tables).toMatchObject({ node_favorites: LEFT.node_favorites, comment_assistant_reads: LEFT.comment_assistant_reads })
+    expect(Object.keys(withThreads.data).filter((file) => /favorites|comment_reads|assistant_reads/.test(file))).toEqual([])
+    expect(withThreads.left.tables).toMatchObject({ node_favorites: LEFT.node_favorites, comment_assistant_reads: LEFT.comment_assistant_reads, comment_reads: LEFT.comment_reads })
 
     // Une page fermée à la personne depuis : ses lignes ne partent plus.
     await fx.addRule({ orgId: a.org.id, nodeId: shown, userId: me.id, level: "none" })
     const later = await mine()
     expect(rowsIn(later, "node_favorites").map((row) => row.node_id).sort()).toEqual([below, lent, lea.nodes[1]].sort())
-    expect([rowsIn(later, "comment_assistant_reads"), found(later, "Page lisible")]).toEqual([[], []])
+    expect([rowsIn(later, "comment_assistant_reads"), rowsIn(later, "comment_reads"), found(later, "Page lisible")]).toEqual([[], [], []])
   })
 
   it("should refuse an address that does not name exactly one owner of a private space here, and leave nothing", async () => {

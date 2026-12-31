@@ -181,6 +181,25 @@
     "platform.comment_mails": {
       "authenticated": ["SELECT"]
     },
+    "platform.comment_reads": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "org_id",
+            "read_through",
+            "screen_through",
+            "thread_id",
+            "user_id"
+          ],
+          "UPDATE": [
+            "marked_at",
+            "read_through",
+            "screen_through"
+          ]
+        }
+      }
+    },
     "platform.comment_threads": {
       "authenticated": ["DELETE", "SELECT"],
       "colonnes": {
@@ -944,6 +963,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.comment_digest_pending()": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_person_reads(uuid[])": {
       "platform_server": ["EXECUTE"]
     },
     "platform.comment_digest_readers(uuid[],uuid[])": {

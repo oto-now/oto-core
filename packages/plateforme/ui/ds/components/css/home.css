@@ -53,6 +53,10 @@
 
 /* La caption et le « tout voir » d'un en-tête se posent au bout. */
 .oto-home .oto-island-head > .oto-caption { margin-inline-start: auto; text-align: end; }
+/* « Tout marquer comme lu », au bout aussi ; un refus passe à la ligne, sur toute la largeur. */
+.oto-home .oto-island-head:has(> .oto-tout-marquer) { flex-wrap: wrap; }
+.oto-home .oto-island-head > .oto-tout-marquer { margin-inline-start: auto; }
+.oto-home .oto-island-head > .oto-field-error { flex-basis: 100%; }
 
 /* La barre d'onglets en en-tête d'îlot vit dans `navigation.css` (`.oto-tabs[data-island-head]`), l'accueil pose l'attribut ; ne pas en remettre une copie ici : deux jeux de règles, c'est la cascade qui tranche. */
 
@@ -193,6 +197,10 @@
 
 /* Un fil de commentaires suivi sur l'accueil : l'extrait prend toute la largeur de la ligne, sous le titre et l'heure. */
 .oto-fil-suivi > .oto-feed-what { grid-column: 2 / -1; }
+/* La ligne d'un fil, puis son geste « Marquer comme lu » à droite ; un refus se dit dessous, sur toute la largeur. */
+.oto-fil-suivi-ligne { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; column-gap: var(--space-1); }
+.oto-fil-suivi-ligne > .oto-fil-marque { margin-block-start: var(--space-1); }
+.oto-fil-suivi-ligne > .oto-field-error { grid-column: 1 / -1; }
 
 /* L'heure ne se coupe jamais en deux : elle tient sa colonne. */
 .oto-feed-when {

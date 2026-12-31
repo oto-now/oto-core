@@ -21,7 +21,7 @@ import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261229193100"
+const VERSION = "20261231100000"
 const pending = (await pendingMigrations()).includes(VERSION)
 
 const NETWORK_TIMEOUT = 120_000
@@ -358,6 +358,26 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     // L'auteur du commentaire n'apprend pas qu'il a été lu, ni par le service, ni par son seul jeton.
     expect((await marksOf("marc", p.path))[thread]).toEqual([false, false])
     const seen = (who: Who) => inTransaction(fx.as(o.people[who]), "test: assistant reads", (sql) => sql<{ user_id: string }[]>`select user_id from platform.comment_assistant_reads where thread_id = ${thread}`)
+    expect([await seen("marc"), (await seen("lea")).map((row) => row.user_id)]).toEqual([[], [o.people.lea.id]])
+  })
+
+  it("should mark threads read for the person only when its function is called, with what comment.list gave, and tell nobody else", async () => {
+    const p = await page()
+    const thread = (await post("marc", { path: p.path, text: `@${o.people.lea.name} le délai est-il bon ?` })).data.thread.id
+    const listed = await callInConversation("lea", "comment.list", { path: p.path })
+    const [served] = (resultOf(listed) as { threads: { thread: string; last_written_at: string }[] }).threads
+    const unread = async () => (await marksOf("lea", p.path))[thread][0]
+    const steps = [await unread()]
+    const marked = await callInConversation("lea", "comment.mark_read", { threads: [{ thread, up_to: served.last_written_at }] })
+    steps.push(await unread())
+    await callInConversation("lea", "comment.mark_read", { threads: [{ thread }], read: false })
+    steps.push(await unread())
+
+    expect(steps).toEqual([true, false, true])
+    expect(resultOf(marked)).toEqual({ read: true, threads: [thread] })
+    expect(await refusal(call("lea", "comment.mark_read", { threads: [{ thread }] }))).toMatchObject({ code: "invalid_arguments" })
+    expect(await refusal(call("paul", "comment.mark_read", { threads: [{ thread }], read: false }))).toMatchObject({ code: "not_found" })
+    const seen = (who: Who) => inTransaction(fx.as(o.people[who]), "test: person reads", (sql) => sql<{ user_id: string }[]>`select user_id from platform.comment_reads where thread_id = ${thread}`)
     expect([await seen("marc"), (await seen("lea")).map((row) => row.user_id)]).toEqual([[], [o.people.lea.id]])
   })
 

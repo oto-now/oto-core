@@ -55,7 +55,7 @@ const DONNEES: DonneesDeLAccueil = {
   moi: MOI,
   activites: { data: pageDe([activite(1, "2026-09-26T08:10:00Z")]) },
   reprendre: { data: { items: [], hasMore: false } },
-  commentaires: { data: { threads: [], more: 0 } },
+  commentaires: { data: { threads: [], more: 0, unread: [] } },
   adresse: ADRESSE,
   connexions: { data: [] },
   procedures: { data: [] },
@@ -300,8 +300,12 @@ describe("home comments", () => {
     excerpt: "Le tarif de base est-il à jour ?",
     at: "2026-09-26T08:00:00Z",
     unread: false,
+    writtenAt: "2026-09-26T08:00:00.123456+00:00",
     assistantReadAt: null,
     ...surcharge,
+  })
+  const servis = (threads: HomeCommentThread[], more = 0) => ({
+    data: { threads, more, unread: threads.filter((un) => un.unread).map((un) => ({ thread: un.id, upTo: un.writtenAt })) },
   })
 
   const FILS = [
@@ -312,7 +316,7 @@ describe("home comments", () => {
   ]
 
   it("should list the threads in the order served, each a link that opens its page on it, the unread one marked in words, in the right column", () => {
-    monter({ data: { ...DONNEES, commentaires: { data: { threads: FILS, more: 0 } } } })
+    monter({ data: { ...DONNEES, commentaires: servis(FILS) } })
 
     const ilotDesCommentaires = screen.getByRole("region", { name: "Commentaires" })
     const liens = within(ilotDesCommentaires).getAllByRole("link")
@@ -335,7 +339,7 @@ describe("home comments", () => {
 
   it("should keep a thread unread once the assistant read it, and say so in words; a thread the person read says nothing of it", () => {
     const lus = { assistantReadAt: "2026-09-26T09:00:00Z" }
-    monter({ data: { ...DONNEES, commentaires: { data: { threads: [fil("a", { ...lus, unread: true }), fil("b", lus)], more: 0 } } } })
+    monter({ data: { ...DONNEES, commentaires: servis([fil("a", { ...lus, unread: true }), fil("b", lus)]) } })
 
     const liens = within(screen.getByRole("region", { name: "Commentaires" })).getAllByRole("link")
     expect(liens.map((lien) => [/Non lu/.test(lien.textContent ?? ""), /Lu par votre assistant/.test(lien.textContent ?? "")])).toEqual([
@@ -344,11 +348,39 @@ describe("home comments", () => {
     ])
   })
 
+  it("should mark one thread read or unread beside its link, and all the unread ones at once, the ones not shown included, then read the page again", async () => {
+    const envoi = vi.fn<typeof fetch>(async () => new Response(JSON.stringify({ data: { read: true, threads: [] } }), { status: 200, headers: { "content-type": "application/json" } }))
+    vi.stubGlobal("fetch", envoi)
+    const commentaires = servis([FILS[0], FILS[1]], 1)
+    commentaires.data.unread.push({ thread: "hors-liste", upTo: "2026-09-01T08:00:00+00:00" })
+    monter({ data: { ...DONNEES, commentaires } })
+    const ilot = screen.getByRole("region", { name: "Commentaires" })
+    const corps = () => envoi.mock.calls.map(([adresse, init]) => [String(adresse), JSON.parse(String(init?.body))])
+    for (const nom of ["Marquer comme lu : Grille tarifaire", "Marquer comme non lu : Devis type", "Tout marquer comme lu"]) {
+      const avant = envoi.mock.calls.length
+      fireEvent.click(within(ilot).getByRole("button", { name: nom }))
+      await waitFor(() => expect(envoi.mock.calls.length).toBe(avant + 1))
+    }
+    const upTo = FILS[0].writtenAt
+    expect(corps()).toEqual([
+      ["/api/platform/comment-threads/read", { read: true, threads: [{ thread: "a", upTo }] }],
+      ["/api/platform/comment-threads/read", { read: false, threads: [{ thread: "b" }] }],
+      ["/api/platform/comment-threads/read", { read: true, threads: [{ thread: "a", upTo }, { thread: "hors-liste", upTo: "2026-09-01T08:00:00+00:00" }] }],
+    ])
+    await waitFor(() => expect(ilot).toHaveFocus())
+    vi.unstubAllGlobals()
+  })
+
+  it("should offer « Tout marquer comme lu » from two unread threads only", () => {
+    monter({ data: { ...DONNEES, commentaires: servis([FILS[0]]) } })
+    expect(screen.queryByRole("button", { name: "Tout marquer comme lu" })).toBeNull()
+  })
+
   it.each([
     [1, "Et 1 autre fil, sur sa page."],
     [3, "Et 3 autres fils, sur leurs pages."],
   ])("should say that %i more thread(s) remain beyond those shown", (more, phrase) => {
-    monter({ data: { ...DONNEES, commentaires: { data: { threads: FILS, more } } } })
+    monter({ data: { ...DONNEES, commentaires: servis(FILS, more) } })
 
     expect(within(screen.getByRole("region", { name: "Commentaires" })).getByText(phrase)).toBeInTheDocument()
   })
@@ -361,7 +393,7 @@ describe("home comments", () => {
   })
 
   it("should keep the island on the first day when a thread waits", () => {
-    monter({ data: { ...DONNEES, activites: { data: pageDe([]) }, commentaires: { data: { threads: [FILS[0]], more: 0 } } } })
+    monter({ data: { ...DONNEES, activites: { data: pageDe([]) }, commentaires: servis([FILS[0]]) } })
 
     expect(screen.getByText("Rien n'a encore tourné")).toBeInTheDocument()
     expect(within(screen.getByRole("region", { name: "Commentaires" })).getByRole("link")).toHaveAttribute("href", "/n/ventes/grille?fil=a")
@@ -395,7 +427,7 @@ describe("home activities and right column (E05-S12, lot B)", () => {
     moi: MOI,
     activites: { data: { activities: [], truncated: false } },
     reprendre: { data: { items: [], hasMore: false } },
-    commentaires: { data: { threads: [], more: 0 } },
+    commentaires: { data: { threads: [], more: 0, unread: [] } },
     adresse: ADRESSE,
     connexions: { data: [CLAUDE] },
     procedures: { data: [] },

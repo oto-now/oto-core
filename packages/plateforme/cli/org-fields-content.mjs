@@ -160,4 +160,14 @@ export const CONTENT_FIELDS = {
     path: ['texte', 'Adresse de la page qui porte le fil, à la date de l’export.'],
     title: ['texte', 'Titre de la page qui porte le fil, à la date de l’export.'],
   },
+  comment_reads: {
+    thread_id: ['identifiant', 'Fil de commentaires (identifiant ; voir comment_threads.jsonl si la page est dans votre espace privé).'],
+    user_id: ['identifiant', 'Personne qui a marqué le fil : vous (identifiant, voir personnes.jsonl).'],
+    org_id: ['identifiant', 'Organisation (identifiant, celui que donne manifeste.json).'],
+    read_through: ['date et heure', 'Date du dernier commentaire, écrit ou modifié, que vous avez marqué comme lu ; vide si vous avez marqué le fil comme non lu (temps universel).'],
+    screen_through: ['date et heure', 'La même date, pour ce que vous avez marqué vous-même à l’écran ; vide si seul votre assistant a marqué le fil (temps universel).'],
+    marked_at: ['date et heure', 'Date du dernier geste sur le fil, le vôtre ou celui de votre assistant (temps universel).'],
+    path: ['texte', 'Adresse de la page qui porte le fil, à la date de l’export.'],
+    title: ['texte', 'Titre de la page qui porte le fil, à la date de l’export.'],
+  },
 }

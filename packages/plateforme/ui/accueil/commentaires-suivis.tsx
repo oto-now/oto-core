@@ -1,7 +1,8 @@
 // L'îlot « Commentaires » de l'accueil : les fils ouverts destinés à la personne (`homeComments`), non lus d'abord et
 // marqués « Non lu », dix au plus, puis une ligne qui dit combien restent. Une ligne est un lien vers la page du fil, ouverte sur lui :
 // son titre, l'auteur du dernier commentaire d'un autre et son extrait dessous, quand à droite (la grille de `FeedItem`,
-// où le fait passe sous le nom). L'ouvrir marque ses fils comme lus, la page enregistrant sa vue. Sans fil, l'îlot
+// où le fait passe sous le nom). L'ouvrir marque ses fils comme lus, la page enregistrant sa vue ;
+// un bouton à côté le fait sans l'ouvrir, ou l'inverse, et « Tout marquer comme lu » pour plusieurs. Sans fil, l'îlot
 // n'est pas rendu ; une lecture en échec se dit, avec « Réessayer ». Server Component : le lien de l'hôte arrive en prop.
 // Sans lui, un fil qui attend la personne ne se voit que sur sa page.
 import { COMMENT_THREAD_PARAM, type HomeComments, type HomeCommentThread } from "../../schemas"
@@ -13,6 +14,7 @@ import { Island, IslandBody, IslandHead } from "../ds/react/island"
 import { Badge } from "../ds/react/primitives"
 import { ilYA } from "../format/dates"
 import { SUIVI } from "./libelles"
+import { MarquerLeFil, ToutMarquerCommeLu } from "./marquer-les-fils"
 
 type Navigation = {
   Lien: LienDeLHote
@@ -28,7 +30,7 @@ function auteurDe({ author, viaAssistant }: Pick<HomeCommentThread, "author" | "
 
 function Fil({ fil, Lien, prefixeDesPages }: Navigation & { fil: HomeCommentThread }) {
   return (
-    <li>
+    <li className="oto-fil-suivi-ligne">
       <FeedItem
         as={Lien}
         className="oto-fil-suivi"
@@ -55,6 +57,7 @@ function Fil({ fil, Lien, prefixeDesPages }: Navigation & { fil: HomeCommentThre
         // L'écart se calcule au rendu : quelques secondes entre le serveur et le navigateur peuvent changer le mot.
         when={<span suppressHydrationWarning>{ilYA(fil.at)}</span>}
       />
+      <MarquerLeFil fil={fil} />
     </li>
   )
 }
@@ -78,9 +81,10 @@ export function CommentairesSuivis({ commentaires, ...navigation }: Commentaires
   // Aucun fil destiné à la personne : pas d'îlot, plutôt qu'un îlot qui dit « rien ».
   if (commentaires.error === undefined && commentaires.data.threads.length === 0) return null
   return (
-    <Island aria-label={SUIVI.titre}>
+    <Island aria-label={SUIVI.titre} tabIndex={-1}>
       <IslandHead>
         <h2>{SUIVI.titre}</h2>
+        {commentaires.error === undefined && commentaires.data.unread.length > 1 && <ToutMarquerCommeLu fils={commentaires.data.unread} />}
       </IslandHead>
       <IslandBody>{commentaires.error !== undefined ? <ErreurDeLecture message={commentaires.error} /> : <Fils commentaires={commentaires.data} {...navigation} />}</IslandBody>
     </Island>

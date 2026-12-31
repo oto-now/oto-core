@@ -98,7 +98,7 @@ export const HOME_COMMENT_EXCERPT_CHARS = 120
 /**
  * Un fil ouvert destiné à la personne, sur l'accueil : sa page (chemin courant, qui l'ouvre ; titre), le dernier
  * commentaire d'un autre (le nom de son auteur, nul quand il n'est plus membre ; écrit par son assistant ou non ; son
- * extrait ; sa date), et s'il est non lu : un commentaire d'un autre suit la dernière visite de la page à l'écran.
+ * extrait ; sa date), et s'il est non lu : un commentaire d'un autre qu'elle n'a pas vu.
  */
 export type HomeCommentThread = {
   id: string
@@ -109,9 +109,11 @@ export type HomeCommentThread = {
   excerpt: string
   at: string
   unread: boolean
+  /** La dernière écriture du fil : ce que porte une marque « lu ». */
+  writtenAt: string
   /** Quand l'assistant de la personne a reçu tous les commentaires des autres ; nul s'il lui en reste un à lire. */
   assistantReadAt: string | null
 }
 
-/** Le bloc « Commentaires » de l'accueil : `HOME_COMMENTS_SHOWN` fils au plus, non lus d'abord ; `more` : ceux qui restent. */
-export type HomeComments = { threads: HomeCommentThread[]; more: number }
+/** Le bloc « Commentaires » de l'accueil : `HOME_COMMENTS_SHOWN` fils au plus, non lus d'abord ; `more` : ceux qui restent ; `unread` : tous les non lus, ce que « Tout marquer comme lu » envoie. */
+export type HomeComments = { threads: HomeCommentThread[]; more: number; unread: { thread: string; upTo: string }[] }

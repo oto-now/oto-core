@@ -173,7 +173,7 @@ export class ServiceSimule {
       if (ressource === "comments" && init?.method === "POST") {
         const corps = JSON.parse(String(init.body)) as { block?: string; quote?: string; text: string }
         const quand = new Date().toISOString()
-        const fil = { id: nouvelId(), status: "open", anchor: corps.block ? "intact" : "page", block: corps.block ?? null, quote: corps.quote ?? null, section: null, canResolve: true, resolvedBy: null, resolvedAt: null, createdAt: quand, waitingAssistant: false, unread: false, assistantReadAt: null, comments: [{ id: nouvelId(), author: "Vous", mine: true, text: corps.text, mentions: [], createdAt: quand, editedAt: null, toAssistant: false, viaAssistant: false }] }
+        const fil = { id: nouvelId(), status: "open", anchor: corps.block ? "intact" : "page", block: corps.block ?? null, quote: corps.quote ?? null, section: null, canResolve: true, resolvedBy: null, resolvedAt: null, createdAt: quand, waitingAssistant: false, unread: false, followed: false, writtenAt: quand, assistantReadAt: null, comments: [{ id: nouvelId(), author: "Vous", mine: true, text: corps.text, mentions: [], createdAt: quand, editedAt: null, toAssistant: false, viaAssistant: false }] }
         this.fils = [fil, ...this.fils]
         return repondre({ data: { thread: fil } })
       }

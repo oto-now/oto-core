@@ -1,6 +1,6 @@
 /**
- * Ce que l'archive d'une personne porte d'elle seule (`OWN`, `org-map.mjs`) : ses favoris, et ce que son assistant a lu
- * des commentaires. Chaque ligne désigne un contenu, souvent partagé : elle ne part que si la personne le lit à la date
+ * Ce que l'archive d'une personne porte d'elle seule (`OWN`, `org-map.mjs`) : ses favoris, ce qu'elle a marqué lu des
+ * commentaires, et ce que son assistant en a lu. Chaque ligne désigne un contenu, souvent partagé : elle ne part que si la personne le lit à la date
  * de l'instantané, avec son adresse et son titre. Sinon la ligne n'est pas écrite, comme le menu ne la montre plus : un
  * contenu illisible ne se distingue pas d'un contenu supprimé.
  */
@@ -30,6 +30,8 @@ export async function readBy(sql, space) {
       select f.node_id from platform.node_favorites f where f.org_id = ${org} and f.user_id = ${person}
       union
       select h.node_id from platform.comment_assistant_reads r join platform.comment_threads h on h.id = r.thread_id where r.org_id = ${org} and r.user_id = ${person}
+      union
+      select h.node_id from platform.comment_reads m join platform.comment_threads h on h.id = m.thread_id where m.org_id = ${org} and m.user_id = ${person}
     ), above as (
       select a.id, bool_or(a.id = n.id) as held
         from held join platform.nodes n on n.id = held.node_id and n.org_id = ${org}
