@@ -105,9 +105,7 @@ const RESERVED: Record<string, string> = {
   "platform.declare_connector(text,text)": "the label the host declares",
   "platform.join_org(uuid,integer)": "the member limit read from the host",
   "platform.set_second_factor(uuid,boolean)": "the second factor of the administrator, read from the token (setSecondFactor)",
-  "platform.link_hosted_account(uuid,text,timestamp with time zone,text)": "the identifier and creation date given by the third party",
-  "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer)": "the identifier and creation date given by the third party, and the seat ceiling read from the host",
-  "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer,boolean)": "the same, and whether the third party named the account at the return",
+  "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer,boolean)": "the identifier and creation date given by the third party, whether it named the account at the return, and the seat ceiling read from the host",
   "platform.holds_host_seat(uuid,uuid,text,integer)": "the seat ceiling read from the host by the server (startHostedLink, enableAccount)",
   "platform.mark_account(uuid,text)": "the refusal of the third party",
   "platform.mark_files_ready(uuid,uuid[])": "the object read in the storage",
@@ -239,7 +237,7 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
   private_connector_applications: ["client_id", "client_secret_ciphertext", "secret_origin"],
   // L'application OAuth de l'organisation chez un tiers (`20261231090000`) : écrite pour un administrateur
   // (`setOrgOauthApplication`), son groupe et ses adresses viennent de la déclaration de l'hôte.
-  org_oauth_applications: ["client_id", "client_secret_ciphertext", "revocation_group", "bound_to"],
+  org_oauth_applications: ["client_id", "client_secret_ciphertext", "revocation_group", "bound_to", "address", "provider_org_id"],
   // L'ouverture d'un connecteur (`20261231090000`), écrite pour l'équipe plateforme (`openConnector`).
   connector_openings: ["application", "domains"],
 }

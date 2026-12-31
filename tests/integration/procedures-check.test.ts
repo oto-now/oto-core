@@ -16,6 +16,7 @@ import { blockUuid, identityOf, ORG, OTHER_ORG } from "../helpers/reference-org"
 import { seedReferenceOrg, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { asCaller, seedWithAdmin, spyDb, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 import { TEMPS_LINEAIRE_MS } from "../helpers/temps-lineaire"
+import "../helpers/mail-simule"
 
 vi.mock("../../packages/plateforme/server/catalog/registry", async (importOriginal) => (await import("../factories/test-functions")).withTestFunctions(importOriginal))
 

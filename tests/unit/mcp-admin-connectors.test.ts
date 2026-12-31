@@ -22,6 +22,7 @@ import { hex } from "../helpers/plateforme"
 import type { Row, Tables } from "../helpers/simulated-db"
 import { isoInstants, sqlConfigured, seedWithAdmin, type SeededData, portable } from "../helpers/sql"
 import { recordRequests, requestedWrites, undoAll, type RecordedRequest } from "../helpers/spy-t1-d2a"
+import "../helpers/mail-simule"
 
 const NETWORK_TIMEOUT = 60_000
 const SETUP_TIMEOUT = 180_000

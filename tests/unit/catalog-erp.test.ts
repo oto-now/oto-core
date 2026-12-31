@@ -6,6 +6,7 @@ import * as z from "zod/v4"
 import { afterEach, describe, expect, it } from "vitest"
 import { CatalogRegistrationError, defineErpFunction, registerFunctions, type ErpFunction } from "../../packages/plateforme/server/catalog/erp"
 import { catalogFunctions, describeFunction, findFunction, isActive } from "../../packages/plateforme/server/catalog/registry"
+import "../helpers/mail-simule"
 
 const ok = async () => ({ text: "ok" })
 

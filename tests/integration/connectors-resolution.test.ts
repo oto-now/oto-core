@@ -14,7 +14,7 @@ import {
   type FunctionTraits,
   type RunningTeam,
 } from "../../packages/plateforme/server/connectors/resolution"
-import { mailCreateDraft } from "../../packages/plateforme/server/connectors/simulated/mail"
+import { mailCreateDraft } from "../helpers/mail-simule"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"

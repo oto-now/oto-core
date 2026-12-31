@@ -6,6 +6,7 @@
 import type { ShownProvider } from "../../schemas/connector-provider"
 import type { Agreement } from "../connectors/agreement-declaration"
 import type { PreparedAuth } from "../connectors/auth"
+import type { LoginSetting } from "../connectors/consent-address"
 import type { ConnectorDefinition, ConnectorView, HostCredentialReader, OAuthApplication } from "../connectors/definition"
 import type { HostedLinkProvider } from "../connectors/hosted-link-provider"
 import type { PreparedFunction } from "../connectors/engine"
@@ -73,16 +74,19 @@ export type ConnectorScope = {
 /**
  * Les connecteurs partagés d'un même tiers qu'une organisation peut connecter par sa propre application OAuth
  * (`opening-declaration.ts`) : `boundTo`, les adresses où part son secret et où chacun consent, les mêmes pour tous ;
- * `hostGroups`, les groupes de révocation des applications de l'hôte, qu'elle ne peut pas partager.
+ * `login`, le réglage que ces adresses citent quand chaque organisation a son hôte chez le tiers, dont la valeur est saisie avec
+ * l'application (`null` : adresses fixes ; `domainClaim` est nul avec lui) ; `hostGroups`, les groupes de révocation des
+ * applications de l'hôte, qu'elle ne peut pas partager.
  */
 export type OrgApplicationFamily = {
   readonly provider: string
   readonly label: string
   readonly connectors: readonly string[]
-  readonly domainClaim: string
+  readonly domainClaim: string | null
   readonly boundTo: string
+  readonly login: LoginSetting | null
   readonly hostGroups: ReadonlySet<string>
-  readonly revocationGroup: (clientId: string) => string | null
+  readonly revocationGroup: (clientId: string, address: string | null) => string | null
 }
 
 /** Les connecteurs « sur ouverture », et la famille de chaque connecteur qui en a une. */

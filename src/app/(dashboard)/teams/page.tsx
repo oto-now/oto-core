@@ -8,6 +8,7 @@ import {
   isPlatformError,
   listInvitations,
   listMembers,
+  listPlatformAccess,
   listTeams,
   orgLimitsView,
   readOpenEntry,
@@ -18,7 +19,7 @@ import { EcranEquipes, resultatDe, type EcranEquipesProps, type Moi } from "@oto
 import { getPlatformIdentitySafely } from "@/lib/plateforme/session"
 
 // « Équipes & accès » (E05-S03 ; titre d'E05-S11, AC-33) : membres et équipes (E05-S13, AC-5 : les règles
-// d'accès se règlent dans « Partager » de chaque contenu, les accès plateforme depuis la console Oto). La page
+// d'accès se règlent dans « Partager » de chaque contenu), et les accès de l'équipe Oto pour qui administre. La page
 // lit les services du paquet avec le jeton de la session ; l'écran envoie ses mutations à
 // `/api/platform/*` et demande la relecture au fournisseur du layout. Depuis E05-S09 (partie d1), la
 // recherche, le filtre et le tri des tableaux sont dans l'adresse (`q`, `filter`, `sort`, `order` ; noms anglais, E11-S07).
@@ -59,7 +60,7 @@ async function lire(db: PlatformDb, identity: Identity): Promise<Donnees> {
     estAdmin: isOrgAdmin(identity),
     equipesDirigees: identity.teams.filter((equipe) => equipe.role === "lead").map((equipe) => equipe.id),
   }
-  const [membres, invitations, optionsDInvitation, equipes, limites, entreeSansInvitation] = await Promise.all([
+  const [membres, invitations, optionsDInvitation, equipes, limites, entreeSansInvitation, accesPlateforme] = await Promise.all([
     resultatDe(listMembers(db, identity)),
     resultatDe(listInvitations(db, identity, { state: "pending" })),
     resultatDe(optionsOuRien(db, identity)),
@@ -68,8 +69,10 @@ async function lire(db: PlatformDb, identity: Identity): Promise<Donnees> {
     orgLimitsView(db, identity).catch(() => undefined),
     // L'entrée sans invitation, pour qui administre ; sa panne ne montre pas le réglage.
     moi.estAdmin ? readOpenEntry(db, identity).catch(() => undefined) : undefined,
+    // Les accès de l'équipe Oto, pour qui administre ; leur panne se dit dans leur section.
+    moi.estAdmin ? resultatDe(listPlatformAccess(db, identity)) : undefined,
   ])
-  return { nomOrganisation: identity.org.name, moi, membres, invitations, optionsDInvitation, equipes, limites, entreeSansInvitation }
+  return { nomOrganisation: identity.org.name, moi, membres, invitations, optionsDInvitation, equipes, limites, entreeSansInvitation, accesPlateforme }
 }
 
 /** Une panne de la résolution de l'identité : l'écran le dit dans chaque onglet, sans rien proposer (AC2). */

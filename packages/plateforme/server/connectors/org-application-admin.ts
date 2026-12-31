@@ -11,25 +11,23 @@ import { consentReturnOrigin, declaredOpenings, familyOfProvider, type OrgApplic
 import type { PlatformDb } from "../db"
 import { inTransaction, invalidInput, PlatformError } from "../errors"
 import type { Identity } from "../identity"
-import { stateOf } from "../private-connectors/application"
 import type { Tx } from "../sql"
 import { askAdministrators } from "./adoption"
 import { connectorConsentRedirectUri } from "./consent-return"
 import { lockApplication } from "./org-application"
+import { boundFor, boundState, hostsIn, type BoundApplication } from "./org-application-binding"
+import { settingValueProblem } from "./settings"
 import { openingsIn, type Openings } from "./openings"
 import { mayOpenProvider } from "./provider-notice"
 import { encryptApplicationSecret } from "./vault"
 
-type ApplicationRow = { id: string; provider: string; client_id: string; bound_to: string; updated_at: string }
+type ApplicationRow = { id: string; provider: string; client_id: string; updated_at: string } & BoundApplication
 
 /** Les connecteurs du tiers que l'organisation connecte par sa propre application. */
 const openedByOwn = (family: OrgApplicationFamily, openings: Openings) => family.connectors.filter((connector) => openings.get(connector)?.application === "org")
 
-/** Les hôtes que nomme `boundTo` : tous reçoivent le client, le point de jeton et la révocation le secret. */
-const hostsOf = (family: OrgApplicationFamily): string[] => [...new Set((family.boundTo.match(/https:\/\/[^/\s]+/g) ?? []).map((origin) => new URL(origin).host))]
-
 const applicationsOf = (sql: Tx, orgId: string) => sql<ApplicationRow[]>`
-  select id, provider, client_id, bound_to, to_json(updated_at) #>> '{}' as updated_at from platform.org_oauth_applications where org_id = ${orgId}`
+  select id, provider, client_id, bound_to, address, to_json(updated_at) #>> '{}' as updated_at from platform.org_oauth_applications where org_id = ${orgId}`
 
 /**
  * L'application OAuth de l'organisation chez chaque tiers où elle en a une, ou où un connecteur lui est ouvert par la sienne :
@@ -50,11 +48,12 @@ export async function orgOauthApplications(db: PlatformDb, identity: Identity, o
         provider: family.provider,
         label: family.label,
         connectors,
-        state: stateOf(row?.bound_to, family.boundTo),
+        state: boundState(row, family),
         clientId: row?.client_id ?? null,
         updatedAt: row?.updated_at ?? null,
-        sentTo: hostsOf(family),
+        sentTo: hostsIn(boundFor(family, row?.address ?? null) ?? ""),
         boundTo: family.boundTo,
+        login: family.login && { label: family.login.label, host: family.login.host, address: row?.address ?? null },
         redirectUri: origin === null && consentReturnOrigin() === null ? null : connectorConsentRedirectUri(origin ?? ""),
       },
     ]
@@ -72,13 +71,29 @@ function requireFamily(provider: string): OrgApplicationFamily {
  * Le groupe de révocation de ce client chez le tiers ; refusé s'il n'a pas sa forme, ou s'il est celui d'une application de
  * l'hôte : une révocation de l'un couperait alors les comptes de l'autre.
  */
-function revocationGroupOf(family: OrgApplicationFamily, clientId: string): string {
-  const group = family.revocationGroup(clientId)
+function revocationGroupOf(family: OrgApplicationFamily, clientId: string, address: string | null): string {
+  const group = family.revocationGroup(clientId, address)
   if (!group) throw new PlatformError("invalid_arguments", `client_id is not a client id of ${family.label}: copy it from the application the organisation created there.`, { reason: "client_id" })
   if (family.hostGroups.has(group)) {
     throw new PlatformError("invalid_arguments", `client_id belongs to the ${family.label} project of this application, not to one of the organisation: create the OAuth application in a project of the organisation.`, { reason: "host_application" })
   }
   return group
+}
+
+/**
+ * Les adresses où partira ce secret, l'adresse saisie contrôlée : exigée chez un tiers où chaque organisation a son hôte,
+ * refusée chez un autre. Le refus dit la règle, jamais la valeur reçue.
+ */
+function bindingOf(family: OrgApplicationFamily, address: string | null): string {
+  const { label, login } = family
+  const refuse = (said: string) => new PlatformError("invalid_arguments", `address: ${said}`, { reason: "address" })
+  if (login === null && address !== null) throw refuse(`${label} has fixed addresses, none is entered.`)
+  if (login !== null && address === null) throw refuse(`the ${login.label} is needed with the client id and secret: one address for the whole organisation.`)
+  const problem = login && address !== null ? settingValueProblem(login, address) : null
+  if (login && problem) throw refuse(`the ${login.label} ${problem}.`)
+  const boundTo = boundFor(family, address)
+  if (boundTo === null) throw refuse("not admitted.")
+  return boundTo
 }
 
 /**
@@ -91,7 +106,7 @@ async function requireOrganisationAdministrator(db: PlatformDb, identity: Identi
   throw new PlatformError("forbidden", `Only an administrator of ${identity.org.name}, outside the platform team, registers or removes its OAuth application. Nothing was changed. Ask ${who}.`, { reason: "organisation_administrator_required", administrators: admins })
 }
 
-/** Le refus de changer de client ou de retirer une application dont dépendent des comptes : leur nombre, sans les nommer. */
+/** Le refus de changer de client ou d'adresse, ou de retirer une application dont dépendent des comptes : leur nombre, sans les nommer. */
 const stillHeld = (label: string, count: number, gesture: string) =>
   new PlatformError(
     "conflict",
@@ -103,7 +118,9 @@ const holdersOf = async (sql: Tx, id: string): Promise<number> => (await sql<{ h
 
 /**
  * Pose l'application OAuth de l'organisation chez un tiers, ou en remplace le secret (`{ provider, client_id, client_secret,
- * bound_to }`), pour un administrateur. Un autre client ne remplace celui en place que si plus rien n'en dépend. Refus, rien
+ * bound_to }`, et `address` chez un tiers où chaque organisation a son hôte), pour un administrateur. Le secret se ressaisit à
+ * chaque fois, l'adresse avec lui. Un autre client ou une autre adresse ne remplace celui en place que si plus rien n'en
+ * dépend ; une autre adresse efface l'organisation du tiers retenue. Refus, rien
  * n'est écrit : non administrateur (`forbidden`), saisie, client qui n'est pas du tiers ou du projet de l'hôte
  * (`invalid_arguments`), tiers non déclaré (`not_found`), aucun connecteur ouvert par la sienne (`not_enabled`), adresses
  * changées depuis l'écran (`conflict`, `definition_changed`), client dont dépendent des comptes (`conflict`,
@@ -113,14 +130,16 @@ export async function setOrgOauthApplication(db: PlatformDb, identity: Identity,
   await requireOrganisationAdministrator(db, identity)
   const parsed = orgOauthApplicationSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
-  const { provider, client_id: clientId, client_secret: secret, bound_to: boundTo } = parsed.data
+  const { provider, client_id: clientId, client_secret: secret, bound_to: shown, address: given } = parsed.data
   const family = requireFamily(provider)
   const { label } = family
   const orgId = identity.org.id
-  if (boundTo !== family.boundTo) {
+  const address = given ?? null
+  if (shown !== family.boundTo) {
     throw new PlatformError("conflict", `The addresses of ${label} changed meanwhile: nothing was saved. Reload the page, check where the secret goes, then enter it again.`, { reason: "definition_changed" })
   }
-  const group = revocationGroupOf(family, clientId)
+  const boundTo = bindingOf(family, address)
+  const group = revocationGroupOf(family, clientId, address)
   await inTransaction(db, "setOrgOauthApplication", async (sql) => {
     await lockApplication(sql, orgId, provider, "exclusive")
     const row = (await applicationsOf(sql, orgId)).find((candidate) => candidate.provider === provider)
@@ -130,17 +149,18 @@ export async function setOrgOauthApplication(db: PlatformDb, identity: Identity,
       }
       const id = randomUUID()
       await sql`
-        insert into platform.org_oauth_applications (id, org_id, provider, client_id, client_secret_ciphertext, revocation_group, bound_to)
-        values (${id}, ${orgId}, ${provider}, ${clientId}, ${encryptApplicationSecret(id, secret)}, ${group}, ${boundTo})`
+        insert into platform.org_oauth_applications (id, org_id, provider, client_id, client_secret_ciphertext, revocation_group, bound_to, address)
+        values (${id}, ${orgId}, ${provider}, ${clientId}, ${encryptApplicationSecret(id, secret)}, ${group}, ${boundTo}, ${address})`
       return
     }
-    if (row.client_id !== clientId) {
+    if (row.client_id !== clientId || row.address !== address) {
       const holders = await holdersOf(sql, row.id)
-      if (holders > 0) throw stillHeld(label, holders, "register the other client")
+      if (holders > 0) throw stillHeld(label, holders, row.client_id !== clientId ? "register the other client" : "change its address")
     }
     const written = await sql`
       update platform.org_oauth_applications
-         set client_id = ${clientId}, client_secret_ciphertext = ${encryptApplicationSecret(row.id, secret)}, revocation_group = ${group}, bound_to = ${boundTo}
+         set client_id = ${clientId}, client_secret_ciphertext = ${encryptApplicationSecret(row.id, secret)}, revocation_group = ${group}, bound_to = ${boundTo},
+             provider_org_id = case when address is not distinct from ${address}::text then provider_org_id end, address = ${address}
        where id = ${row.id} returning id`
     if (written.length === 0) {
       console.error(`[platform] setOrgOauthApplication: no row written for application ${row.id}`)

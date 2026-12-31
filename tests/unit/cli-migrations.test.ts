@@ -3,7 +3,8 @@ import { spawnSync } from "child_process"
 import fs from "fs"
 import os from "os"
 import path from "path"
-import { afterAll, beforeAll, describe, expect, it } from "vitest"
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest"
+import { checkMigrations } from "../../packages/plateforme/cli/migrations-check.mjs"
 
 const root = path.resolve(__dirname, "../..")
 const bin = path.join(root, "packages/plateforme/cli/bin.mjs")
@@ -41,10 +42,14 @@ describe("oto-platform migrations sync", () => {
     const from = tempDir("from-")
     const to = path.join(tempDir("host-"), "migrations")
     fs.writeFileSync(path.join(from, MIGRATION), "create schema if not exists platform;\n")
+    fs.mkdirSync(path.join(from, "notes"))
+    fs.writeFileSync(path.join(from, "notes/20260101000000_a.md"), "note\n")
     const result = cli(["migrations", "sync", "--from", from, "--to", to])
     expect(result.status).toBe(0)
     expect(result.stdout).toContain(`copié   ${MIGRATION}`)
     expect(fs.readFileSync(path.join(to, MIGRATION), "utf8")).toBe("create schema if not exists platform;\n")
+    // Les notes restent dans le paquet : l'hôte ne reçoit que le SQL.
+    expect(fs.readdirSync(to)).toEqual([MIGRATION])
   })
 
   it("should refuse a diverging host copy and write nothing at all", () => {
@@ -103,6 +108,39 @@ describe("oto-platform migrations check", () => {
     const result = cli(["migrations", "check"], tempDir("host-"))
     expect(result.status).toBe(0)
     expect(result.stdout).toBe(`check:migrations — ${shipped.length} fichier(s) conforme(s)\n`)
+  })
+})
+
+describe("notes of the package migrations", () => {
+  afterEach(() => vi.restoreAllMocks())
+
+  /** Contrôle un dossier de migrations vides et ses notes ; `stdout` : les erreurs, chemins relatifs au dossier. */
+  function check(sql: string[], notes: string[]) {
+    const from = tempDir("notes-")
+    fs.mkdirSync(path.join(from, "notes"))
+    for (const name of sql) fs.writeFileSync(path.join(from, name), "select 1;\n")
+    for (const name of notes) fs.writeFileSync(path.join(from, "notes", name), "note\n")
+    const lines: string[] = []
+    vi.spyOn(console, "log").mockImplementation((line: string) => void lines.push(line.replace(`${from}${path.sep}`, "")))
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const status = checkMigrations({ files: sql.map((name) => path.join(from, name)), notes: path.join(from, "notes") })
+    return { status, stdout: lines }
+  }
+
+  it("should refuse a migration without its note and name the note to create", () => {
+    expect(check([MIGRATION, "20260102000000_b.sql"], ["20260101000000_a.md"])).toEqual({
+      status: 1,
+      stdout: ["20260102000000_b.sql:1 note-missing — créer sa note : notes/20260102000000_b.md"],
+    })
+  })
+
+  it("should refuse a note without its migration and name the migration to create", () => {
+    expect(check([MIGRATION], ["20260101000000_a.md", "20260102000000_b.md"])).toEqual({
+      status: 1,
+      stdout: [
+        `${path.join("notes", "20260102000000_b.md")}:1 note-without-migration — aucune migration de ce nom : créer 20260102000000_b.sql, ou renommer ou retirer la note`,
+      ],
+    })
   })
 })
 

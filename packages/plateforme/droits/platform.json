@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261231100000_platform_commentaires_marques_lus",
+  "derniere_migration": "20261231125000_platform_adresse_d_une_application_oauth",
   "roles": [
     "PUBLIC",
     "anon",
@@ -275,6 +275,7 @@
         },
         "platform_server": {
           "INSERT": [
+            "address",
             "application_id",
             "client_id",
             "origin",
@@ -282,6 +283,7 @@
             "terms_agreement_id"
           ],
           "SELECT": [
+            "address",
             "application_id",
             "client_id",
             "secret_origin",
@@ -634,6 +636,7 @@
         },
         "platform_server": {
           "INSERT": [
+            "address",
             "bound_to",
             "client_id",
             "client_secret_ciphertext",
@@ -643,14 +646,18 @@
             "revocation_group"
           ],
           "SELECT": [
+            "address",
             "client_id",
             "client_secret_ciphertext",
+            "provider_org_id",
             "revocation_group"
           ],
           "UPDATE": [
+            "address",
             "bound_to",
             "client_id",
             "client_secret_ciphertext",
+            "provider_org_id",
             "revocation_group"
           ]
         }
@@ -1076,6 +1083,9 @@
     "platform.keep_hosted_account(uuid)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.keep_provider_organization(uuid,text)": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.keep_transit_file(uuid,uuid)": {
       "authenticated": ["EXECUTE"]
     },
@@ -1088,12 +1098,6 @@
     "platform.lexicon_rebuild(uuid)": {},
     "platform.lexicon_sync()": {},
     "platform.lexicon_words(text)": {},
-    "platform.link_hosted_account(uuid,text,timestamp with time zone,text)": {
-      "platform_server": ["EXECUTE"]
-    },
-    "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer)": {
-      "platform_server": ["EXECUTE"]
-    },
     "platform.link_hosted_account(uuid,text,timestamp with time zone,text,integer,boolean)": {
       "platform_server": ["EXECUTE"]
     },

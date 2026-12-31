@@ -60,6 +60,8 @@ const OPTIONS = {
   prefix: { type: 'string' },
   name: { type: 'string' },
   admin: { type: 'string', multiple: true },
+  declaration: { type: 'string' },
+  apply: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 }
 // Options de chaque sous-commande : celle d'une autre y est une option inconnue.
@@ -81,6 +83,7 @@ const COMMANDS = {
   },
   access: { open: ['db-url', 'org', 'email', 'reason', 'by', 'yes'], date: ['db-url', 'by', 'yes'], leave: ['db-url', 'email', 'by', 'yes'], 'own-org': ['db-url', 'org', 'by', 'yes'], count: ['db-url'] },
   'private-connector': { 'purge-version': ['db-url', 'org', 'namespace', 'version', 'place', 'by', 'yes'] },
+  connectors: { activate: ['db-url', 'org', 'by', 'declaration', 'apply'] },
   grants: { check: ['strict'] },
 }
 
@@ -114,13 +117,15 @@ function parse(argv, env) {
   }
   const { values, positionals } = parsed
   if (values.help) return { help: true }
-  const [command, subcommand, extra] = positionals
+  const [command, subcommand, ...rest] = positionals
   if (!command) throw new UsageError('commande manquante')
   if (!Object.hasOwn(COMMANDS, command)) throw new UsageError(`commande inconnue « ${command} »`)
   const subcommands = COMMANDS[command]
   const names = Object.keys(subcommands).join(' ou ')
   if (!subcommand) throw new UsageError(`sous-commande manquante après « ${command} » (${names})`)
   if (!Object.hasOwn(subcommands, subcommand)) throw new UsageError(`sous-commande inconnue « ${subcommand} »`)
+  // Seule `connectors activate` prend un argument : le nom du connecteur.
+  const [connector, extra] = command === 'connectors' ? rest : [undefined, ...rest]
   if (extra !== undefined) throw new UsageError(`argument en trop « ${extra} »`)
   for (const [name, value] of Object.entries(values)) {
     if (!subcommands[subcommand].includes(name)) throw new UsageError(`option « --${name} » inconnue de « ${command} ${subcommand} »`)
@@ -144,6 +149,7 @@ function parse(argv, env) {
     throw new UsageError('« private-connector purge-version » attend --org <slug>, --namespace <custom_…> et --version <n>')
   }
   if (command === 'private-connector' && values.yes && !values.by) throw new UsageError('« private-connector purge-version --yes » attend --by <email>')
+  if (command === 'connectors' && !(connector && values.org && values.by && values.declaration)) throw new UsageError('« connectors activate » attend <nom>, --org <slug>, --by <email> et --declaration <module>')
   if (command === 'storage' && !values.origin?.every((origin) => URL.canParse(origin) && new URL(origin).origin === origin)) throw new UsageError('« storage check » attend --origin <https://adresse de l’application>, sans chemin ni barre finale')
   if (command === 'widgets' && (!values.views || !values.out)) throw new UsageError('« widgets build » attend --views <dossier> et --out <fichier>')
   // Une commande à connexion d'administration : celle qui admet --db-url (`admin-url.mjs`), sauf les tâches du serveur.
@@ -151,7 +157,7 @@ function parse(argv, env) {
   const task = SERVER_TASKS.has(`${command} ${subcommand}`)
   const address = task ? taskDbUrl({ flag: values['db-url'], env }) : adminDbUrl({ flag: values['db-url'], env })
   if ('problem' in address) throw new UsageError(`« ${command} ${subcommand} » : ${address.problem}`)
-  return { command, subcommand, ...values, dbUrl: address.url, dbRole: address.role, notice: address.notice }
+  return { command, subcommand, ...values, ...(command === 'connectors' ? { connector } : {}), dbUrl: address.url, dbRole: address.role, notice: address.notice }
 }
 
 /** Les trois commandes d'une organisation, chargées à la demande comme `db prepare` : le pilote Postgres et le client du stockage ne servent qu'ici. */
@@ -301,6 +307,11 @@ export async function run(argv) {
       printError: (line) => console.error(line),
     })
   }
+  if (options.command === 'connectors') {
+    // Chargé à la demande, comme `db prepare` : le pilote Postgres ne sert qu'ici.
+    const { connectorsActivateCommand } = await import('./connectors-activate.mjs')
+    return connectorsActivateCommand({ ...options, apply: options.apply === true, print: (line) => console.log(line), printError: (line) => console.error(line) })
+  }
   if (options.command === 'grants') {
     // La connexion du serveur, jamais celle du propriétaire : le contrôle ne fait que lire (`grants-check.mjs`).
     const dbUrl = process.env.PLATFORM_DATABASE_URL?.trim()
@@ -320,5 +331,6 @@ export async function run(argv) {
   }
   const files = options.file ?? sqlFiles(PACKAGE_MIGRATIONS).map((file) => join(PACKAGE_MIGRATIONS, file))
   const tags = options.tags?.split(',').map((tag) => tag.trim())
-  return checkMigrations({ files, tags, json: options.json === true })
+  const notes = options.file ? null : join(PACKAGE_MIGRATIONS, 'notes')
+  return checkMigrations({ files, notes, tags, json: options.json === true })
 }

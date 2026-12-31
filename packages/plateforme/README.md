@@ -16,7 +16,7 @@ sans étape de build, sous licence MIT.
 | `api/` | `@otomata_tech/oto_platform/api` | Route handlers `/api/platform/*` : adaptateurs des services |
 | `server/` | `@otomata_tech/oto_platform/server` | Services : la seule porte d'écriture (Zod → droits → écriture → journal) |
 | `migrations/` | `@otomata_tech/oto_platform/migrations/*` | SQL du schéma `platform`, additif, copié par l'application hôte |
-| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement et leur compte (`agreements read`, `agreements count`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) |
+| `cli/` | commande `oto-platform` | Copie et contrôle des migrations dans l'application hôte ; préparation d'une base (`db prepare`) ; bundle du widget avec les vues de l'ERP (`widgets build`) ; purge du journal (`journal purge`) ; lecture des accords donnés avant un branchement et leur compte (`agreements read`, `agreements count`) ; purge des fichiers en transit échus (`transit purge`) ; email groupé des commentaires (`comments notify`) ; suppression, export et import d'une organisation (`org delete`, `org export`, `org import`) ; purge d'une version de connecteur privé (`private-connector purge-version`) ; activation d'un connecteur dans une organisation (`connectors activate`) |
 | `cli/operator.mjs` | `@otomata_tech/oto_platform/operator` | Gestes d'un opérateur, dans un script de l'hôte qui déclare ses connecteurs : supprimer une organisation, oublier une personne, en révoquant leurs autorisations chez les tiers (`deleteOrganization`, `forgetPerson`) ; exporter une organisation ou une personne avec la liste de ses envois (`exportOrganization`) |
 | `widgets/` | `@otomata_tech/oto_platform/widgets` | Widget routeur dans la conversation (sources construites par Vite) ; l'export ne porte que les types d'une vue de l'ERP (`ErpView`, `ErpViewProps`) |
 
@@ -60,7 +60,9 @@ Pour une application Next 15 (App Router) sur Supabase.
    Hôte Node sans Next (un serveur Fastify, sans les écrans) : `zod` et `@otomata_tech/connectors`
    suffisent ; les faces `server`, `mcp`, `api` et `schemas` se chargent sous `tsx`
    (`node --import tsx server.ts`) ou par un bundler qui transpile le paquet sous `node_modules`
-   (Node seul refuse d'y retirer les types). `PLATFORM_DATABASE_URL` se lit à la première transaction ;
+   (Node seul refuse d'y retirer les types). `PLATFORM_DATABASE_URL` se lit à la première transaction ; un semeur
+   s'en passe en fournissant sa connexion postgres.js, `createPlatformDb({ caller, sql })` (rôle `platform_app`, TLS
+   hors de la machine locale, sans `transform`, `types` ni `fetch_types: false`), que le script ferme lui-même ;
    les migrations s'appliquent par `oto-platform migrations apply` (section « Migrations ») ; les portes HTTP
    (MCP, MCP admin, découverte OAuth, API, fichiers) se montent toutes par `createPlatformHandler` de la face
    `api`, un gestionnaire `(Request) => Promise<Response>` (`docs/exploitation/installer-un-hote.md`, exemple Fastify).
@@ -115,6 +117,12 @@ Pour une application Next 15 (App Router) sur Supabase.
 6. Routes à monter : celles de `src/app/` de l'application de base du dépôt
    [`oto-now/oto-core`](https://github.com/oto-now/oto-core), qui en est la
    référence. Les écrans s'y montent à l'un des trois niveaux de « Monter les écrans ».
+
+   Connexion par Google ou Microsoft : le paquet ne la fournit pas. En mode OIDC, l'émetteur la propose ; en
+   mode Supabase, reprenez de l'application de base `src/app/(auth)/login/`, `src/app/auth/callback/route.ts`,
+   `src/lib/actions/auth.ts` (`connexionFournisseurAction`), `src/lib/supabase/fournisseurs.ts` et, pour accepter
+   l'invitation au retour, `src/lib/plateforme/session.ts` (`acceptPendingInvitations`). Avec Microsoft, bornez les
+   tenants admis ou exigez un domaine vérifié : l'admission se fie à l'email du compte.
 
    Toute adresse est en anglais (routes, paramètres, ancres), quelle que soit la langue de l'écran ; le
    préfixe de l'API des écrans est `PLATFORM_API_PREFIX` (`/api/platform/`, `@otomata_tech/oto_platform/schemas`),
@@ -204,7 +212,10 @@ Pour une application Next 15 (App Router) sur Supabase.
    `oto-now/oto-core`, `pnpm auth:settings --to <ref> --site-url <url> --redirect <motif>`
    montre l'écart avec les réglages de la plateforme (hook d'inscription, serveur OAuth, adresses,
    emails, SMTP hors mot de passe) ; `--apply` l'écrit, et la commande liste ce qui reste à poser à
-   la main.
+   la main. Un hôte dont l'inscription est ouverte, ou dont l'ERP crée lui-même les comptes, ajoute
+   `--open-signup` à chaque passage (sans elle, le script remet le hook) : le hook d'inscription est
+   désactivé, « Confirm email » reste actif, car l'email vérifié protège l'inscription libre et l'entrée
+   automatique.
 
 8. Data API du projet Supabase : `platform` n'y est pas exposé. Le paquet le lit par
    `PLATFORM_DATABASE_URL` ; exposé, le schéma resterait lisible et modifiable par PostgREST sous le
@@ -621,8 +632,7 @@ registerReaders([
 
 ## Connecteurs réels et coffre
 
-Le paquet porte un connecteur simulé, `mail` (rien ne sort du serveur), et le moteur qui exécute les connecteurs
-réels que l'application lui déclare ; il n'en contient aucun. Un connecteur réel court sur un compte réel (mode
+Le paquet porte le moteur qui exécute les connecteurs que l'application lui déclare ; il n'en contient aucun. Un connecteur réel court sur un compte réel (mode
 `reel`) qui garde tous les champs de secret que déclare son connecteur (une clé, un identifiant et un secret de
 client…), chiffrés ensemble par le coffre du paquet (AES-256-GCM, données associées = l'id du compte et la colonne),
 et ses réglages non secrets (région, sous-domaine, adresse), en clair ; le secret est déchiffré par le serveur de
@@ -987,6 +997,11 @@ registerConnectors(definitions, {
   crée l'organisation, sous de nouveaux identifiants. Les personnes déjà connues de l'instance y entrent simples
   membres, sauf celles que `--admin <email>` nomme ; ni lien public, ni compte connecté, ni accès de l'équipe de
   l'instance n'est repris. Prévoir environ 700 Mo de mémoire pour 200 000 blocs.
+- **Activer un connecteur par script** : `pnpm exec oto-platform connectors activate <nom> --org <slug> --by <email>
+  --declaration <module>` dit ce qui serait fait ; `--apply` active, comme `POST admin/connectors/<nom>/activation`. `<module>`
+  est un fichier à vous, qui appelle `registerConnectors` et réexporte `activatingConnector` de `/server` ; en TypeScript,
+  avec `NODE_OPTIONS="--import tsx"`. `--by` : un membre de l'équipe plateforme, avec un accès en cours à l'organisation.
+  Demande `PLATFORM_ADMIN_DATABASE_URL` et `PLATFORM_DATABASE_URL`.
 - **Purge d'une version de connecteur privé** (un secret écrit par erreur dans une définition) : `pnpm exec oto-platform
   private-connector purge-version --org <slug> --namespace <custom_…> --version <n>` dit ce qui serait purgé ;
   `--yes --by <email>` remplace son document, et celui de ses copies au même contenu, par un tombeau vide et l'écrit au journal de l'équipe plateforme. La version
@@ -1197,7 +1212,7 @@ paquet ne connaît ni offre, ni prix, ni prestataire. Sans rien enregistrer, rie
   `details: { reason: "quota", max }`. Même refus par l'API, le MCP et le MCP admin. Baisser une limite
   ne supprime rien : seule la création suivante est refusée.
 - **Écrans** : la page passe `orgLimitsView(db, identity)` à `EcranEquipes` (`limites`) et à
-  `EcranConnecteurs` (`donnees.administration.limites`) ; le geste au plafond est grisé, et un administrateur voit
+  `EcranConnecteurs` (`donnees.limites`, pour tout membre) ; le geste au plafond est grisé, et un administrateur voit
   « Relever la limite », vers `<raiseUrl>?capacity=<nom>` (`raiseUrl` : `https://…` ou un chemin de
   l'hôte, résolu sur l'adresse de l'organisation). `AdressesDuRail.abonnement` ajoute l'écran
   « Abonnement » de l'hôte aux réglages de l'entreprise. `orgLimitsView` rend aussi `hostSeats` : pour chaque connecteur
@@ -1274,7 +1289,8 @@ Une personne connectée crée une organisation, autant qu'elle en veut, et en de
   alors `accepted_terms: true`, qu'`admit` reçoit (`acceptedTerms`) pour refuser sans elle et en garder la preuve.
 - **Comptes** : l'inscription marche dans les deux modes d'émetteur. En mode OIDC (Logto, Keycloak), l'inscription chez l'émetteur est la sienne, et l'inscription au paquet
   crée l'identité de la personne. En mode Supabase, `hook_before_user_created` refuse tout compte sans
-  invitation : l'hôte qui ouvre l'inscription retire ce hook de ses réglages d'Auth. Le lien magique d'une invitation
+  invitation : l'hôte qui ouvre l'inscription, ou dont l'ERP crée lui-même les comptes, le désactive par
+  `pnpm auth:settings … --open-signup --apply` (§ Installer dans une application, étape 7). Le lien magique d'une invitation
   porte un jeton dans les métadonnées du compte créé (`user_metadata.platform_invitation`) : une invitation qui en garde
   l'empreinte n'admet que ce jeton, jamais la seule présence de la métadonnée. Un hôte qui écrit son propre hook (rôle
   `supabase_auth_admin`) appelle `platform.verify_invitation_token(email, jeton)`, vrai pour une invitation ouverte de

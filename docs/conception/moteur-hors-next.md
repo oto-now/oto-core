@@ -1,7 +1,7 @@
 # Moteur hors de Next
 
-- **Statut** : proposé
-- **Dernière révision** : 2026-12-17
+- **Statut** : validé avec JB le 17/12/2026
+- **Dernière révision** : 2026-12-31
 
 ## Résumé
 
@@ -62,6 +62,17 @@ L'hôte vérifie en `moduleResolution: "bundler"` (ou `module: "preserve"`) : le
 
 `server/sql.ts` lit `PLATFORM_DATABASE_URL` à la première transaction (`platformSql`), jamais au chargement du module, et y ouvre le pool unique du serveur ; une variable absente ou illisible lève `PlatformConfigError`, qui la nomme sans sa valeur. Le pool, une fois ouvert, garde son adresse : changer la variable ensuite ne change rien. Aucun module du moteur ne lit l'environnement à son chargement ; ceux qui en ont besoin le lisent à l'appel (coffre, émetteur, stockage). La garde : `tests/unit/sql-session.test.ts` et la sonde du job `engine-without-next`.
 
+### Connexion fournie par l'hôte
+
+`createPlatformDb({ caller, sql })` prend la connexion postgres.js de l'hôte, pour son outillage hors Next (un semeur sous `tsx`) : ce client ne lit pas `PLATFORM_DATABASE_URL`, et ne ferme jamais la connexion, qui reste à l'hôte. Sans `sql`, rien ne change.
+
+- **Mêmes sessions** : `inSession` (`server/sql.ts`) pose le rôle, les claims, les délais et le fuseau comme sur le pool du paquet ; un client sans appelant vérifié est refusé avant toute requête ; un appelant émis est traduit sur cette connexion. Le rôle de connexion attendu est `platform_app`. Un autre doit pouvoir devenir `authenticated` et `platform_server`, sinon la base refuse ; la RLS vaut pour le rôle pris, même quand la connexion est celle du propriétaire.
+- **Mêmes garde-fous** : TLS exigé hors de la machine locale, `prefer` refusé (il se replie en clair) ; les options qui changent les conversions du pilote (`transform`, `types`, `fetch_types: false`) sont refusées, car une décision de droit lirait `undefined` une colonne renommée, et ne trouverait plus un élément dans une liste restée en texte. Les deux refus lèvent `PlatformConfigError` à la première transaction, sans valeur de la connexion.
+- **Une transaction ne se reprend que sur sa propre connexion** : le même appelant sur une autre, pendant qu'elle est ouverte, est refusé ; les deux peuvent viser deux bases.
+- À la charge de l'hôte : la taille et les délais de son pool, et `prepare: false` derrière un pooler en mode transaction.
+
+La garde : `tests/integration/connexion-de-l-hote.test.ts` et `tests/unit/sql-session.test.ts`.
+
 ### Appliquer les migrations sans la CLI Supabase
 
 `oto-platform migrations apply`, après `db prepare`, sur la connexion d'administration (`PLATFORM_ADMIN_DATABASE_URL`, ou `--db-url` sans mot de passe), comme les autres commandes à connexion d'administration (`cli/migrations-apply.mjs`) :
@@ -98,16 +109,18 @@ Un hôte qui applique ainsi les migrations n'a pas besoin de `migrations sync` ;
 - Le job `bare-postgres` applique toujours la ligne de base par `psql`, et `supabase-local` par `supabase db push` ; `migrations apply` est prouvé par `tests/integration/migrations-apply.test.ts` (une base neuve : tout s'applique, puis rien ; un fichier en échec annulé, puis repris ; une base sans historique refusée), que joue `bare-postgres`. La base locale des tests (`pnpm db:local`, `pnpm verify`) passe encore par la CLI Supabase.
 - `engine-typecheck` ne vérifie qu'une configuration de l'hôte (`module: "preserve"`, `strict`, types de Node) et deux versions de TypeScript (5.9.3 et 6.0.3) ; une plus récente s'ajoute par commit.
 - La forme de l'historique n'est lue que sur la CLI 2.107 ; la 3.5 du job `supabase-local` n'est pas relue.
-- Aucune API ne laisse l'hôte passer son pool ou sa connexion au moteur : le pool du paquet est unique (`server/sql.ts`).
+- Ce que le serveur fait sans appelant (`withRunnerSession` : grand livre des appels de connecteurs, sièges, travaux en tâche de fond) reste sur le pool du paquet, même appelé avec un client construit sur la connexion de l'hôte : sans `PLATFORM_DATABASE_URL`, `PlatformConfigError` ; avec elle, c'est la base qu'elle désigne.
 
 ## Questions ouvertes
 
 - **Adopter un historique tenu sous d'autres noms.** Un hôte qui a copié les migrations sous d'autres horodatages, ou les a appliquées à la main, est refusé par `migrations apply`. Proposé : une option explicite qui inscrit à l'historique, sans les jouer, les versions du paquet que le responsable de l'hôte déclare appliquées, jusqu'à une version donnée, sur le modèle de `supabase migration repair --status applied` ; plutôt qu'une détection automatique (par le contenu des instructions), qui devinerait.
 - **Rôles partagés entre deux applications d'une même instance** (§ Sécurité) : préfixer les noms des rôles par installation, ou exiger une instance par application.
-- **Pas de transaction commune entre l'hôte et le paquet** : un service ouvre sa propre transaction, par le pool du paquet ; l'hôte ne peut pas écrire dans son schéma et dans `platform` d'un seul geste. Faut-il une API qui reçoit la transaction de l'hôte, ou l'hôte s'en passe-t-il (écriture rattrapable de son côté) ?
+- **Pas de transaction commune entre l'hôte et le paquet** : un service ouvre sa propre transaction, même sur la connexion que l'hôte fournit ; l'hôte ne peut pas écrire dans son schéma et dans `platform` d'un seul geste. Faut-il une API qui reçoit la transaction de l'hôte, ou l'hôte s'en passe-t-il (écriture rattrapable de son côté) ?
 
 ## Historique
 
-- 2026-12-07 : document ouvert ; dépendances paires des écrans et de Supabase facultatives, Supabase chargé au premier lien magique, garde `engine-without-next`, `oto-platform migrations apply` dans l'historique de la CLI Supabase — plan décidé par Alexis (publication en TypeScript gardée, sans découpage), à relire par JB.
-- 2026-12-08 : types du moteur vérifiables chez un hôte nu (types Supabase locaux, `sendableBytes`, `mcp-handler` retiré au profit de `mcp/transport.ts`), `node --import tsx` et pas `tsx/esm`, garde `engine-typecheck` — constat d'un hôte Node non Next, à relire par JB.
-- 2026-12-08 : le paquet passe en ESM (`"type": "module"`) : sous `tsx` 4.21.0 et avant, l'import nommé d'une face par un hôte ESM échouait (« does not provide an export named »), invisible du job `engine-without-next`, qui importait par `import()` sous un `tsx` plus récent ; la sonde importe désormais par noms, exige un espace de noms ESM et charge aussi par `require` — constat d'un hôte Node non Next, à relire par JB.
+- 2026-12-07 : document ouvert ; dépendances paires des écrans et de Supabase facultatives, Supabase chargé au premier lien magique, garde `engine-without-next`, `oto-platform migrations apply` dans l'historique de la CLI Supabase — plan décidé par Alexis (publication en TypeScript gardée, sans découpage), relu par JB.
+- 2026-12-08 : types du moteur vérifiables chez un hôte nu (types Supabase locaux, `sendableBytes`, `mcp-handler` retiré au profit de `mcp/transport.ts`), `node --import tsx` et pas `tsx/esm`, garde `engine-typecheck` — constat d'un hôte Node non Next, relu par JB.
+- 2026-12-08 : le paquet passe en ESM (`"type": "module"`) : sous `tsx` 4.21.0 et avant, l'import nommé d'une face par un hôte ESM échouait (« does not provide an export named »), invisible du job `engine-without-next`, qui importait par `import()` sous un `tsx` plus récent ; la sonde importe désormais par noms, exige un espace de noms ESM et charge aussi par `require` — constat d'un hôte Node non Next, relu par JB.
+- 2026-12-17 : document validé — décidé par JB (source : relecture du 2026-12-17).
+- 2026-12-31 : l'hôte peut fournir sa connexion postgres.js au moteur (`createPlatformDb({ caller, sql })`) — demande de l'issue, à relire.

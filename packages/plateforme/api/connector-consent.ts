@@ -28,9 +28,10 @@ export function returnOf(error: PlatformError): string {
 
 /**
  * Les raisons propres au retour d'un connecteur privé, que l'écran dit au lieu du code : `conflict` y dirait qu'un autre
- * compte porte déjà ce nom.
+ * compte porte déjà ce nom. Et celles d'un tiers où chaque organisation a son hôte (`provider_host`,
+ * `provider_organization`) : l'autorisation peut y rester active, la personne la retire elle-même.
  */
-const SAID_REASONS: ReadonlySet<unknown> = new Set(["application_missing", "application_stale", "application_changed", "definition_changed", "terms_required"])
+const SAID_REASONS: ReadonlySet<unknown> = new Set(["application_missing", "application_stale", "application_changed", "definition_changed", "terms_required", "provider_host", "provider_organization"])
 
 /** Ce que l'écran de départ lit d'un refus (`reason`) : un interblocage, une raison d'un connecteur privé, un texte pas accepté au départ, sinon le code. */
 function reasonOf(error: PlatformError): string {

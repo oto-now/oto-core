@@ -10,9 +10,10 @@
 // le tri des tableaux dans l'adresse (`reglages`). Retiré : TanStack Router, `SettingsShell` et son fil
 // « Réglages / … » (la plateforme n'a pas d'écran de réglages qui les regroupe : le menu de l'entreprise du
 // rail en tient lieu) ; les onglets « Règles d'accès » et « Accès plateforme » (E05-S13, AC-5, fiche D127 b,
-// c : les droits se règlent dans « Partager » de chaque contenu, les accès plateforme depuis la console Oto).
+// c : les droits se règlent dans « Partager » de chaque contenu ; les accès de l'équipe Oto sont une section de « Membres »,
+// pour qui administre : `docs/conception/acces-de-l-equipe-plateforme.md` § L'écran de l'administrateur).
 import { Users } from "@phosphor-icons/react/dist/ssr/Users"
-import { limitReached, type EquipesTab, type LimitState, type MemberView, type OpenEntry, type OrgLimitsView, type ReglagesDesListes, type TeamView } from "../../schemas"
+import { limitReached, type EquipesTab, type LimitState, type MemberView, type OpenEntry, type OrgLimitsView, type PlatformAccessOverview, type ReglagesDesListes, type TeamView } from "../../schemas"
 import type { Resultat } from "../api/resultat"
 import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
 import { Icon } from "../ds/react/icon"
@@ -42,6 +43,8 @@ export type EcranEquipesProps = {
   equipes: Resultat<TeamView[]>
   /** Les capacités de l'organisation (`orgLimitsView`, E12-S02) ; absentes : aucun geste grisé. */
   limites?: OrgLimitsView
+  /** Les accès de l'équipe Oto (`listPlatformAccess`), montrés à qui administre sous les membres ; absents : rien. */
+  accesPlateforme?: Resultat<PlatformAccessOverview>
   /** L'entrée sans invitation (`readOpenEntry`), montrée à qui administre sous les membres ; absente : rien. */
   entreeSansInvitation?: OpenEntry
   /** Un geste de l'hôte sur un autre membre, dans son menu « ⋯ », pour qui administre ; absent : rien. */
@@ -109,6 +112,7 @@ function Contenu(props: EcranEquipesProps & { reglages: ReglagesDesListes }) {
       reglages={reglages}
       navigation={navigation}
       adresseAvec={adresseAvec}
+      accesPlateforme={moi.estAdmin ? props.accesPlateforme : undefined}
       entreeSansInvitation={moi.estAdmin ? props.entreeSansInvitation : undefined}
       actionSurUnMembre={moi.estAdmin ? props.actionSurUnMembre : undefined}
     />

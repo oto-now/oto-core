@@ -33,7 +33,7 @@ puis fusionne. Ces règles s'ajoutent à `CLAUDE.md` ; le sémaphore des command
 - **Actions réservées à le mainteneur**, listées dans le rapport, jamais exécutées : vrais secrets, création de
   services ou de comptes externes, réglages des projets Supabase et Vercel.
 - **Fichiers partagés, écrits par le pilote seul à la fusion** :
-  `.method/sprint/status.md`, `.method/conventions/component-registry.md`, `.method/conventions/_index.md`,
+  `.method/sprint/status.md`, `.method/conventions/component-registry/`, `.method/conventions/_index.md`,
   `CLAUDE.md`, `docs/conception/`, `docs/reference/` (dont `docs/reference/mcp-golden-queries.md`).
   L'agent met dans son rapport ce qu'il faudrait y écrire. Les journaux ne sont pas partagés : chaque
   story les écrit dans des fichiers neufs. Ses lignes pour le CHANGELOG du paquet,

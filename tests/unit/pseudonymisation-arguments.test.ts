@@ -20,6 +20,7 @@ import { connectMcp } from "../helpers/mcp"
 import { contentTables, ORG, PEOPLE } from "../helpers/reference-org"
 import { seedReferenceTables, type ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { portable, recordDb, seedWithAdmin, sqlConfigured, type SeededData } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 vi.mock("../../packages/plateforme/server/db", async (importOriginal) => {
   const original = await importOriginal<typeof import("../../packages/plateforme/server/db")>()

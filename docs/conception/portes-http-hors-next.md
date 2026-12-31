@@ -1,7 +1,7 @@
 # Portes HTTP hors de Next
 
-- **Statut** : proposé
-- **Dernière révision** : 2026-12-17
+- **Statut** : validé avec JB le 17/12/2026
+- **Dernière révision** : 2026-12-31
 
 ## Résumé
 
@@ -128,6 +128,7 @@ L'hôte traduit sa requête en `Request` et écrit la `Response` dans la sienne 
 
 ## Historique
 
-- 2026-12-08 : document ouvert ; `createPlatformHandler`, travail différé à la fin du corps, garde sur `node:http` — plan décidé par Alexis (montage des portes par un hôte Node sans Next, sans crochets dans le paquet), à relire par JB.
-- 2026-12-08 : l'option `host` vaut aussi pour `/api/platform/*` et `/f/<id>` (`servedHost` de `handlePlateforme`), le contrôle d'`Origin` restant sur l'adresse appelée — correctif, à relire par JB.
+- 2026-12-08 : document ouvert ; `createPlatformHandler`, travail différé à la fin du corps, garde sur `node:http` — plan décidé par Alexis (montage des portes par un hôte Node sans Next, sans crochets dans le paquet), relu par JB.
+- 2026-12-08 : l'option `host` vaut aussi pour `/api/platform/*` et `/f/<id>` (`servedHost` de `handlePlateforme`), le contrôle d'`Origin` restant sur l'adresse appelée — correctif, relu par JB.
 - 2026-12-17 : options `org` et `links`, l'organisation désignée par l'hôte et l'origine de ses liens, sans adresse — décidé par Alexis (le paquet ne dépend d'aucune adresse), à relire par JB.
+- 2026-12-17 : document validé — décidé par JB (source : relecture du 2026-12-17).

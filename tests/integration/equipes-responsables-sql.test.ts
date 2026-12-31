@@ -15,6 +15,7 @@ import { addTeamMember, listTeams, removeTeamMember, setTeamMemberRole } from ".
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex, type ReferencePerson } from "../helpers/plateforme"
 import { createSqlFixtures, spyDb, SQL_SKIP_REASON, sqlConfigured, sqlNodeLevel, writesOf, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
+import "../helpers/mail-simule"
 
 const VERSION = "20260929090000"
 const pending = (await pendingMigrations()).includes(VERSION)
@@ -161,7 +162,8 @@ describe.skipIf(!sqlConfigured || pending)(NAME, { timeout: 60_000 }, () => {
       expect(summaries).toEqual([
         { path: "achats/contexte", summary: SUMMARIES.team("Achats") },
         { path: "contexte", summary: SUMMARIES.everyone },
-        { path: "private/nina/contexte", summary: SUMMARIES.private },
+        // Le texte des nouveaux espaces depuis `20261231120000`.
+        { path: "private/nina/contexte", summary: "Ce que votre assistant lit à chaque conversation." },
       ])
     })
 

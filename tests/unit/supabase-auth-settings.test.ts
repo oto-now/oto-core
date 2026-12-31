@@ -260,6 +260,109 @@ describe("auth:settings --apply", () => {
   })
 })
 
+describe("auth:settings and the signup hook", () => {
+  it("should print and send exactly the invitation-only settings without --open-signup", async () => {
+    const target = freshProject()
+    const api = managementApi({ [TARGET]: target })
+
+    const plan = await run(ARGS, api)
+    const applied = await run([...ARGS, "--apply"], api)
+
+    const shown = `Réglages d'Auth gérés du projet ${TARGET} (valeurs voulues : celles du script) :
+  déjà réglé  disable_signup : false
+  à changer   hook_before_user_created_enabled : false → true (fiche D1 B, E02-S01, H11)
+  à changer   hook_before_user_created_uri : null → "pg-functions://postgres/platform/hook_before_user_created" (E02-S01 (action JB 2), H11)
+  déjà réglé  mailer_autoconfirm : false
+  déjà réglé  mailer_allow_unverified_email_sign_ins : false
+  à changer   mailer_otp_exp : 3600 → 86400 (E02-S01 (action JB 4) : lien d'invitation valable 24 h)
+  à changer   mailer_subjects_confirmation : "Confirm Your Signup" → "Votre invitation" (E02-S01 (action JB 3))
+  à changer   mailer_templates_confirmation_content : "<h2>Confirm your signup</h2>" → "<p>Vous êtes invité·e à rejoindre votre organisation.</p><p… (241 caractères) (E02-S01 (action JB 3, N1))
+  à changer   mailer_subjects_magic_link : "Your Magic Link" → "Votre lien de connexion" (E02-S01 (action JB 3))
+  à changer   mailer_templates_magic_link_content : "<h2>Magic Link</h2>" → "<p>Voici votre lien pour ouvrir votre session. Si une invit… (376 caractères) (E02-S01 (action JB 3, N1))
+  déjà réglé  jwt_exp : 3600
+  déjà réglé  sessions_single_per_user : false
+  à changer   oauth_server_enabled : false → true (E02-S02 (action JB 1), ADR-004)
+  à changer   oauth_server_allow_dynamic_registration : false → true (E02-S02 (action JB 1) : les hosts s'enregistrent seuls)
+  à changer   oauth_server_authorization_path : null → "/oauth/consent" (E02-S02 (action JB 1), H16)
+  laissé      smtp_host : null (copié de --from seulement)
+  laissé      smtp_port : null (copié de --from seulement)
+  laissé      smtp_user : null (copié de --from seulement)
+  laissé      smtp_admin_email : null (copié de --from seulement)
+  laissé      smtp_sender_name : null (copié de --from seulement)
+  à changer   site_url : "http://localhost:3000" → "https://erp.example.test" (--site-url (H16 : page de consentement ; E02-S01 N2))
+  à changer   uri_allow_list : "" → "https://erp.example.test/**" (--redirect, ajoute https://erp.example.test/** ; rien n'est retiré (E02-S01 N2))
+  laissé      external_google_enabled : false (identifiant ou secret absent de la cible)
+  laissé      external_azure_enabled : false (identifiant ou secret absent de la cible)
+Hook d'inscription : la migration ${HOOK_MIGRATIONS[0]} du paquet, qui crée sa fonction, est appliquée sur ${TARGET}.`
+    const manual = `À poser à la main :
+  - SMTP : hôte, port, utilisateur, expéditeur et mot de passe (sans --from, le script ne les pose pas).
+  - Google : identifiant client et secret (Authentication → Providers ; adresse de rappel https://${TARGET}.supabase.co/auth/v1/callback), puis relancer le script pour l'activer.
+  - Microsoft (Azure) : identifiant client et secret (Authentication → Providers ; adresse de rappel https://${TARGET}.supabase.co/auth/v1/callback), puis relancer le script pour l'activer.`
+    expect(plan).toEqual({ code: 0, text: `${shown}\n12 réglage(s) à changer. Relancez avec --apply pour les écrire.\n${manual}` })
+    expect(applied).toEqual({ code: 0, text: `${shown}\n12 réglage(s) écrit(s), relu(s) et confirmé(s).\n${manual}` })
+    const managed = (key: string) => MANAGED.find((setting) => setting.key === key)?.value
+    const reads = [
+      { method: "GET", ref: TARGET, path: "config/auth", body: undefined },
+      { method: "GET", ref: TARGET, path: "database/migrations", body: undefined },
+    ]
+    const body = {
+      hook_before_user_created_enabled: true,
+      hook_before_user_created_uri: "pg-functions://postgres/platform/hook_before_user_created",
+      mailer_otp_exp: 86400,
+      mailer_subjects_confirmation: "Votre invitation",
+      mailer_templates_confirmation_content: managed("mailer_templates_confirmation_content"),
+      mailer_subjects_magic_link: "Votre lien de connexion",
+      mailer_templates_magic_link_content: managed("mailer_templates_magic_link_content"),
+      oauth_server_enabled: true,
+      oauth_server_allow_dynamic_registration: true,
+      oauth_server_authorization_path: "/oauth/consent",
+      site_url: SITE,
+      uri_allow_list: REDIRECT,
+    }
+    expect(api.calls).toEqual([...reads, ...reads, { method: "PATCH", ref: TARGET, path: "config/auth", body }, reads[0]])
+  })
+
+  it("should say --open-signup in the plan and want the hook off, without writing", async () => {
+    const active = managementApi({ [TARGET]: freshProject({ hook_before_user_created_enabled: true, disable_signup: true }) })
+    const inactive = managementApi({ [TARGET]: freshProject() })
+
+    const on = await run([...ARGS, "--open-signup"], active)
+    const off = await run([...ARGS, "--open-signup"], inactive)
+
+    const announced = "Option --open-signup : hook d'inscription voulu désactivé, aucune invitation n'est exigée ; « Confirm email » voulu actif."
+    expect([on.code, off.code]).toEqual([0, 0])
+    expect(on.text).toContain(announced)
+    expect(off.text).toContain(announced)
+    expect(on.text).toContain("  à changer   hook_before_user_created_enabled : true → false (--open-signup : aucun filtre sur invitation)")
+    expect(on.text).toContain("  à changer   disable_signup : true → false (fiche D1 B : inscription ouverte, sans le hook)")
+    expect(off.text).toContain("  déjà réglé  hook_before_user_created_enabled : false")
+    expect([...active.calls, ...inactive.calls].every((call) => call.method === "GET")).toBe(true)
+  })
+
+  it.each([[], ["--open-signup"]])("should never copy unverified email settings from the reference (%s)", async (...option: string[]) => {
+    const unverified = { mailer_autoconfirm: true, mailer_allow_unverified_email_sign_ins: true }
+    const target = freshProject(unverified)
+    const api = managementApi({ [SOURCE]: { ...ourProject(), ...unverified }, [TARGET]: target })
+
+    const { code } = await run([...ARGS, "--from", SOURCE, ...option, "--apply"], api)
+
+    expect(code).toBe(0)
+    expect(target).toMatchObject({ mailer_autoconfirm: false, mailer_allow_unverified_email_sign_ins: false })
+  })
+
+  it("should force only the hook and « Confirm email » with --open-signup --apply, a closed signup staying copied from the reference", async () => {
+    const target = freshProject({ hook_before_user_created_enabled: true, mailer_autoconfirm: true })
+    const source = { ...ourProject(), hook_before_user_created_enabled: null, disable_signup: true, mailer_autoconfirm: true }
+    // Hook non voulu : la migration qui crée sa fonction n'est pas exigée.
+    const api = managementApi({ [SOURCE]: source, [TARGET]: target }, { applied: [] })
+
+    const { code } = await run([...ARGS, "--from", SOURCE, "--open-signup", "--apply"], api)
+
+    expect(code).toBe(0)
+    expect(target).toMatchObject({ hook_before_user_created_enabled: false, mailer_autoconfirm: false, disable_signup: true })
+  })
+})
+
 describe("auth:settings arguments and token", () => {
   it("should refuse without a token, say how to get one, and exit 1 before any request", () => {
     let result: { status: number; stdout: string; stderr: string }

@@ -274,6 +274,59 @@ describe("EcranEquipes people table (AC4 to AC7, AC-d1)", () => {
     expect(within(tableau).getAllByRole("columnheader").map((entete) => entete.textContent)).toEqual(["Personne", "Rôle", "Dernière connexion", "Actions"])
   })
 
+  describe("the accesses of the platform team", () => {
+    const acces = { userId: "u1", name: "Paul Staff", email: "paul@editeur.test", grantedAt: "2026-12-01T09:00:00Z", grantedByName: "Zoé Staff", expiresAt: "2026-12-08T09:00:00Z", open: true, revokedAt: null, revokedByName: null, reason: "Reprise des pages" }
+    const ACCES = {
+      data: {
+        accesses: [
+          { ...acces, id: "a1" },
+          { ...acces, id: "a2", name: "Zoé Staff", email: "zoe@editeur.test", open: false },
+          { ...acces, id: "a3", open: false, revokedAt: "2026-12-03T09:00:00Z", revokedByName: "Ada Martin" },
+        ],
+        addedByStaff: [],
+      },
+    }
+
+    it("should show an administrator every access, in progress and ended, with its reason and dates, and end only the one in progress", () => {
+      rendre({ accesPlateforme: ACCES })
+
+      expect(screen.getAllByRole("tab")).toHaveLength(2)
+      const membres = screen.getByRole("table", { name: "Les personnes de Démo" })
+      expect(membres.compareDocumentPosition(screen.getByRole("table", { name: "Accès de l'équipe Oto à Démo" }))).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      const [enCours, termine, revoque] = lignes("Accès de l'équipe Oto à Démo").map(cellules)
+      expect(enCours?.join(" ")).toMatch(/Paul Staff.*accordé le 1 décembre 2026 par Zoé Staff.*Motif : Reprise des pages.*En cours.*jusqu'au 8 décembre 2026/)
+      expect(termine?.join(" ")).toMatch(/Zoé Staff.*Terminé le 8 décembre 2026/)
+      expect(revoque?.join(" ")).toMatch(/Révoqué le 3 décembre 2026 par Ada Martin/)
+      expect(screen.getAllByRole("button", { name: /^Révoquer l'accès/ })).toHaveLength(1)
+    })
+
+    it("should say that an access has no end date, and the two gestures that keep a seated person out, in order", () => {
+      const sansFin = { accesses: [{ ...acces, id: "a1", expiresAt: null }], addedByStaff: [{ userId: "u1", name: "Paul Staff", email: "paul@editeur.test", role: "admin" as const, via: "staff" as const, invitedByName: null, joinedAt: null }] }
+      rendre({ accesPlateforme: { data: sansFin } })
+
+      expect(lignes("Accès de l'équipe Oto à Démo").map(cellules)[0]?.join(" ")).toMatch(/En cours.*sans date de fin/)
+      expect(screen.getByText("Pour qu'une personne n'entre plus dans Démo, retirez-la des membres, puis révoquez son accès s'il est en cours.")).toBeInTheDocument()
+      expect(screen.getByText("Paul Staff (paul@editeur.test) : de l'équipe Oto, actuelle ou passée")).toBeInTheDocument()
+    })
+
+    it("should show nothing of them to a member who does not administer, even when the host passes them", () => {
+      rendre({ moi: SIMPLE_MEMBRE, accesPlateforme: ACCES })
+
+      expect(screen.getByRole("table", { name: "Les personnes de Démo" })).toBeInTheDocument()
+      expect(screen.queryByText("Paul Staff")).toBeNull()
+      expect(screen.queryByRole("heading", { name: /équipe Oto/ })).toBeNull()
+    })
+
+    it("should show no section when the host does not read them, and keep the members when their reading fails", () => {
+      const { unmount } = rendre({})
+      expect(screen.queryByRole("heading", { name: /équipe Oto/ })).toBeNull()
+      unmount()
+      rendre({ accesPlateforme: { error: "Lecture des accès impossible." } })
+      expect(screen.getByText("Lecture des accès impossible.")).toBeInTheDocument()
+      expect(screen.getByRole("table", { name: "Les personnes de Démo" })).toBeInTheDocument()
+    })
+  })
+
   it("should mark a person of the platform team for every member, and nobody else", () => {
     for (const moi of [ADMIN, SIMPLE_MEMBRE]) {
       rendre({ moi, membres: { data: MEMBRES.map((membre) => (membre.userId === CLAIRE ? { ...membre, platformTeam: true as const } : membre)) } })

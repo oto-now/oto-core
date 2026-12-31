@@ -460,7 +460,7 @@ est pas activé, à effet immédiat. Trois étages : le catalogue (fonctions ave
 origine) ; l'activation par organisation, posée par l'équipe plateforme ; les comptes, dont l'usage
 suit les droits. Cent connecteurs ne changent rien pour le modèle : `context` dit ceux de l'équipe
 en une ligne, `find` cherche une fonction, `read` sert un contrat. En V1, le catalogue porte les
-fonctions des tableaux, les fonctions métier de l'ERP hôte et un `mail` simulé, déclaré comme tel ;
+fonctions des tableaux, les fonctions métier de l'ERP hôte et un `mail` simulé, déclaré comme tel (retiré des instances le 2026-12-31) ;
 les connecteurs réels et leur coffre viennent en V2, écrits en TypeScript dans le paquet (ADR-019).
 
 **Le connecteur admin.** Un second point d'entrée, réservé à l'équipe plateforme, sur les services
