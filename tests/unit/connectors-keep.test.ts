@@ -170,10 +170,7 @@ describe("the shared refused keep outputs (registerConnectors)", () => {
     expect(new Set(keepRefusedOutputs.map((one) => one.refusal))).toEqual(new Set(keepRefusals))
   })
 
-  /** La bibliothèque épinglée peut refuser encore un chemin sous un objet qui garde la clé qui y mène : admis ici. */
-  const nowAdmitted = (output: ConnectorOutput) => output.keep?.patient?.includes("address") === true && "patient.address" in output.keep
-
-  it.each(keepRefusedOutputs.filter((one) => !nowAdmitted(one.output)).map((one) => [one.name, one] as const))("%s", (_name, one) => {
+  it.each(keepRefusedOutputs.map((one) => [one.name, one] as const))("%s", (_name, one) => {
     const message = refusedWith(withOutput(one.output))
     expect(message.startsWith(`${getInvoice.name}: output.keep ${JSON.stringify(one.path)} `)).toBe(true)
     expect(message.endsWith(`(${one.refusal}).`)).toBe(true)
