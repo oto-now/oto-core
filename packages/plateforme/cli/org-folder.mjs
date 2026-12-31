@@ -159,7 +159,7 @@ export const ABOUT = {
   node_views: 'les consultations : le total par page et par jour, si trois personnes au moins l’ont lue ce jour-là, sans dire qui',
   node_favorites: 'vos favoris : les contenus que vous avez placés en tête de votre menu, visibles de vous seul',
   comment_assistant_reads: 'ce que votre assistant a lu des commentaires : le fil, la page et les dates, visibles de vous seul',
-  comment_reads: 'les fils de commentaires que vous avez marqués lus ou non lus : le fil, la page et les dates, visibles de vous seul',
+  comment_reads: 'les fils de commentaires que vous avez marqués lus ou non lus : le fil, la page et les dates',
   journal: 'le journal des appels, aussi loin que le service le garde, sans les réponses reçues',
 }
 

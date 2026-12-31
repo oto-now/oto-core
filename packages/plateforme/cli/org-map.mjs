@@ -210,7 +210,7 @@ export const LEFT = {
   lexicon: 'les mots de la recherche, tirés du contenu exporté',
   jobs: 'tâches techniques en cours, chiffrées',
   comment_assistant_reads: 'ce que l’assistant de chacun a lu des commentaires, que la personne seule peut voir',
-  comment_reads: 'les fils de commentaires que chacun a marqués lus ou non lus, que la personne seule peut voir',
+  comment_reads: 'les fils de commentaires que chacun a marqués lus ou non lus, une donnée de la personne seule',
   comment_mails: 'suivi technique des courriels',
   comment_mail_items: 'suivi technique des courriels',
   file_removals: 'file technique du stockage',

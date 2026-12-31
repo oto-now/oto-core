@@ -255,7 +255,11 @@ describe("CarteDeFil", () => {
     expect(screen.getAllByText("Non lu")).toHaveLength(2)
     fireEvent.click(screen.getByRole("button", { name: "Tout marquer comme lu" }))
     await waitFor(() => expect(screen.queryByText("Non lu")).toBeNull())
-    expect(screen.queryByRole("button", { name: "Tout marquer comme lu" })).toBeNull()
+    // Il garde sa place, inerte.
+    const tout = screen.getByRole("button", { name: "Tout marquer comme lu" })
+    expect(tout).toBeDisabled()
+    fireEvent.click(tout)
+    expect(ecritures()).toHaveLength(2)
     expect(boutonDesCommentaires()).not.toHaveAttribute("data-non-lu")
   })
 

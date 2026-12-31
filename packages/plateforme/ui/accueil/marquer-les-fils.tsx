@@ -76,7 +76,7 @@ export function ToutMarquerCommeLu({ fils }: { fils: HomeComments["unread"] }) {
   }
   return (
     <>
-      <Button ref={bouton} size="sm" variant="ghost" className="oto-tout-marquer" aria-disabled={envoi || undefined} aria-busy={envoi || undefined} onClick={() => void toutMarquer()}>
+      <Button ref={bouton} size="sm" variant="ghost" className="oto-tout-marquer" aria-busy={envoi || undefined} onClick={() => void toutMarquer()}>
         {SUIVI.toutMarquerLu}
       </Button>
       <Refus erreur={erreur} />

@@ -92,12 +92,15 @@ function CommenterLaPage({ commentaires }: { commentaires: Commentaires }) {
   )
 }
 
-/** « Tout marquer comme lu » : les fils non lus de la page, dès deux ; chacun a son propre geste. */
+/** « Tout marquer comme lu » : les fils non lus de la page, dès deux ; chacun a son propre geste. Montré, il garde sa place,
+ * inerte sans non lu : les cartes ne remontent pas sous le doigt. */
 function ToutMarquerCommeLu({ fils, commentaires }: { fils: readonly CommentThreadView[]; commentaires: Commentaires }) {
   const [envoi, setEnvoi] = useState(false)
   const [erreur, setErreur] = useState<string | null>(null)
   const nonLus = filsNonLus(fils)
-  if (nonLus.length < 2) return null
+  const [montre, setMontre] = useState(false)
+  if (nonLus.length >= 2 && !montre) setMontre(true)
+  if (nonLus.length < 2 && !montre) return null
   const marquer = async () => {
     if (envoi) return
     setEnvoi(true)
@@ -113,7 +116,7 @@ function ToutMarquerCommeLu({ fils, commentaires }: { fils: readonly CommentThre
   }
   return (
     <>
-      <Button size="sm" variant="ghost" className="oto-commenter-la-page" aria-disabled={envoi || undefined} aria-busy={envoi || undefined} onClick={() => void marquer()}>
+      <Button size="sm" variant="ghost" className="oto-commenter-la-page" disabled={nonLus.length === 0} aria-busy={envoi || undefined} onClick={() => void marquer()}>
         {COMMENTAIRES.toutMarquerLu}
       </Button>
       {erreur !== null && (
