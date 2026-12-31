@@ -38,7 +38,7 @@ import { withFilePickers } from "./file-picker"
 import { accountIdentityProblem, baseAddressProblem, checkedApplications, checkedHostGifts, checkedPrivateApplications, consentReturnOriginProblem, FIELD_NAME, functionHostProblem, holderProblem, type HostGiven, type HostOptions } from "./host-declaration"
 import { filesProblem } from "./multipart"
 import { declaredLevels, functionScopesProblem, type AccessLevels } from "./levels"
-import { stripProblem } from "./output"
+import { shapingProblem } from "./output"
 import { withAgreements } from "./agreement-text"
 import { presentationProblem } from "./presentation-declaration"
 import { checkedOpenings, type OpeningOptions } from "./opening-declaration"
@@ -312,7 +312,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
       functionSendProblem(definition, fn) ??
       filesProblem(fn) ??
       fileOutputProblem(definition, fn) ??
-      stripProblem(fn)
+      shapingProblem(fn)
     if (later) throw new CatalogRegistrationError(later)
     seen.add(fn.name)
     const byAccess = new Map<string | null, PreparedFunction>()
@@ -371,8 +371,8 @@ export type ConnectorOptions = HostOptions & OpeningOptions & {
  * récapitulatif d'une fonction sensible, droits exigés d'un connecteur à niveaux (accordés par un niveau au moins), délai propre (toute clé inconnue d'une
  * fonction refusée), fonction longue (`background`, comme la règle 21 de la fabrique), coût (`cost`) et travail
  * asynchrone (`async`, sa relève une lecture du connecteur ; `cost-declaration.ts`), fichiers envoyés (`request.files`)
- * et sortie (`output`, toute clé inconnue refusée ; son fichier, `output.file`, `file-output.ts` ; ses chemins `strip`,
- * comme la règle 18 de la fabrique) ; enfin la sonde et
+ * et sortie (`output`, toute clé inconnue refusée ; son fichier, `output.file`, `file-output.ts` ; ses chemins `strip`
+ * et `keep`, comme les règles 18 et 32 de la fabrique) ; enfin la sonde et
  * l'identité d'un consentement (une fonction, ou une adresse complète). Un connecteur à plusieurs accès (`accesses`,
  * `accesses.ts`) : chaque accès contrôlé comme un connecteur à un seul, son refus nommé, ses fonctions préparées pour
  * chacun et servies une fois. `options.oauthApplications` : l'application OAuth de chaque
