@@ -911,7 +911,8 @@ registerConnectors(definitions, {
   (`PROBE_FAILURE_CODES` de `/schemas`), dit la raison d'un test raté, `reason` la phrase ; une sonde à solde (`probe.balance`) remplit `balance: { value, unit, min }`, non saine
   sous le seuil, solde absent ou illisible, et pose ou lève la marque `quota_exhausted` du compte selon le solde lu.
   `probeConnector(db, identity, { connector, input: { fields, settings? } })` joue la même sonde sur une clé saisie,
-  avant l'ajout, sans rien écrire. Routes de l'écran : `POST admin/accounts/<id>/probe` et
+  avant l'ajout, sans rien écrire ; refusée (`no_probe`) pour `oauth2_refresh_token`, dont elle pourrait user le jeton
+  saisi (`probe.accountOnly` au formulaire) : testez le compte enregistré. Routes de l'écran : `POST admin/accounts/<id>/probe` et
   `POST admin/connectors/<nom>/probe` ; 10 tests par minute et par personne, dans le processus (`rate_limited`).
 
 - **Réservé au serveur** : `registerConnectors(defs, { serverOnly: { <connecteur>: "all" | ["crm.get_contact", …] } })`
