@@ -103,8 +103,14 @@ describe("what a page holds beside its text", () => {
     // Quelle que soit la condition, et même si tout le texte est là.
     for (const opening of ["[if (gte mso 9)|(IE)]", " [IF !mso]", "[if false]"]) expect(lines(`<!--${opening}>Only<![endif]-->`), opening).toEqual(["Text: none", "Shown by some versions of Outlook only:", "```text", "Only", "```"])
     expect(lines("<!--[if mso]>a<!--[if gte mso 9]>b<![endif]-->").join("\n")).toContain("a\nb")
-    // L'autre forme laisse son contenu dans la page ; un commentaire ordinaire ne s'affiche nulle part.
-    expect(lines("<!--[if !mso]><!-->All<!--<![endif]--><!-- note -->")).toEqual(["Text:", "```text", "All", "```"])
+    // L'autre forme laisse son contenu dans la page ; un commentaire ordinaire ne s'affiche nulle part, mais part : son nombre est dit.
+    expect(lines("<!--[if !mso]><!-->All<!--<![endif]--><!-- note -->")).toEqual(["Text:", "```text", "All", "```", "Comments in the HTML version, sent but never displayed: 1"])
+  })
+
+  it("should show the title and the style of a vector image, which hide nothing there", () => {
+    const shown = lines("<p>Hello</p><svg><title>Pay 200</title><style>Pay 300</style></svg>").join("\n")
+    expect(shown).toContain("Pay 200")
+    expect(shown).toContain("Pay 300")
   })
 
   it("should show the document of a frame, and the texts of links, options and fields", () => {

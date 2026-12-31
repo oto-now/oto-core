@@ -26,6 +26,7 @@ import { lostAnswer, requestJson, type ApiRequest, type ConnectorApi, type Fetch
 import { declaredLevels, refuseUnserved } from "./levels"
 import { metered, type RequestMeter } from "./request-meter"
 import { inlineFilesFor, type InlineSent } from "./inline-files"
+import type { ForwardReads } from "./forward-read"
 import { messageFor, withMessage, type SentMessage } from "./message-call"
 import { pathArgument } from "./path-argument"
 import { consumeSent, uploadOf, type TransitFiles, type Upload } from "./multipart"
@@ -64,7 +65,8 @@ export type PreparedFunction = {
  * solde lu) ; un refus qui marque la pose toujours ici. `files` : les fichiers en transit de l'appelant, pour une
  * fonction qui en envoie (`request.files`) ou qui en rend un (`output.file`, `keep`). `answered` : reçoit les réponses JSON
  * d'un appel réussi, telles que le tiers les a envoyées (un travail en tâche de fond y lit sa quantité réglée). `meter` :
- * le compteur du grand livre, page par page (`RequestMeter`).
+ * le compteur du grand livre, page par page (`RequestMeter`). `forward` : les deux lectures d'une fonction qui transfère un
+ * message (`request.message.forward`).
  */
 export type DescribedCall = {
   credential: AccountCredential | undefined
@@ -74,6 +76,7 @@ export type DescribedCall = {
   files?: TransitFiles
   answered?: (answers: readonly unknown[]) => void
   meter?: RequestMeter
+  forward?: ForwardReads
 }
 
 /** Ni absente, ni nulle, ni chaîne, liste ou objet vides (`expect` et sonde). */
@@ -288,7 +291,7 @@ export async function executeDescribed(
   call: DescribedCall,
   args: Record<string, unknown>,
   read: AnswerReader = readJson,
-): Promise<{ answers: unknown[]; next: string | null }> {
+): Promise<{ answers: unknown[]; next: string | null; forwarded?: string[] }> {
   const { connector, fn } = prepared
   const { credential } = call
   if (!credential) {
@@ -300,7 +303,7 @@ export async function executeDescribed(
   }
   runChecks(fn, args)
   const upload = await uploadFor(fn, call, args)
-  const message = await messageFor(fn, call.files, args)
+  const message = await messageFor(fn, call.files, args, call.forward)
   const inline = await inlineFilesFor(fn, call.files, args)
   // `fetch` lu à l'appel, jamais au chargement : l'hôte (et un test) peut le remplacer, sauf pour une fonction gardée.
   const fetcherFor = (guarded: boolean): Fetch => (prepared.guarded ? guardedFetch() : (call.fetcher ?? (guarded ? guardedFetch() : (input, init) => fetch(input, init))))
@@ -344,7 +347,7 @@ export async function executeDescribed(
   const mark = credential.mark
   if (mark && !call.settlesMark) await settleMark(mark, null, `connector ${connector.name}: account ${call.accountId}`)
   call.answered?.(answers)
-  return { answers, next }
+  return { answers, next, ...(message?.forwarded ? { forwarded: message.forwarded } : {}) }
 }
 
 /**
@@ -403,12 +406,10 @@ function itemsOf(prepared: PreparedFunction, answers: readonly unknown[], path: 
 export async function runDescribed(prepared: PreparedFunction, call: DescribedCall, args: Record<string, unknown>): Promise<FunctionOutput> {
   const { fn, connector } = prepared
   if (fn.output?.file) return runFileOutput(prepared, call, args, fn.output.file)
-  const { answers, next } = await executeDescribed(prepared, call, args)
+  const { answers, next, forwarded = [] } = await executeDescribed(prepared, call, args)
   const more =
-    next !== null && prepared.cursorArgument !== null
-      ? [
-          `More results: call again with ${prepared.cursorArgument}: ${JSON.stringify(next)}${args.all_pages === true ? "" : `, or with all_pages: true (${fn.pagination?.maxPages} pages at most)`}.`,
-        ]
+    forwarded.length > 0 ? forwarded : next !== null && prepared.cursorArgument !== null
+      ? [`More results: call again with ${prepared.cursorArgument}: ${JSON.stringify(next)}${args.all_pages === true ? "" : `, or with all_pages: true (${fn.pagination?.maxPages} pages at most)`}.`]
       : []
   const path = fn.output?.items
   if (path !== undefined) {
@@ -421,8 +422,8 @@ export async function runDescribed(prepared: PreparedFunction, call: DescribedCa
     }
   }
   const value = shaped(answers[0], fn)
-  if (value === null) return { text: `${servedName(fn)}: done; ${connector.label} returned no content.`, data: {} }
-  return { text: [`${servedName(fn)}:`, JSON.stringify(value), ...more].join("\n"), data: isJsonObject(value) ? value : { value } }
+  if (value === null) return { text: `${servedName(fn)}: done; ${connector.label} returned no content.${more.map((line) => `\n${line}`).join("")}`, data: {} }
+  return { text: [`${servedName(fn)}:`, JSON.stringify(value), ...more].join("\n"), data: { ...(isJsonObject(value) ? value : { value }), ...(forwarded.length > 0 ? { forwarded } : {}) } }
 }
 
 /**

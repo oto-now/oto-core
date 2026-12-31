@@ -8,14 +8,14 @@ import type { HtmlBudget } from "./confirm-html-page"
 import { block, oneLine, Unreadable } from "./confirm-lines"
 
 /** Au plus, les parties d'un message : au-delà, refusé, jamais montré en partie. */
-const PARTS_MAX = 200
+export const PARTS_MAX = 200
 /** Les en-têtes montrés, toujours ; les autres seulement quand le message les porte. */
 const ALWAYS = ["To", "Cc", "Bcc", "Subject"]
 const WHEN_PRESENT = ["From", "Sender", "Reply-To"]
 
-type Part = { type: string; name: string; headers: ReadonlyMap<string, string[]>; body: Record<string, unknown> }
+export type MailPart = { type: string; name: string; headers: ReadonlyMap<string, string[]>; body: Record<string, unknown> }
 
-function headersOf(part: Record<string, unknown>): Map<string, string[]> {
+export function headersOf(part: Record<string, unknown>): Map<string, string[]> {
   const headers = new Map<string, string[]>()
   for (const header of Array.isArray(part.headers) ? part.headers : []) {
     if (!isJsonObject(header) || typeof header.name !== "string" || typeof header.value !== "string") throw new Unreadable("a header has no name or value")
@@ -28,8 +28,8 @@ function headersOf(part: Record<string, unknown>): Map<string, string[]> {
 }
 
 /** Les feuilles de l'arbre, dans l'ordre. Un message joint est une pièce jointe : son contenu n'est pas celui du message. */
-function leaves(root: Record<string, unknown>): Part[] {
-  const found: Part[] = []
+function leaves(root: Record<string, unknown>): MailPart[] {
+  const found: MailPart[] = []
   const waiting: unknown[] = [root]
   for (let seen = 0; waiting.length > 0; seen += 1) {
     if (seen >= PARTS_MAX) throw new Unreadable(`it has more than ${PARTS_MAX} parts`)
@@ -44,8 +44,11 @@ function leaves(root: Record<string, unknown>): Part[] {
   return found
 }
 
+/** Vrai pour une partie que son en-tête dit jointe, qu'elle ait un nom ou non. */
+export const isAttached = ({ headers }: MailPart): boolean => headers.get("content-disposition")?.[0]?.trim().toLowerCase().startsWith("attachment") === true
+
 /** Le texte d'une partie : UTF-8, sinon le jeu de caractères qu'elle déclare ; jamais un caractère de remplacement. */
-function textOf({ type, headers, body }: Part): string {
+export function textOf({ type, headers, body }: MailPart): string {
   if (body.data === undefined && !body.attachmentId && !Number(body.size)) return ""
   if (typeof body.data !== "string" || !/^[\w-]*={0,2}$/.test(body.data)) throw new Unreadable(`its ${type} text was not given`)
   const bytes = Buffer.from(body.data, "base64url")
@@ -61,7 +64,7 @@ function textOf({ type, headers, body }: Part): string {
 }
 
 /** Le corps : chaque texte entier, puis chaque version HTML (`confirm-html.ts`). */
-function bodyLines(texts: readonly Part[], budget: HtmlBudget): string[] {
+function bodyLines(texts: readonly MailPart[], budget: HtmlBudget): string[] {
   const plain = texts.filter((part) => part.type !== "text/html").map(textOf)
   const said = new Set(plain.map(squeezed))
   const lines = plain.flatMap((text) => (text.trim() === "" ? [] : block("Text", text)))
@@ -76,7 +79,7 @@ export function mailLines(message: unknown, budget: HtmlBudget): string[] {
   if (headers.size === 0) throw new Unreadable("its headers were not given")
   const named = (name: string) => headers.get(name.toLowerCase())?.map(oneLine).filter((value) => value !== "") ?? []
   const parts = leaves(message)
-  const texts = parts.filter((part) => part.name === "" && part.type.startsWith("text/") && !part.headers.get("content-disposition")?.[0]?.trim().toLowerCase().startsWith("attachment"))
+  const texts = parts.filter((part) => part.name === "" && part.type.startsWith("text/") && !isAttached(part))
   const attached = parts.filter((part) => !texts.includes(part))
   return [
     ...WHEN_PRESENT.filter((name) => named(name).length > 0).map((name) => `${name}: ${named(name).join(", ")}`),
