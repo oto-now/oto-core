@@ -108,31 +108,74 @@ export type Gestes = {
 
 export const ContexteDesGestes = createContext<Gestes | null>(null)
 
-type Appelable = (...parametres: unknown[]) => unknown
-
-/** Pour chaque geste de `modele` (la poignée comprise, un objet de gestes), une enveloppe qui appelle celui que `lire` rend. */
-function enveloppes<T extends object>(modele: T, lire: () => T): T {
-  const stables: Record<string, unknown> = {}
-  for (const [nom, valeur] of Object.entries(modele)) {
-    // Un geste est une fonction, ou un objet de fonctions (`poignee`) ; les deux se relisent par leur nom.
-    const courant = () => (lire() as Record<string, unknown>)[nom]
-    stables[nom] = typeof valeur === "function" ? (...parametres: unknown[]) => (courant() as Appelable)(...parametres) : enveloppes(valeur as object, courant as () => object)
-  }
-  // Les mêmes noms que `modele`, chacun une fonction ou un objet de fonctions de même signature.
-  return stables as T
-}
-
 /**
  * Les gestes servis par le contexte, les mêmes d'un rendu à l'autre : chacun appelle celui du dernier rendu, et un
  * geste ne fige donc jamais un état périmé. Sans eux, chaque rendu de l'éditeur (chaque frappe) rendait à nouveau
  * toutes les rangées, qui lisent ce contexte. Relus avant tout effet de mise en page, ceux des rangées comprises.
+ * `courants` les construit au moment du geste, jamais pendant le rendu : ils lisent les refs de l'éditeur.
  */
-export function useGestesStables(courants: Gestes): Gestes {
+export function useGestesStables(courants: () => Gestes): Gestes {
   const lus = useRef(courants)
   useInsertionEffect(() => {
     lus.current = courants
   })
-  const [stables] = useState(() => enveloppes(courants, () => lus.current))
+  // Un geste ajouté à `Gestes` s'ajoute ici : le type le demande.
+  const [stables] = useState<Gestes>(() => ({
+    poignee: {
+      appui: (...recu) => lus.current().poignee.appui(...recu),
+      mouvement: (...recu) => lus.current().poignee.mouvement(...recu),
+      lacher: (...recu) => lus.current().poignee.lacher(...recu),
+      annuler: (...recu) => lus.current().poignee.annuler(...recu),
+      clicCapture: (...recu) => lus.current().poignee.clicCapture(...recu),
+    },
+    dupliquer: (...recu) => lus.current().dupliquer(...recu),
+    basculerLaCase: (...recu) => lus.current().basculerLaCase(...recu),
+    insererDuMarkdown: (...recu) => lus.current().insererDuMarkdown(...recu),
+    deposerUnFichier: (...recu) => lus.current().deposerUnFichier(...recu),
+    convertirEnTableau: (...recu) => lus.current().convertirEnTableau(...recu),
+    citer: (...recu) => lus.current().citer(...recu),
+    inserer: (...recu) => lus.current().inserer(...recu),
+    remplacerParChoix: (...recu) => lus.current().remplacerParChoix(...recu),
+    modifierLeBloc: (...recu) => lus.current().modifierLeBloc(...recu),
+    annoncer: (...recu) => lus.current().annoncer(...recu),
+    saisir: (...recu) => lus.current().saisir(...recu),
+    toucher: (...recu) => lus.current().toucher(...recu),
+    quitterLeChamp: (...recu) => lus.current().quitterLeChamp(...recu),
+    quitterLaRangee: (...recu) => lus.current().quitterLaRangee(...recu),
+    appuyerDansLaRangee: (...recu) => lus.current().appuyerDansLaRangee(...recu),
+    annoncerLeConflit: (...recu) => lus.current().annoncerLeConflit(...recu),
+    changerDeForme: (...recu) => lus.current().changerDeForme(...recu),
+    deplacer: (...recu) => lus.current().deplacer(...recu),
+    supprimer: (...recu) => lus.current().supprimer(...recu),
+    annulerLesModifications: (...recu) => lus.current().annulerLesModifications(...recu),
+    enregistrerLeTexteFinal: (...recu) => lus.current().enregistrerLeTexteFinal(...recu),
+    reinsererMonTexte: (...recu) => lus.current().reinsererMonTexte(...recu),
+    abandonnerMonTexte: (...recu) => lus.current().abandonnerMonTexte(...recu),
+    relancer: (...recu) => lus.current().relancer(...recu),
+    retablir: (...recu) => lus.current().retablir(...recu),
+    oublierLAnnonce: (...recu) => lus.current().oublierLAnnonce(...recu),
+    connaitreLesFichiers: (...recu) => lus.current().connaitreLesFichiers(...recu),
+    typesDeLHote: (...recu) => lus.current().typesDeLHote(...recu),
+    choisirUnFichier: (...recu) => lus.current().choisirUnFichier(...recu),
+    fichierChoisi: (...recu) => lus.current().fichierChoisi(...recu),
+    deposerUnFichierDansLaPage: (...recu) => lus.current().deposerUnFichierDansLaPage(...recu),
+    collerUneImage: (...recu) => lus.current().collerUneImage(...recu),
+    annulerLEnvoi: (...recu) => lus.current().annulerLEnvoi(...recu),
+    choisirAuDepot: (...recu) => lus.current().choisirAuDepot(...recu),
+    tableauImporte: (...recu) => lus.current().tableauImporte(...recu),
+    convertirLeCsv: (...recu) => lus.current().convertirLeCsv(...recu),
+    ouvrirLIntegration: (...recu) => lus.current().ouvrirLIntegration(...recu),
+    integrer: (...recu) => lus.current().integrer(...recu),
+    fermerLeDialogue: (...recu) => lus.current().fermerLeDialogue(...recu),
+    selectionner: (...recu) => lus.current().selectionner(...recu),
+    fermerLeMenu: (...recu) => lus.current().fermerLeMenu(...recu),
+    toutSelectionnerLesBlocs: (...recu) => lus.current().toutSelectionnerLesBlocs(...recu),
+    cliquerLaPoignee: (...recu) => lus.current().cliquerLaPoignee(...recu),
+    annulerLeGroupe: (...recu) => lus.current().annulerLeGroupe(...recu),
+    ouvrirLeChamp: (...recu) => lus.current().ouvrirLeChamp(...recu),
+    activerLeChamp: (...recu) => lus.current().activerLeChamp(...recu),
+    basculerLePli: (...recu) => lus.current().basculerLePli(...recu),
+  }))
   return stables
 }
 

@@ -17,6 +17,7 @@ import type { Resultat } from "../../api/resultat"
 import { Reader } from "../../ds/react/reader"
 import { rangSous, useDepotSurLaPage } from "../editeur/depot-sur-la-page"
 import { useFileDOperations } from "../editeur/file-d-operations"
+import { useGestesStables } from "../editeur/gestes"
 import { IndicationDEnregistrement } from "../editeur/lignes-d-etat"
 import type { CiblesDesLiens } from "../en-ligne"
 import { SELECTION } from "../libelles"
@@ -119,7 +120,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   const { blocs, prefixeDesPages, cibles, genre } = props
   const file = useFileDOperations()
   // La file et les blocs servis du premier rendu : la synchronisation tient ensuite le document, les relectures passent par elle.
-  const depart = useRef({ file, blocs })
+  const [depart] = useState(() => ({ file, blocs }))
   const synchronisation = useRef<SynchronisationDuDocument | null>(null)
   // ⌘K : sur une sélection, le champ d'adresse du menu ; sans sélection, la bulle du lien, en écriture.
   const ouvrirLeLien = useRef<(() => void) | null>(null)
@@ -145,7 +146,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   const [extensions] = useState(() => extensionsDeLaVue({ ...gestes, prefixe: prefixeDesPages, cibles }))
   const editor = useEditor({
     extensions,
-    content: documentDesBlocs(depart.current.blocs, schemaDuDocument()).toJSON(),
+    content: documentDesBlocs(depart.blocs, schemaDuDocument()).toJSON(),
     immediatelyRender: false,
     shouldRerenderOnTransaction: false,
     autofocus: props.focusALOuverture ? "end" : false,
@@ -157,7 +158,8 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     // La sortie de l'éditeur enregistre, comme la sortie d'un champ (HN-E05S08-1).
     onBlur: () => synchronisation.current?.enregistrer(),
   })
-  const [etat, setEtat] = useState<EtatDeLaSynchronisation>(ETAT_VIDE)
+  // L'état, et la synchronisation qui l'a donné : les lignes d'état se rendent avec les deux.
+  const [{ etat, montee }, setSuivi] = useState<{ etat: EtatDeLaSynchronisation; montee: SynchronisationDuDocument | null }>({ etat: ETAT_VIDE, montee: null })
   useBlocCommente(editor)
   useEffect(() => {
     editeur.current = editor
@@ -177,7 +179,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     }
   })
   useDepotHorsDuTexte(zone, editor, (fichier, rang) => fichiersEtCadres.joindreLeFichier(fichier, { rang, remplacer: false }, false))
-  const [gestesComposes] = useState(() =>
+  const gestesComposes = useGestesStables(() =>
     gestesDesBlocsComposes({
       lire: () => editeur.current,
       registre,
@@ -187,15 +189,17 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     }),
   )
   // « Convertir en tableau de données » d'un tableau simple : refusé pendant un conflit, comme tout geste qui écrit.
-  const [convertir] = useState(() => {
-    const conversion = convertisseur({ lire: () => editeur.current, chemin: file.chemin, annoncer: (message) => annoncer.current(message, false), refuser: () => gesteRefuse([], gestes.conflitOuvert(), (message) => annoncer.current(message, false)) })
-    return (rang: number) => void conversion(rang)
+  // Construite à la première conversion, puis gardée : elle retient les tableaux qu'une conversion refusée a créés.
+  const conversion = useRef<ReturnType<typeof convertisseur> | null>(null)
+  const [convertir] = useState(() => (rang: number) => {
+    conversion.current ??= convertisseur({ lire: () => editeur.current, chemin: depart.file.chemin, annoncer: (message) => annoncer.current(message, false), refuser: () => gesteRefuse([], gestes.conflitOuvert(), (message) => annoncer.current(message, false)) })
+    void conversion.current(rang)
   })
   const nombreSelectionnes = useNombreDeBlocsSelectionnes(editor)
   const annonceDeLaSelection = nombreSelectionnes > 0 ? SELECTION.nombre(nombreSelectionnes) : ""
   useEffect(() => {
     if (!editor) return
-    const { file: laFile, blocs: servis } = depart.current
+    const { file: laFile, blocs: servis } = depart
     const une = new SynchronisationDuDocument({
       vue: {
         get state() {
@@ -211,15 +215,16 @@ export function VueDuDocument(props: VueDuDocumentProps) {
     selectionVide.current = () => editor.state.selection.empty
     const apres = ({ transaction }: { transaction: Parameters<SynchronisationDuDocument["apresTransaction"]>[0] }) => une.apresTransaction(transaction)
     editor.on("transaction", apres)
-    const desabonner = suivreLEtat(une, setEtat, (message) => annoncer.current(message, false))
-    setEtat(une.lire())
+    const recevoir = (lu: EtatDeLaSynchronisation) => setSuivi({ etat: lu, montee: une })
+    const desabonner = suivreLEtat(une, recevoir, (message) => annoncer.current(message, false))
+    recevoir(une.lire())
     return () => {
       editor.off("transaction", apres)
       desabonner()
       une.detruire()
       if (synchronisation.current === une) synchronisation.current = null
     }
-  }, [editor, annoncer])
+  }, [editor, annoncer, depart])
 
   // Une modification attend de partir ou est en route, un conflit, un bloc retenu par le contrôle ou un refus la gardent ici.
   useGardeDeDepart(etat.occupee || etat.conflits.length > 0 || etat.retenus.length > 0 || etat.alerte !== null || file.occupee)
@@ -231,7 +236,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
         <IndicationDEnregistrement />
         <div className="oto-editor-status">
           <Publication genre={genre} blocs={blocs} />
-          <EtatDeLEditeur etat={etat} synchronisation={synchronisation.current} gestes={gestesComposes} texteDeLaPage={() => (editor ? markdownDes(editor.state.doc, Array.from({ length: editor.state.doc.childCount }, (_, rang) => rang)) : "")} annulerLesModifications={(rang) => editor && annulerLesModifications(editor, synchronisation.current, rang)} />
+          <EtatDeLEditeur etat={etat} synchronisation={montee} gestes={gestesComposes} texteDeLaPage={() => (editor ? markdownDes(editor.state.doc, Array.from({ length: editor.state.doc.childCount }, (_, rang) => rang)) : "")} annulerLesModifications={(rang) => editor && annulerLesModifications(editor, synchronisation.current, rang)} />
         </div>
         <div ref={setZone} className="oto-editeur-zone" role="group" aria-label={annonceDeLaSelection || SELECTION.zone}>
           {/* La gouttière se pose ici, avant le document : le « + » et la poignée le précèdent dans la tabulation. */}

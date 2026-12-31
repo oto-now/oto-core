@@ -95,7 +95,8 @@ type Actions = ReturnType<typeof actionsDeLEditeur>
 
 type Parametres = {
   modele: readonly Rangee[]
-  actions: Actions
+  /** Les gestes de l'éditeur, construits à l'appel : jamais pendant le rendu (`use-editeur.ts`). */
+  actions: () => Actions
   /** Le menu ouvert par la sélection de tout le texte d'un bloc (E05-S11, AC-28) se ferme quand des blocs sont pris. */
   fermerLeMenu: () => void
 }
@@ -169,7 +170,7 @@ export function useSelectionDeBlocs({ modele, actions, fermerLeMenu }: Parametre
     const hors = cible.matches(POIGNEE) && !ensemble.has(cible.closest<HTMLElement>("[data-cle]")?.dataset.cle ?? "")
     if (hors && AU_BOUTON_HORS_DE_LA_SELECTION.has(commande)) return
     // ⌘Z n'est pris que s'il annule l'annonce en cours ; sinon il reste au navigateur.
-    if (commande === "annuler" && !actions.annulerLAnnonce()) return
+    if (commande === "annuler" && !actions().annulerLAnnonce()) return
     // La touche est prise : ni le menu de la poignée (↓, Entrée) ni le navigateur (⌘A sur la page) ne la reçoivent.
     evenement.preventDefault()
     evenement.stopPropagation()
@@ -179,11 +180,11 @@ export function useSelectionDeBlocs({ modele, actions, fermerLeMenu }: Parametre
     else if (commande === "vider") vider()
     else if (commande === "etendre") suivre(etendre(modele, courante, pas))
     else if (commande === "avancer") suivre(avancer(modele, courante, pas))
-    else if (commande === "deplacer") actions.deplacerLeGroupe(avecLeursSections(modele, cles), pas, garde)
+    else if (commande === "deplacer") actions().deplacerLeGroupe(avecLeursSections(modele, cles), pas, garde)
     else if (commande === "entrer") entrerDans(zone.current, courante.tete)
-    else if (commande === "supprimer") actions.supprimerLeGroupe(cles)
-    else if (commande === "copier") void actions.copierLeGroupe(cles)
-    else if (commande === "couper") void actions.couperLeGroupe(cles)
+    else if (commande === "supprimer") actions().supprimerLeGroupe(cles)
+    else if (commande === "copier") void actions().copierLeGroupe(cles)
+    else if (commande === "couper") void actions().couperLeGroupe(cles)
   }
 
   return {
@@ -239,27 +240,27 @@ export function useSelectionDeBlocs({ modele, actions, fermerLeMenu }: Parametre
       poser(bascule ? basculer(modele, courante, cle) : jusqua(modele, courante, cle))
     },
     /** « Supprimer » du menu d'un bloc sélectionné parmi d'autres : tout le groupe (AC-a6). */
-    supprimer: (cle: string) => (enGroupe(cle) ? void actions.supprimerLeGroupe(cles) : actions.supprimer(cle)),
+    supprimer: (cle: string) => (enGroupe(cle) ? void actions().supprimerLeGroupe(cles) : actions().supprimer(cle)),
     /** « Monter », « Descendre » du menu d'un bloc sélectionné parmi d'autres : tout le groupe (AC-a8) ; un titre, sa section. */
-    deplacer: (cle: string, pas: -1 | 1) => (enGroupe(cle) ? actions.deplacerLeGroupe(aDeplacer(cle), pas, cle) : actions.deplacer(cle, pas)),
+    deplacer: (cle: string, pas: -1 | 1) => (enGroupe(cle) ? actions().deplacerLeGroupe(aDeplacer(cle), pas, cle) : actions().deplacer(cle, pas)),
     /** Le glissé de la poignée (`glisser.ts`) : le groupe d'un bloc sélectionné parmi d'autres (AC-a8), la section d'un titre. */
     groupe: (cle: string): readonly string[] => glisse.current?.cles ?? aDeplacer(cle),
     poser(cle: string, suivante: string | null) {
       glisse.current ??= { avant: modele.map((rangee) => rangee.cle), cles: aDeplacer(cle) }
-      actions.poserLeGroupe(glisse.current.cles, suivante)
+      actions().poserLeGroupe(glisse.current.cles, suivante)
     },
     /** Le dépôt : un bloc seul part en un `move_block`, un groupe ou une section en une écriture avec son « Annuler ». */
     deposer(cle: string) {
       const fait = glisse.current
       glisse.current = null
       if (!fait) return
-      if (fait.cles.length > 1) return actions.deposerLeGroupe(fait.cles, fait.avant)
-      if (modele.some((rangee, rang) => rangee.cle !== fait.avant[rang])) actions.deposer(cle)
+      if (fait.cles.length > 1) return actions().deposerLeGroupe(fait.cles, fait.avant)
+      if (modele.some((rangee, rang) => rangee.cle !== fait.avant[rang])) actions().deposer(cle)
     },
     revenir() {
       const fait = glisse.current
       glisse.current = null
-      if (fait) actions.remettreLeGroupe(fait.avant, fait.cles)
+      if (fait) actions().remettreLeGroupe(fait.avant, fait.cles)
     },
   }
 }

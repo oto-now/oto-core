@@ -59,7 +59,7 @@ export function ActionPlateforme({ libelle, requete, confirmation, ancre, messag
   const enCours = useRef(false)
   const racine = useRef<HTMLDivElement>(null)
   const relireApresLAlerte = useRef(false)
-  const question = useConfirmationEnLigne({
+  const { ouverte, rendu, depart, demander, refermer, revenir } = useConfirmationEnLigne({
     question: confirmation?.question ?? "",
     libelleConfirmer: confirmation?.libelleConfirmer ?? "",
     confirmer: () => void envoyer(),
@@ -86,13 +86,13 @@ export function ActionPlateforme({ libelle, requete, confirmation, ancre, messag
     setEnvoi(false)
     if (reponse.erreur && reponse.erreur.code !== "not_found") {
       // Le bouton revient, le focus avec lui : le refus se corrige depuis le geste.
-      question.revenir()
+      revenir()
       setErreur(messageDErreur(reponse.erreur, messages))
       return
     }
     // Un succès, ou une cible déjà partie : la relecture emporte la ligne, le focus l'attend à l'ancre.
     replierLeFocusSur(ancre, racine.current)
-    question.refermer()
+    refermer()
     if (!reponse.erreur) {
       rafraichir()
       return
@@ -103,18 +103,18 @@ export function ActionPlateforme({ libelle, requete, confirmation, ancre, messag
 
   return (
     <div ref={racine} className="space-y-1">
-      {confirmation && question.ouverte ? (
-        question.rendu
+      {confirmation && ouverte ? (
+        rendu
       ) : (
         <Button
-          ref={question.depart}
+          ref={depart}
           type="button"
           variant="secondary"
           size={taille}
           aria-label={nomAccessible}
           disabled={envoi}
           aria-busy={envoi || undefined}
-          onClick={() => (confirmation ? question.demander() : void envoyer())}
+          onClick={() => (confirmation ? demander() : void envoyer())}
         >
           {libelle}
         </Button>

@@ -65,7 +65,7 @@ export function FormulaireDeConnexion({ searchParams, retour, alerte, fournisseu
   // rejette quand le serveur est injoignable, et à la réussite : Next 15 rejette la promesse avec la
   // redirection, relancée telle quelle (`api-patterns.md § Type de retour standard`). React Hook Form
   // libère le bouton dans les deux cas.
-  const seConnecter = form.handleSubmit(async () => {
+  async function seConnecter() {
     if (!formulaire.current) return
     try {
       const resultat = await loginAction(new FormData(formulaire.current))
@@ -74,7 +74,7 @@ export function FormulaireDeConnexion({ searchParams, retour, alerte, fournisseu
       unstable_rethrow(rejet)
       setErreur(SERVEUR_INJOIGNABLE)
     }
-  })
+  }
 
   // « Continuer » : l'adresse validée par la même règle que l'action, puis le mot de passe prend le focus.
   async function poserLAdresse() {
@@ -123,7 +123,7 @@ export function FormulaireDeConnexion({ searchParams, retour, alerte, fournisseu
       void poserLAdresse()
       return
     }
-    void seConnecter(evenement)
+    void form.handleSubmit(seConnecter)(evenement)
   }
 
   // La confirmation du lien s'écrit dans la région de l'îlot, qui ramène le focus au titre.

@@ -64,7 +64,7 @@ export function CommentaireDuFil({ fil, commentaire, premier, commentaires }: Co
     crayon.current?.focus()
   })
 
-  const confirmation = useConfirmationEnLigne({
+  const { ouverte, rendu, depart, demander, revenir } = useConfirmationEnLigne({
     question: premier ? COMMENTAIRE.questionDuFil(fil.comments.length - 1) : COMMENTAIRE.questionDeLaReponse,
     libelleConfirmer: COMMENTAIRE.supprimer,
     confirmer: () => void supprimer(),
@@ -77,7 +77,7 @@ export function CommentaireDuFil({ fil, commentaire, premier, commentaires }: Co
     setEnvoi(false)
     if (reponse.erreur) {
       setErreur(messageDErreur(reponse.erreur, REFUS))
-      confirmation.revenir()
+      revenir()
       return
     }
     if (reponse.data.thread === null) commentaires.retirer(fil.id)
@@ -129,7 +129,7 @@ export function CommentaireDuFil({ fil, commentaire, premier, commentaires }: Co
         <TexteDuCommentaire commentaire={commentaire} />
       )}
       {/* Dans un fil résolu, un commentaire est figé : ni crayon ni poubelle tant que le fil n'est pas rouvert. */}
-      {commentaire.mine && fil.status === "open" && !modifie && !confirmation.ouverte && (
+      {commentaire.mine && fil.status === "open" && !modifie && !ouverte && (
         <div className="oto-commentaire-outils">
           <IconButton
             ref={crayon}
@@ -142,12 +142,12 @@ export function CommentaireDuFil({ fil, commentaire, premier, commentaires }: Co
           >
             <Icon as={PencilSimple} size="xs" />
           </IconButton>
-          <IconButton ref={confirmation.depart} size="sm" label={premier ? COMMENTAIRE.supprimerLeFil : COMMENTAIRE.supprimerLaReponse} data-danger="" onClick={confirmation.demander}>
+          <IconButton ref={depart} size="sm" label={premier ? COMMENTAIRE.supprimerLeFil : COMMENTAIRE.supprimerLaReponse} data-danger="" onClick={demander}>
             <Icon as={Trash} size="xs" />
           </IconButton>
         </div>
       )}
-      {confirmation.rendu}
+      {rendu}
       {erreur !== null && !modifie && (
         <p role="alert" className="oto-field-error">
           {erreur}

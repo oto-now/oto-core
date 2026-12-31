@@ -85,7 +85,7 @@ export type RailApplicationProps = DonneesDuRail & { adresses: AdressesDuRail }
 
 export function RailApplication({ entreprise, arbre: servi, equipes: equipesServies, handle, compte, email, administre, adresses, organisations, equipesDeLaPersonne: siennesServies }: RailApplicationProps) {
   const { chemin } = useHote()
-  const tiroir = useTiroirDuRail(chemin)
+  const { ouvert, ouvrir, fermer, bouton } = useTiroirDuRail(chemin)
   const { arbre, equipes, equipesDeLaPersonne, enPanne } = useArbreDuRail({ arbre: servi, equipes: equipesServies, equipesDeLaPersonne: siennesServies }, chemin)
   const idDuRail = useId()
   // À l'adresse que le rail marque courante : sous un ancien chemin, la ligne n'est connue qu'une fois le chemin actuel annoncé.
@@ -94,10 +94,10 @@ export function RailApplication({ entreprise, arbre: servi, equipes: equipesServ
   return (
     <>
       {/* Hors du rail, première rangée du bureau ; le design system ne l'affiche que sous 1 024 px. */}
-      <IconButton ref={tiroir.bouton} label={RAIL.menu} className="oto-rail-toggle" aria-expanded={tiroir.ouvert} aria-controls={idDuRail} onClick={tiroir.ouvrir}>
+      <IconButton ref={bouton} label={RAIL.menu} className="oto-rail-toggle" aria-expanded={ouvert} aria-controls={idDuRail} onClick={ouvrir}>
         <AnimatedIcon as={List} size="sm" />
       </IconButton>
-      <Rail id={idDuRail} open={tiroir.ouvert} onClose={tiroir.fermer}>
+      <Rail id={idDuRail} open={ouvert} onClose={fermer}>
         <EntrepriseDuRail entreprise={entreprise} adresses={adresses} organisations={organisations} recherche={<RechercheDuRail compact arbre={lu} handle={handle} adresses={adresses} administre={administre} />} />
         <RailScroll>
           <ArbreDuRail arbre={arbre} equipes={equipes} handle={handle} prefixe={adresses.pages} enPanne={enPanne} administre={administre} equipesDeLaPersonne={equipesDeLaPersonne} />

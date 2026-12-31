@@ -138,17 +138,17 @@ export function EditeurDeBlocs(props: EditeurDeBlocsProps) {
   const { blocs, revisionServie, referencesRendues, genre = "page" } = props
   const plis = usePlisDeLEditeur()
   const editeur = useEditeur({ blocs, revisionServie, focusALOuverture: props.focusALOuverture, reveler: plis.reveler })
-  const { envois } = editeur
+  const { envois, racine } = editeur
   const [menuOuvert, setMenuOuvert] = useState<string | null>(null)
   const fermerLeMenu = () => setMenuOuvert(null)
-  const selection = useSelectionDeBlocs({ modele: editeur.modele, actions: editeur.actions, fermerLeMenu })
+  const { zone, ...selection } = useSelectionDeBlocs({ modele: editeur.modele, actions: editeur.actions, fermerLeMenu })
   // Un fichier lâché hors d'un bloc se joint au bloc le plus proche au-dessus ; le premier seul, comme sur un bloc (HN-E10S02-40).
-  useDepotSurLaPage(editeur.racine, ([fichier], y) => {
-    const rangees = Array.from(editeur.racine.current?.querySelectorAll<HTMLElement>("[data-cle]") ?? [])
+  useDepotSurLaPage(racine, ([fichier], y) => {
+    const rangees = Array.from(racine.current?.querySelectorAll<HTMLElement>("[data-cle]") ?? [])
     const cle = rangees[rangSous(rangees.map((rangee) => rangee.getBoundingClientRect()), y)]?.dataset.cle
-    if (cle !== undefined && envois.conflit === null) editeur.actions.deposerUnFichierDansLaPage(cle, fichier)
+    if (cle !== undefined && envois.conflit === null) editeur.actions().deposerUnFichierDansLaPage(cle, fichier)
   })
-  const glisser = useGlisser({ racine: editeur.racine, poser: selection.poser, deposer: selection.deposer, groupe: selection.groupe, revenir: selection.revenir })
+  const glisser = useGlisser({ racine, poser: selection.poser, deposer: selection.deposer, groupe: selection.groupe, revenir: selection.revenir })
   // Le même objet d'un rendu à l'autre : une rangée qui le reçoit n'est rendue à nouveau que pour son propre bloc.
   const { prefixeDesPages, cibles, liens: lecture } = props
   const liens = useMemo<LiensDesBlocs>(() => ({ prefixe: prefixeDesPages, cibles, lecture }), [prefixeDesPages, cibles, lecture])
@@ -157,8 +157,8 @@ export function EditeurDeBlocs(props: EditeurDeBlocsProps) {
   const selectionner = (cle: string, totale: boolean) => {
     if (selection.cles.length === 0) setMenuOuvert((ouvert) => (totale ? cle : ouvert === cle ? null : ouvert))
   }
-  const gestes = useGestesStables({
-    ...editeur.actions,
+  const gestes = useGestesStables(() => ({
+    ...editeur.actions(),
     poignee: glisser.poignee,
     selectionner,
     fermerLeMenu,
@@ -172,11 +172,11 @@ export function EditeurDeBlocs(props: EditeurDeBlocsProps) {
       const rangee = editeur.modele.find((une) => une.cle === cle)
       if (rangee) plis.changer([rangee], plis.replies.has(cle))
     },
-  })
+  }))
   return (
     <ContexteDesGestes.Provider value={gestes}>
       {/* `blocs` : le corps d'écriture garde sa pleine largeur (`blocks.css`), hors de la colonne centrée du lecteur (`content.css`). */}
-      <Reader ref={editeur.racine} data-reading="blocs">
+      <Reader ref={racine} data-reading="blocs">
         <IndicationDEnregistrement />
         {/* Toujours montées (la publication tient ses commandes), ces lignes ne prennent de place que si l'une parle (`editeur.css`). */}
         <div className="oto-editor-status">
@@ -185,7 +185,7 @@ export function EditeurDeBlocs(props: EditeurDeBlocsProps) {
         </div>
         {/* La zone des blocs : elle tient la sélection, et prend le focus quand toute la page est sélectionnée (AC-a2). */}
         <div
-          ref={selection.zone}
+          ref={zone}
           role="group"
           tabIndex={-1}
           aria-label={selection.annonce || SELECTION.zone}

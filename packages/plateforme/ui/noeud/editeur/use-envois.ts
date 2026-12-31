@@ -234,7 +234,9 @@ export function useEnvois(parametres: Parametres) {
     return "entree" in controle ? { ops: [operationInserer(idPrecedent(modele.current, cle), controle.entree)] } : null
   }
 
-  const resolution = actionsDeResolution({ ...parametres, file, conflit, setConflit, setAlerte, refuser, adopterIdentite, corpsDeLInsertion })
+  // Construits au geste, jamais au rendu : ils lisent le modèle, les blocs partis et les identités par leurs refs.
+  const resolution = () => actionsDeResolution({ ...parametres, file, conflit, setConflit, setAlerte, refuser, adopterIdentite, corpsDeLInsertion })
+  const duGroupe = () => envoisDuGroupe({ file, modele, fixes, ids, refuser, adopterIdentite, setAlerte })
 
   return {
     annonce,
@@ -266,7 +268,9 @@ export function useEnvois(parametres: Parametres) {
         return identite && trouver(modele.current, cle) ? { ops: [operationDeplacer(identite.id, idPrecedent(modele.current, cle))] } : null
       }),
     annoncer: (message: string, retiree?: Retiree) => setAnnonce({ id: ++numero.current, message, retiree }),
-    ...envoisDuGroupe({ file, modele, fixes, ids, refuser, adopterIdentite, setAlerte }),
+    envoyerSuppressions: (retirees: readonly Retiree[]) => duGroupe().envoyerSuppressions(retirees),
+    envoyerInsertions: (cles: readonly string[]) => duGroupe().envoyerInsertions(cles),
+    envoyerDeplacements: (cles: readonly string[]) => duGroupe().envoyerDeplacements(cles),
     /** L'annonce d'un geste sur une sélection de blocs, et son « Annuler » quand il a quelque chose à défaire (E11-S17). */
     annoncerLeGroupe: (message: string, groupe?: GesteDeGroupe) => setAnnonce({ id: ++numero.current, message, groupe }),
     /**
@@ -302,6 +306,8 @@ export function useEnvois(parametres: Parametres) {
       if (cle) setFocus({ cle, curseur: null, cible: "rangee" })
       file.relancer()
     },
-    ...resolution,
+    enregistrerLeTexteFinal: (texte: string) => resolution().enregistrerLeTexteFinal(texte),
+    reinsererMonTexte: () => resolution().reinsererMonTexte(),
+    abandonnerMonTexte: () => resolution().abandonnerMonTexte(),
   }
 }

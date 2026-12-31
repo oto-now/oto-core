@@ -26,6 +26,21 @@ export function itemsDuFavori({ favori, garder, isoler }: { favori: boolean; gar
   ]
 }
 
+/** Le « ⋯ » d'un favori. */
+function MenuDuFavori({ titre, retirer, isoler }: { titre: string; retirer: () => void; isoler?: () => void }) {
+  return (
+    <DropdownMenu
+      align="start"
+      items={itemsDuFavori({ favori: true, garder: retirer, isoler })}
+      trigger={
+        <button type="button" className="oto-rail-more" aria-label={FAVORIS.actions(titre)}>
+          <AnimatedIcon as={DotsThree} anim="pulse" size="xs" />
+        </button>
+      }
+    />
+  )
+}
+
 type FavorisDuRailProps = {
   lignes: readonly LigneDeLArbre[]
   prefixe: string
@@ -75,15 +90,7 @@ export function FavorisDuRail({ lignes, prefixe, retirer, isoler }: FavorisDuRai
                     <AnimatedIcon as={CrosshairSimple} size="xs" />
                   </button>
                 )}
-                <DropdownMenu
-                  align="start"
-                  items={itemsDuFavori({ favori: true, garder: () => surRetirer(), isoler: dossier ? surIsoler : undefined })}
-                  trigger={
-                    <button type="button" className="oto-rail-more" aria-label={FAVORIS.actions(ligne.titre)}>
-                      <AnimatedIcon as={DotsThree} anim="pulse" size="xs" />
-                    </button>
-                  }
-                />
+                <MenuDuFavori titre={ligne.titre} retirer={surRetirer} isoler={dossier ? surIsoler : undefined} />
               </span>
             </li>
           )

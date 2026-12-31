@@ -29,10 +29,10 @@ const TEXTE = "oto-input oto-textarea"
  */
 function Abandon() {
   const gestes = useGestes()
-  const question = useConfirmationEnLigne({ question: EDITEUR.abandonner, libelleConfirmer: "Abandonner", confirmer: gestes.abandonnerMonTexte })
-  if (question.ouverte) return question.rendu
+  const { ouverte, rendu, depart, demander } = useConfirmationEnLigne({ question: EDITEUR.abandonner, libelleConfirmer: "Abandonner", confirmer: gestes.abandonnerMonTexte })
+  if (ouverte) return rendu
   return (
-    <Button ref={question.depart} variant="ghost" size="sm" onClick={question.demander}>
+    <Button ref={depart} variant="ghost" size="sm" onClick={demander}>
       Abandonner mon texte
     </Button>
   )

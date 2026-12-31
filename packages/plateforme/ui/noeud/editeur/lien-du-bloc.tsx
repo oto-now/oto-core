@@ -317,9 +317,10 @@ type PanneauDuLienProps = {
 export function PanneauDuLien({ cle, texte, ouvert, liens, idDescription, lien }: PanneauDuLienProps) {
   const gestes = useGestes()
   const formulaire = useFormulaireDuLien(ouvert, liens.cibles)
+  const { libelle, fermer, quitter, rendreLeFocus, perdre } = lien
   const ecrire = (ecrit: Ecrit | { refus: RefusDuLien }) => {
-    if ("refus" in ecrit) return ecrit.refus === "change" ? lien.perdre() : formulaire.setRefus(ecrit.refus)
-    lien.fermer()
+    if ("refus" in ecrit) return ecrit.refus === "change" ? perdre() : formulaire.setRefus(ecrit.refus)
+    fermer()
     gestes.citer(cle, ecrit.texte, ecrit.curseur)
   }
   const appliquer = () => ecrire(avecLeLien(texte, ouvert, formulaire.voulu))
@@ -341,18 +342,18 @@ export function PanneauDuLien({ cle, texte, ouvert, liens, idDescription, lien }
       // Un clic sur le fond du panneau garde le focus dans la rangée : le panneau ne se ferme pas sous le pointeur.
       tabIndex={-1}
       className="oto-pop oto-lien"
-      onBlur={lien.quitter}
+      onBlur={quitter}
       onKeyDown={(evenement) => {
         if (evenement.key !== "Escape") return
         evenement.preventDefault()
-        lien.rendreLeFocus()
+        rendreLeFocus()
       }}
     >
       <p id={idDescription} className="oto-caption">
         {LIEN_DU_BLOC.decrit(texteMontre(ouvert.lu, liens.cibles))}
       </p>
       <Field label={LIEN_DU_BLOC.libelle} error={alerteDu(formulaire.refus, "libelle")}>
-        <Input ref={lien.libelle} size="sm" spellCheck={false} value={formulaire.libelle} onChange={(evenement) => formulaire.setLibelle(evenement.target.value)} onKeyDown={entree} />
+        <Input ref={libelle} size="sm" spellCheck={false} value={formulaire.libelle} onChange={(evenement) => formulaire.setLibelle(evenement.target.value)} onKeyDown={entree} />
       </Field>
       <SegmentedControl label={LIEN_DU_BLOC.destination} options={DESTINATIONS} value={formulaire.vers} onChange={(valeur) => formulaire.setVers(valeur === "web" ? "web" : "page")} />
       {formulaire.vers === "page" ? (

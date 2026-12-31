@@ -309,6 +309,21 @@ describe("CarteDeFil", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("group", { name: "Fils ouverts" })))
   })
 
+  it("should give the focus back to the bin on « Garder », and after a refused deletion, said under the comment", async () => {
+    servir(vue([fil({ comments: [commentaire({ mine: true })] })]), reponse(500, { error: { code: "internal" } }))
+    rendre()
+    const lue = await carte("Fil sur Étape 3 : relance ferme")
+    const poubelle = () => within(lue).getByRole("button", { name: "Supprimer le fil et ses réponses" })
+    fireEvent.click(poubelle())
+    expect(document.activeElement).toBe(within(lue).getByRole("button", { name: "Garder" }))
+    fireEvent.click(within(lue).getByRole("button", { name: "Garder" }))
+    await waitFor(() => expect(document.activeElement).toBe(poubelle()))
+    fireEvent.click(poubelle())
+    fireEvent.click(within(lue).getByRole("button", { name: "Supprimer" }))
+    expect(await within(lue).findByRole("alert")).toBeInTheDocument()
+    await waitFor(() => expect(document.activeElement).toBe(poubelle()))
+  })
+
   it("should say on a thread that the assistant of the person read it and when, and nothing while a comment remains to read", async () => {
     const lu = "2026-11-10T14:00:00.000Z"
     servir(vue([fil({ assistantReadAt: lu }), fil({ id: "f2" })]))

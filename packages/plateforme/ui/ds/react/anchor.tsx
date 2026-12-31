@@ -4,7 +4,7 @@
 // l'ancre, jamais une enveloppe en `display: contents`, que rien ne mesure ; sa ref est fusionnée, ses
 // gestionnaires chaînés avant ceux du flottant ; un texte ou un fragment reçoit une boîte réelle. Tel quel,
 // en TypeScript, pour `DropdownMenu` (`overlays.tsx`), `Popover` et `Tooltip`.
-import { cloneElement, forwardRef, isValidElement, use, type ReactElement, type ReactNode, type Ref } from "react"
+import { forwardRef, isValidElement, use, type ReactElement, type ReactNode, type Ref } from "react"
 import { mergeRefs } from "./outils"
 
 type Proprietes = Record<string, unknown>
@@ -61,12 +61,14 @@ type AncreProps = {
 export const Anchor = forwardRef<HTMLElement, AncreProps>(function Anchor({ children: recu, ...propres }, ref) {
   const children = useDeclencheur(recu)
   if (peutPorterUneAncre(children)) {
-    const suivantes: Proprietes = { ref: mergeRefs(children.props.ref, ref) }
+    const { type: Declencheur, key, props } = children
+    const suivantes: Proprietes = {}
     for (const [cle, valeur] of Object.entries(propres)) {
       // Une valeur absente (`aria-controls` fermé) n'efface pas celle du déclencheur.
-      if (valeur !== undefined) suivantes[cle] = enchainer(children.props[cle], valeur)
+      if (valeur !== undefined) suivantes[cle] = enchainer(props[cle], valeur)
     }
-    return cloneElement(children, suivantes)
+    // Les deux refs se fusionnent quand React attache le nœud, jamais pendant le rendu.
+    return <Declencheur key={key ?? undefined} {...props} {...suivantes} ref={(noeud: HTMLElement | null) => mergeRefs(props.ref, ref)(noeud)} />
   }
   return (
     <span ref={ref} style={{ display: "inline-flex" }} {...propres}>

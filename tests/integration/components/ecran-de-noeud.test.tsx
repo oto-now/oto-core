@@ -262,8 +262,11 @@ describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e
       expect(menu().getAllByRole("menuitem").map((ligne) => ligne.textContent).slice(0, 2)).toEqual(["Historique des versions", "Liens"])
       fireEvent.click(menu().getByRole("menuitem", { name: "Liens" }))
       expect(await screen.findByRole("dialog", { name: "Liens de la page" })).toBeInTheDocument()
+      // Invisible à cette largeur, le bouton « Liens » ne prend pas le focus dans un navigateur ; jsdom le lui donnerait.
+      vi.spyOn(screen.getByRole("button", { name: "Liens, 4 contenus" }), "focus").mockImplementation(() => {})
       fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" })
       await waitFor(() => expect(screen.queryByRole("dialog", { name: "Liens de la page" })).toBeNull())
+      await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("button", { name: "Plus d'actions" })))
       fireEvent.click(screen.getByRole("button", { name: "Plus d'actions" }))
       fireEvent.click(menu().getByRole("menuitem", { name: "Historique des versions" }))
       expect(await screen.findByRole("dialog", { name: "Historique des versions" })).toBeInTheDocument()

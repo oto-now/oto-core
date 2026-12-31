@@ -184,7 +184,7 @@ export function DecisionDeRevue({ table, lignes, total, etats, ancre }: Decision
   const decisions = session.approuvees.length + session.refusees.length + session.sautees.length
   // Calculé au navigateur, après une décision : jamais au rendu du serveur, où la session est vide.
   const resume = decisions > 0 ? resumeDeLaRevue(table, dateCourte(new Date().toISOString()) ?? "", session, { approuver: etats.approuver, refuser: etats.refuser }) : null
-  const envoyer = (decision: Decision) => () => void form.handleSubmit((saisie) => decider(decision, saisie))()
+  const envoyer = (decision: Decision) => void form.handleSubmit((saisie) => decider(decision, saisie))()
   const gestes = ligne && (
     <>
       <InputAffix
@@ -197,10 +197,10 @@ export function DecisionDeRevue({ table, lignes, total, etats, ancre }: Decision
         {...form.register("reason")}
       />
       {/* L'accord n'est pas le premier bouton du clavier : le refus d'abord, l'accord en dernier. */}
-      <Button ref={refuser} variant="secondary" size="sm" disabled={envoi !== null} aria-busy={envoi === "reject" || undefined} onClick={envoyer("reject")}>
+      <Button ref={refuser} variant="secondary" size="sm" disabled={envoi !== null} aria-busy={envoi === "reject" || undefined} onClick={() => envoyer("reject")}>
         {REVUE.refuser(etats.refuser)}
       </Button>
-      <Button ref={approuver} variant="primary" size="sm" disabled={envoi !== null} aria-busy={envoi === "approve" || undefined} onClick={envoyer("approve")}>
+      <Button ref={approuver} variant="primary" size="sm" disabled={envoi !== null} aria-busy={envoi === "approve" || undefined} onClick={() => envoyer("approve")}>
         {REVUE.approuver(etats.approuver)}
       </Button>
     </>
