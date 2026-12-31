@@ -4,8 +4,8 @@
 // `cli/comments-mail.mjs`, la seule) : elle y est mentionnée, un autre a écrit dans un fil où elle a écrit, ou elle gère
 // la page (`managersOf`) et le fil est nouveau ; jamais pour ses seuls commentaires. Seuls les fils ouverts,
 // d'une page hors corbeille qu'elle lit encore (niveau 1, décidé ici par `nodeLevels`, `security-patterns.md § Droits
-// dans le service`). « Non lu » se lit sur sa dernière visite de la page à l'écran (`node_views.last_at`, ses propres
-// lignes) : aucune table. Sans ce module, un fil qui attend une personne ne se voit que sur sa page.
+// dans le service`). « Non lu » se lit sur sa dernière visite de la page à l'écran et sur ce qu'elle a marqué
+// (`unseenBy`, `person-reads.ts`). Sans ce module, un fil qui attend une personne ne se voit que sur sa page.
 import { managersOf, recipientsOf } from "../../cli/comments-mail.mjs"
 import { HOME_COMMENT_EXCERPT_CHARS, HOME_COMMENTS_SHOWN, type HomeComments } from "../../schemas/accueil"
 import { ACCESS_LEVELS, nodeLevels } from "../access"
@@ -15,6 +15,7 @@ import type { Identity } from "../identity"
 import { cut } from "../journal"
 import { memberNames } from "../nodes/view"
 import { assistantReadAt, writtenAfter, writtenAt } from "./assistant-reads"
+import { unseenBy } from "./person-reads"
 
 /** Fils lus au plus, les plus récemment ouverts, avant la règle et le filtre de lecture. */
 const FOLLOWED_THREADS = 200
@@ -45,12 +46,12 @@ export function concerns(person: string, thread: RuledThread): boolean {
   )
 }
 
-/** Un fil tel que la règle le lit, chaque commentaire marqué `unseen` quand il suit la dernière visite de la page par la personne. */
+/** Un fil tel que la règle le lit, chaque commentaire marqué `unseen` quand la personne ne l'a pas vu (`unseenBy`). */
 export type SeenThread = Omit<RuledThread, "comments"> & { comments: readonly (RuledComment & { unseen: boolean })[] }
 
 /**
- * Le fil ouvert est-il non lu pour `person` ? Il lui est destiné (`concerns`) et un commentaire d'un autre suit sa
- * dernière visite de la page : la règle de l'accueil (`homeCommentsOf`), que l'écran d'une page lit aussi
+ * Le fil ouvert est-il non lu pour `person` ? Il lui est destiné (`concerns`) et un commentaire d'un autre
+ * n'a pas été vu : la règle de l'accueil (`homeCommentsOf`), que l'écran d'une page lit aussi
  * (`listComments`, `threads.ts`).
  */
 export function unreadBy(person: string, thread: SeenThread): boolean {
@@ -58,17 +59,17 @@ export function unreadBy(person: string, thread: SeenThread): boolean {
 }
 
 /**
- * Un commentaire d'un autre dans un fil destiné à la personne : `unseen`, il suit sa dernière visite de la page à
- * l'écran (ou elle ne l'a jamais visitée) ; `fresh`, il suit la borne demandée.
+ * Un commentaire d'un autre dans un fil destiné à la personne : `unseen`, elle ne l'a pas vu (`unseenBy`) ;
+ * `fresh`, il suit la borne demandée.
  */
 export type OtherComment = { author: string | null; viaAssistant: boolean; text: string; at: string; unseen: boolean; fresh: boolean }
 
 /**
  * Un fil ouvert destiné à la personne, sur une page qu'elle lit : les commentaires des autres, du plus ancien au plus
- * récent ; `assistantReadAt` : quand son assistant les a tous reçus, nul s'il lui en reste un à lire ; `awaiting` : le
+ * récent ; `writtenAt` : la dernière écriture du fil, celle qu'une marque « lu » porte ; `assistantReadAt` : quand son assistant les a tous reçus, nul s'il lui en reste un à lire ; `awaiting` : le
  * dernier commentaire est d'un autre, ni d'elle ni de son assistant.
  */
-export type FollowedThread = { id: string; node: { id: string; path: string; kind: string; title: string }; others: OtherComment[]; assistantReadAt: string | null; awaiting: boolean }
+export type FollowedThread = { id: string; node: { id: string; path: string; kind: string; title: string }; others: OtherComment[]; writtenAt: string; assistantReadAt: string | null; awaiting: boolean }
 
 type Row = {
   thread_id: string
@@ -88,6 +89,7 @@ type Row = {
   at: string
   unseen: boolean
   fresh: boolean
+  written_at: string
   assistant_read_at: string | null
   capped: boolean
 }
@@ -133,13 +135,14 @@ export async function readFollowed(db: PlatformDb, identity: Identity, since: st
     )
     select f.id as thread_id, f.created_by as thread_author, f.node_id, f.path, f.kind, f.title, f.owner_kind, f.owner_user, f.led, f.full_access,
            c.author, c.mentions::text[] as mentions, c.text, c.via_assistant, to_json(c.created_at) #>> '{}' as at,
-           (f.seen_at is null or c.created_at > f.seen_at) as unseen,
+           ${unseenBy(sql, "f")} as unseen, to_json(max(${writtenAt(sql, "c")}) over (partition by f.id)) #>> '{}' as written_at,
            coalesce(c.created_at > ${since}::text::timestamptz, false) as fresh,
            case when ${writtenAt(sql, "c")} <= r.last_comment_at then to_json(r.read_at) #>> '{}' end as assistant_read_at,
            (select count(*) from followed) >= ${within.limit} as capped
       from followed f
       join platform.comments c on c.thread_id = f.id
       left join platform.comment_assistant_reads r on r.thread_id = f.id and r.user_id = ${me}
+      left join platform.comment_reads m on m.thread_id = f.id and m.user_id = ${me}
      order by c.created_at, c.id`)
   const capped = rows[0]?.capped ?? false
   const byThread = new Map<string, Row[]>()
@@ -169,6 +172,7 @@ export async function readFollowed(db: PlatformDb, identity: Identity, since: st
       others: comments
         .filter((comment) => comment.author !== me)
         .map((comment) => ({ author: comment.author, viaAssistant: comment.via_assistant, text: comment.text, at: comment.at, unseen: comment.unseen, fresh: comment.fresh })),
+      writtenAt: comments[0].written_at,
       assistantReadAt: assistantReadAt(me, comments),
       awaiting: comments[comments.length - 1].author !== me,
     }))
@@ -184,7 +188,7 @@ export async function followedThreads(db: PlatformDb, identity: Identity, since:
  * Le bloc de l'accueil, sur des fils déjà lus : les non lus d'abord, puis du dernier commentaire d'un autre le plus
  * récent au plus ancien (à date égale, par identifiant), `HOME_COMMENTS_SHOWN` au plus, et combien restent. Chaque
  * ligne dit le dernier commentaire d'un autre : son auteur par `nameOf`, son extrait (blancs réduits, coupé par `cut`).
- * Un fil sans commentaire d'un autre n'a pas de ligne.
+ * Un fil sans commentaire d'un autre n'a pas de ligne. `unread` : tous les non lus, ceux qui restent compris.
  */
 export function homeCommentsOf(threads: readonly FollowedThread[], nameOf: (userId: string) => string | undefined): HomeComments {
   const lines = threads.flatMap((thread) => {
@@ -200,18 +204,23 @@ export function homeCommentsOf(threads: readonly FollowedThread[], nameOf: (user
         excerpt: cut(last.text.replace(/\s+/g, " ").trim(), HOME_COMMENT_EXCERPT_CHARS),
         at: last.at,
         unread: thread.others.some((comment) => comment.unseen),
+        writtenAt: thread.writtenAt,
         assistantReadAt: thread.assistantReadAt,
       },
     ]
   })
   lines.sort((a, b) => Number(b.unread) - Number(a.unread) || Date.parse(b.at) - Date.parse(a.at) || a.id.localeCompare(b.id))
-  return { threads: lines.slice(0, HOME_COMMENTS_SHOWN), more: Math.max(lines.length - HOME_COMMENTS_SHOWN, 0) }
+  return {
+    threads: lines.slice(0, HOME_COMMENTS_SHOWN),
+    more: Math.max(lines.length - HOME_COMMENTS_SHOWN, 0),
+    unread: lines.filter((line) => line.unread).map((line) => ({ thread: line.id, upTo: line.writtenAt })),
+  }
 }
 
 /** Le bloc « Commentaires » de l'accueil : les fils ouverts destinés à l'appelant (`followedThreads`), lus ou non. */
 export async function homeComments(db: PlatformDb, identity: Identity): Promise<HomeComments> {
   const threads = await followedThreads(db, identity, null)
-  if (threads.length === 0) return { threads: [], more: 0 }
+  if (threads.length === 0) return { threads: [], more: 0, unread: [] }
   const names = await memberNames(db, identity.org.id)
   return homeCommentsOf(threads, (userId) => names.get(userId))
 }

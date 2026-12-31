@@ -157,6 +157,7 @@ const RESERVED: Record<string, string> = {
   "platform.comment_digest_members(uuid[],uuid[])": "read for the scheduled task only: the address, name and last email of members (comments notify)",
   "platform.comment_digest_readers(uuid[],uuid[])": "read for the scheduled task only: who still reads which page (comments notify)",
   "platform.comment_digest_assistant_reads(uuid[])": "read for the scheduled task only: whose assistant has read which comment (comments notify)",
+  "platform.comment_digest_person_reads(uuid[])": "read for the scheduled task only: who marked which comment as read (comments notify)",
   "platform.comment_digest_orgs(uuid[])": "read for the scheduled task only: the name, logo and addresses of organisations (comments notify)",
   "platform.comment_digest_claim(uuid,uuid,timestamp with time zone,timestamp with time zone)": "the hour of the email, decided by the scheduled task",
   "platform.comment_digest_failed(uuid,uuid,timestamp with time zone,timestamp with time zone,text,integer)": "the failure of the relay, seen by the scheduled task",
@@ -171,6 +172,7 @@ const UPDATED_BY_AUTHENTICATED: Record<string, string[]> = {
   comment_threads: ["status", "resolved_by", "resolved_at"],
   // Ce que l'assistant de l'appelant a lu d'un fil : sa seule ligne (`20261229193100`).
   comment_assistant_reads: ["last_comment_at", "read_at"],
+  comment_reads: ["read_through", "marked_at"],
   comments: ["text", "mentions", "edited_at", "to_assistant"],
   connector_activations: ["org_id", "connector", "state", "activated_by", "closed_by", "created_at", "updated_at"],
   ctx: ["contexts"],

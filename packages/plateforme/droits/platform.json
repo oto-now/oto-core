@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261230233100_v6_0_0",
+  "derniere_migration": "20261231100000_platform_commentaires_marques_lus",
   "roles": [
     "PUBLIC",
     "anon",
@@ -178,6 +178,23 @@
     },
     "platform.comment_mails": {
       "authenticated": ["SELECT"]
+    },
+    "platform.comment_reads": {
+      "authenticated": ["SELECT"],
+      "colonnes": {
+        "authenticated": {
+          "INSERT": [
+            "org_id",
+            "read_through",
+            "thread_id",
+            "user_id"
+          ],
+          "UPDATE": [
+            "marked_at",
+            "read_through"
+          ]
+        }
+      }
     },
     "platform.comment_threads": {
       "authenticated": ["DELETE", "SELECT"],
@@ -841,6 +858,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.comment_digest_pending()": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.comment_digest_person_reads(uuid[])": {
       "platform_server": ["EXECUTE"]
     },
     "platform.comment_digest_readers(uuid[],uuid[])": {

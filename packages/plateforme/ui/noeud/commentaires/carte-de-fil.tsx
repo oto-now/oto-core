@@ -9,13 +9,15 @@
 import { useEffect, useRef, useState } from "react"
 import { ArrowCounterClockwise } from "@phosphor-icons/react/dist/csr/ArrowCounterClockwise"
 import { Check } from "@phosphor-icons/react/dist/csr/Check"
+import { EnvelopeSimple } from "@phosphor-icons/react/dist/csr/EnvelopeSimple"
+import { EnvelopeSimpleOpen } from "@phosphor-icons/react/dist/csr/EnvelopeSimpleOpen"
 import type { CommentThreadView } from "../../../schemas/comments"
 import { messageDErreur } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Badge, Button, IconButton } from "../../ds/react/primitives"
 import { Tooltip } from "../../ds/react/tooltip"
 import { dateEtHeureLisibles, ilYA } from "../../format/dates"
-import { changerLEtatDuFil, envoyerUnCommentaire } from "./api"
+import { changerLEtatDuFil, envoyerUnCommentaire, marquerLesFils } from "./api"
 import { ChampDeCommentaire } from "./champ-de-commentaire"
 import { CommentaireDuFil } from "./commentaire-du-fil"
 import { FOCUS, useFocusDemande, type Commentaires } from "./contexte"
@@ -48,6 +50,7 @@ function AncreDuFil({ fil, aller }: { fil: CommentThreadView; aller: () => void 
           {fil.section ?? FIL.debutDeLaPage}
         </button>
       )}
+      {fil.unread && <Badge tone="review">{FIL.nonLu}</Badge>}
       {fil.anchor === "changed" && <Etiquette texte={FIL.modifieDepuis} aide={FIL.modifieDepuisAide} ton="review" />}
       {fil.anchor === "deleted" && <Etiquette texte={FIL.supprime} aide={FIL.supprimeAide} ton="review" />}
     </div>
@@ -62,6 +65,19 @@ function EtatDuFil({ fil, envoi, changer }: { fil: CommentThreadView; envoi: boo
     <Tooltip content={aide} side="left">
       <IconButton label={ouvert ? FIL.resoudre : FIL.rouvrir} variant="secondary" className="oto-fil-etat" aria-disabled={!fil.canResolve || envoi || undefined} aria-busy={envoi || undefined} onClick={changer}>
         <Icon as={ouvert ? Check : ArrowCounterClockwise} size="md" />
+      </IconButton>
+    </Tooltip>
+  )
+}
+
+/** Marquer le fil comme lu sans quitter la page, ou de nouveau comme non lu ; seulement s'il est destiné à la personne. */
+function MarqueDuFil({ fil, envoi, marquer }: { fil: CommentThreadView; envoi: boolean; marquer: () => void }) {
+  if (!fil.followed || !fil.comments.some((commentaire) => !commentaire.mine)) return null
+  const libelle = fil.unread ? FIL.marquerLu : FIL.marquerNonLu
+  return (
+    <Tooltip content={libelle} side="left">
+      <IconButton label={libelle} variant="secondary" className="oto-fil-etat" aria-disabled={envoi || undefined} aria-busy={envoi || undefined} onClick={marquer}>
+        <Icon as={fil.unread ? EnvelopeSimpleOpen : EnvelopeSimple} size="md" />
       </IconButton>
     </Tooltip>
   )
@@ -126,6 +142,19 @@ export function CarteDeFil({ fil, commentaires }: { fil: CommentThreadView; comm
     commentaires.activer(fil.id)
     commentaires.adopter(reponse.data.thread, FOCUS.fil(fil.id))
   }
+  const marquer = async () => {
+    if (envoi) return
+    setEnvoi(true)
+    setErreur(null)
+    const lu = fil.unread
+    const reponse = await marquerLesFils(lu ? { read: true, threads: [{ thread: fil.id, upTo: fil.writtenAt }] } : { read: false, threads: [{ thread: fil.id }] })
+    setEnvoi(false)
+    if (reponse.erreur) {
+      setErreur(messageDErreur(reponse.erreur))
+      return
+    }
+    commentaires.marquer([fil.id], !lu)
+  }
   const fermerLaReponse = () => {
     rendreARepondre.current = true
     setRepond(false)
@@ -147,7 +176,10 @@ export function CarteDeFil({ fil, commentaires }: { fil: CommentThreadView; comm
     <article ref={carte} tabIndex={-1} className="oto-fil" data-fil={fil.id} aria-label={FIL.nom(lieuDuFil(fil))} data-actif={commentaires.actif === fil.id ? "" : undefined}>
       <header className="oto-fil-tete">
         <AncreDuFil fil={fil} aller={() => commentaires.ouvrirLeFil(fil.id, false)} />
-        <EtatDuFil fil={fil} envoi={envoi && !repond} changer={() => void changerLEtat()} />
+        <div className="oto-fil-gestes">
+          <MarqueDuFil fil={fil} envoi={envoi && !repond} marquer={() => void marquer()} />
+          <EtatDuFil fil={fil} envoi={envoi && !repond} changer={() => void changerLEtat()} />
+        </div>
       </header>
       {fil.quote !== null && <blockquote className="oto-fil-citation">{FIL.citation(fil.quote)}</blockquote>}
       <CommentairesDuFil fil={fil} commentaires={commentaires} />

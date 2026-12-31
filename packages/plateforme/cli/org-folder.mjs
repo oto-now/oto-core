@@ -44,8 +44,8 @@ const ownJournalNote = (member) =>
 /** Dans l'archive d'une personne : ses favoris et ce que son assistant a lu, et ce qui n'y est pas. @param {boolean} member */
 const ownListsNote = (member) =>
   member
-    ? `\`${tableFile('node_favorites')}\` et \`${tableFile('comment_assistant_reads')}\` portent vos favoris et ce que votre assistant a lu des commentaires, avec l’adresse et le titre de chaque contenu. Seuls y sont les contenus que vous lisez encore à la date de l’export, hors corbeille ; l’adresse d’un contenu qui n’est pas à vous ne dit que des dossiers que vous lisez. Ces deux fichiers sont là pour être lus : aucun import ne les reprend.`
-    : 'Vous n’êtes plus membre de l’organisation : vos favoris, et ce que votre assistant avait lu des commentaires, ont été effacés à votre départ.'
+    ? `\`${tableFile('node_favorites')}\`, \`${tableFile('comment_reads')}\` et \`${tableFile('comment_assistant_reads')}\` portent vos favoris, les fils de commentaires que vous avez marqués lus ou non lus, et ce que votre assistant a lu des commentaires, avec l’adresse et le titre de chaque contenu. Seuls y sont les contenus que vous lisez encore à la date de l’export, hors corbeille ; l’adresse d’un contenu qui n’est pas à vous ne dit que des dossiers que vous lisez. Ces trois fichiers sont là pour être lus : aucun import ne les reprend.`
+    : 'Vous n’êtes plus membre de l’organisation : vos favoris, les fils que vous aviez marqués, et ce que votre assistant avait lu des commentaires, ont été effacés à votre départ.'
 
 const USAGE_NOTE =
   'Le relevé de consommation nomme, pour chaque appel, la personne, le connecteur, la fonction et la date. Il ne dit ni le destinataire ni le contenu. Seuls y sont les appels servis par une clé de l’instance et comptés, avec l’unité, la quantité et l’état. Il ne porte aucun montant : vos factures se téléchargent à part. Un appel encore en cours n’a pas de quantité ; un compte personnel n’y est pas désigné.'
@@ -159,6 +159,7 @@ export const ABOUT = {
   node_views: 'les consultations : le total par page et par jour, si trois personnes au moins l’ont lue ce jour-là, sans dire qui',
   node_favorites: 'vos favoris : les contenus que vous avez placés en tête de votre menu, visibles de vous seul',
   comment_assistant_reads: 'ce que votre assistant a lu des commentaires : le fil, la page et les dates, visibles de vous seul',
+  comment_reads: 'les fils de commentaires que vous avez marqués lus ou non lus : le fil, la page et les dates, visibles de vous seul',
   journal: 'le journal des appels, aussi loin que le service le garde, sans les réponses reçues',
 }
 

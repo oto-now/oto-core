@@ -34,8 +34,9 @@ import { memberNames, ownerOf, teamOf } from "../nodes/view"
 import type { InOperation } from "../rules"
 import type { Tx } from "../sql"
 import { assistantReadAt, writtenAt } from "./assistant-reads"
-import { unreadBy } from "./followed"
+import { concerns, unreadBy } from "./followed"
 import { addressesAssistant, readersOf, readMentions } from "./mentions"
+import { unseenBy } from "./person-reads"
 
 /** D'où vient un commentaire écrit : l'écran (API du paquet), ou l'assistant de son auteur (fonction de `call`). */
 export type CommentOrigin = "screen" | "assistant"
@@ -67,8 +68,10 @@ type CommentRow = {
   edited_at: string | null
   to_assistant: boolean
   via_assistant: boolean
-  /** Le commentaire suit la dernière visite de la page par l'appelant (`node_views.last_at`), ou il ne l'a jamais visitée. */
+  /** L'appelant n'a pas vu ce commentaire (`unseenBy`). */
   unseen: boolean
+  /** La dernière écriture du fil (la même valeur sur chacun de ses commentaires). */
+  written_at: string
   /** Quand l'assistant de l'appelant a reçu ce commentaire tel qu'il est écrit (`comment_assistant_reads`), nul sinon. */
   assistant_read_at: string | null
   /** Les faits de `managersOf` pour l'appelant (la même valeur sur chaque ligne) : le propriétaire effectif de la page, s'il mène son équipe, s'il y a l'Accès complet. */
@@ -150,8 +153,8 @@ export async function reachedThread({ db, sql }: InOperation, identity: Identity
 /**
  * Les fils tels que l'appelant les lit, dans l'ordre servi : leurs commentaires du plus ancien au plus récent, le nom de
  * chaque auteur, la section et l'état du passage sur les blocs publiés (lus seulement si un fil commente un bloc), ce
- * que l'appelant peut faire, et s'il est non lu pour lui (`unreadBy`, la règle de l'accueil, sur sa dernière visite de
- * la page lue dans la même requête que les commentaires).
+ * que l'appelant peut faire, et s'il est non lu pour lui (`unreadBy`, la règle de l'accueil, sur ce qu'il en a vu, lu
+ * dans la même requête que les commentaires).
  */
 export async function threadViews({ db, sql }: InOperation, identity: Identity, node: CommentedNode, rows: readonly ThreadRow[]): Promise<CommentThreadView[]> {
   if (rows.length === 0) return []
@@ -161,11 +164,12 @@ export async function threadViews({ db, sql }: InOperation, identity: Identity, 
   const [comments, names, blocks] = await Promise.all([
     sql<CommentRow[]>`
       select c.id, c.thread_id, c.author, c.text, c.mentions::text[] as mentions, to_json(c.created_at) as created_at, to_json(c.edited_at) as edited_at,
-             c.to_assistant, c.via_assistant, (s.seen_at is null or c.created_at > s.seen_at) as unseen,
+             c.to_assistant, c.via_assistant, ${unseenBy(sql, "s")} as unseen, to_json(max(${writtenAt(sql, "c")}) over (partition by c.thread_id)) as written_at,
              case when ${writtenAt(sql, "c")} <= r.last_comment_at then to_json(r.read_at) end as assistant_read_at,
              l.owner_kind, l.owner_user, coalesce(l.led, false) as led, coalesce(fa.full_access, false) as full_access
         from platform.comments c
         left join platform.comment_assistant_reads r on r.thread_id = c.thread_id and r.user_id = ${me}
+        left join platform.comment_reads m on m.thread_id = c.thread_id and m.user_id = ${me}
         left join lateral (select max(v.last_at) as seen_at from platform.node_views v where v.org_id = ${identity.org.id} and v.node_id = ${node.id} and v.user_id = ${me}) s on true
         left join lateral (select o.owner_kind, o.owner_user_id::text as owner_user, o.owner_kind = 'team' and o.owner_team_id = any(${led}::uuid[]) as led from platform.node_owner(${node.id}) o) l on true
         left join lateral (select exists (select 1 from platform.nodes n join platform.nodes a on a.org_id = n.org_id and a.lpath operator(extensions.@>) n.lpath
@@ -210,6 +214,7 @@ export async function threadViews({ db, sql }: InOperation, identity: Identity, 
       const managers = facts
         ? managersOf({ ownerKind: facts.owner_kind, ownerUser: facts.owner_user, admins: identity.member.role === "admin" ? [me] : [], teamLeads: facts.led ? [me] : [], fullAccess: facts.full_access ? [me] : [] })
         : []
+      const seen = { author: row.created_by, managers, comments: ruled }
       return {
         id: row.id,
         status,
@@ -222,7 +227,9 @@ export async function threadViews({ db, sql }: InOperation, identity: Identity, 
         resolvedAt: row.resolved_at,
         createdAt: row.created_at,
         waitingAssistant: waitingAssistant(status, comments),
-        unread: status === "open" && unreadBy(me, { author: row.created_by, managers, comments: ruled }),
+        unread: status === "open" && unreadBy(me, seen),
+        followed: status === "open" && concerns(me, seen),
+        writtenAt: facts?.written_at ?? row.created_at,
         assistantReadAt: assistantReadAt(me, ruled),
         comments,
       }
@@ -238,7 +245,7 @@ export async function threadView(operation: InOperation, identity: Identity, nod
 }
 
 /** L'équipe du journal d'une mutation (H07) : celle qui possède le nœud commenté. */
-export async function journalTeam(db: PlatformDb, node: CommentedNode): Promise<string | null> {
+export async function journalTeam(db: PlatformDb, node: Pick<CommentedNode, "id">): Promise<string | null> {
   return teamOf(await ownerOf(db, node.id))
 }
 

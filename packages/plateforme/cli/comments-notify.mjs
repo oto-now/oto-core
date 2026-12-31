@@ -59,11 +59,11 @@ async function pendingByPerson(session) {
 }
 
 /**
- * Ce que l'envoi lit de plus, en quatre requêtes pour toutes les personnes : les membres (email ; son nom de profil, sinon
+ * Ce que l'envoi lit de plus, en cinq requêtes pour toutes les personnes : les membres (email ; son nom de profil, sinon
  * de compte, nul sinon, « Un membre » dans l'email, à la différence de `platform.member_directory`, qui retombe sur le
  * début de l'email ; dernier email), qui lit encore quelle page (`platform.node_level_of`, le niveau que la RLS des
  * commentaires applique : 1 au moins), de qui l'assistant a lu quel commentaire tel qu'il est écrit
- * (`comment_assistant_reads`), et chaque organisation (nom, logo, adresses).
+ * (`comment_assistant_reads`), qui l'a marqué lu elle-même (`comment_reads`), et chaque organisation (nom, logo, adresses).
  * @param {Session} session
  * @param {{ orgId: string, userId: string, comments: any[] }[]} people
  */
@@ -73,11 +73,12 @@ async function readFacts(session, people) {
   const personIds = [...new Set([...people.map((person) => person.userId), ...authors])]
   const pairs = [...new Set(people.flatMap((person) => person.comments.map((comment) => `${comment.node_id}:${person.userId}`)))].map((pair) => pair.split(':'))
   const commentIds = [...new Set(people.flatMap((person) => person.comments.map((comment) => comment.id)))]
-  const [members, reading, assistantReading, orgs] = await session((sql) =>
+  const [members, reading, assistantReading, personReading, orgs] = await session((sql) =>
     Promise.all([
       sql`select * from platform.comment_digest_members(${orgIds}::uuid[], ${personIds}::uuid[])`,
       sql`select * from platform.comment_digest_readers(${pairs.map(([nodeId]) => nodeId)}::uuid[], ${pairs.map(([, userId]) => userId)}::uuid[])`,
       sql`select * from platform.comment_digest_assistant_reads(${commentIds}::uuid[])`,
+      sql`select * from platform.comment_digest_person_reads(${commentIds}::uuid[])`,
       sql`select * from platform.comment_digest_orgs(${orgIds}::uuid[])`,
     ]),
   )
@@ -85,6 +86,7 @@ async function readFacts(session, people) {
     members: new Map(members.map((member) => [`${member.org_id}:${member.user_id}`, member])),
     reads: new Set(reading.map((row) => `${row.node_id}:${row.user_id}`)),
     assistantReads: new Set(assistantReading.map((row) => `${row.comment_id}:${row.user_id}`)),
+    personReads: new Set(personReading.map((row) => `${row.comment_id}:${row.user_id}`)),
     orgs: new Map(orgs.map((org) => [org.id, org])),
   }
 }
@@ -138,8 +140,8 @@ async function markSent(session, { orgId, userId }, commentIds, now) {
 }
 
 /**
- * Le service : un passage. Pour chaque personne qui a des commentaires à recevoir, lisibles par elle aujourd'hui, que son
- * assistant n'a pas lus ou qui la mentionnent, et dont l'heure est passée : un email, puis ses commentaires marqués. Rend le compte du passage ; un échec d'envoi est
+ * Le service : un passage. Pour chaque personne qui a des commentaires à recevoir, lisibles par elle aujourd'hui, qu'elle
+ * n'a pas marqués lus, que son assistant n'a pas lus ou qui la mentionnent, et dont l'heure est passée : un email, puis ses commentaires marqués. Rend le compte du passage ; un échec d'envoi est
  * compté et nommé sur `printError`, jamais levé. `session` : la transaction de chaque geste (`taskSession`) ; `send` :
  * l'envoi par le relais, ou un transport de capture ; `styles` : l'habillage aux couleurs de l'hôte (`mailStyles`), le
  * neutre sans lui.
@@ -151,13 +153,14 @@ export async function notifyComments({ session, send, now, printError, styles })
   const report = { mails: 0, comments: 0, failures: 0 }
   const people = [...(await pendingByPerson(session)).values()]
   if (people.length === 0) return report
-  const { members, reads, assistantReads, orgs } = await readFacts(session, people)
+  const { members, reads, assistantReads, personReads, orgs } = await readFacts(session, people)
   const withoutAddress = new Set()
   for (const person of people) {
     const member = members.get(`${person.orgId}:${person.userId}`)
     const org = orgs.get(person.orgId)
-    // Ce que son assistant a lu ne part pas ; une mention directe part toujours.
-    const told = (/** @type {any} */ comment) => assistantReads.has(`${comment.id}:${person.userId}`) && !comment.mentions.includes(person.userId)
+    // Ce qu'elle a marqué lu ne part pas ; ce que son assistant a lu non plus, sauf une mention directe.
+    const told = (/** @type {any} */ comment) =>
+      personReads.has(`${comment.id}:${person.userId}`) || (assistantReads.has(`${comment.id}:${person.userId}`) && !comment.mentions.includes(person.userId))
     const readable = person.comments.filter((comment) => reads.has(`${comment.node_id}:${person.userId}`) && !told(comment))
     if (!member?.email || !org || readable.length === 0 || !isDue(member.sent_at, now)) continue
     const origin = linkOrigin(org.hosts)

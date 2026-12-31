@@ -51,6 +51,8 @@ function fil(propres: Partial<CommentThreadView> = {}): CommentThreadView {
     createdAt: "2026-11-10T09:00:00.000Z",
     waitingAssistant: false,
     unread: false,
+    followed: true,
+    writtenAt: "2026-11-10T09:00:00.123456+00:00",
     assistantReadAt: null,
     comments: [commentaire()],
     ...propres,
@@ -223,6 +225,38 @@ describe("CarteDeFil", () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("group", { name: "Fils ouverts" })))
     fireEvent.click(screen.getByRole("tab", { name: "Résolus 1" }))
     expect(within(await carte("Fil sur Étape 3 : relance ferme")).getByRole("button", { name: "Rouvrir le fil" })).toBeInTheDocument()
+  })
+
+  it("should mark a thread read then unread from its card, up to the last writing shown, and offer it only on a thread meant for the person", async () => {
+    const lu = () => reponse(200, { data: { read: true, threads: [] } })
+    servir(vue([fil({ unread: true }), fil({ id: "f2", section: "Autre", followed: false })]), lu(), lu())
+    rendre()
+    const lue = await carte("Fil sur Étape 3 : relance ferme")
+    expect(within(lue).getByText("Non lu")).toBeInTheDocument()
+    fireEvent.click(within(lue).getByRole("button", { name: "Marquer comme lu" }))
+    fireEvent.click(await within(lue).findByRole("button", { name: "Marquer comme non lu" }))
+    expect(await within(lue).findByRole("button", { name: "Marquer comme lu" })).toBeInTheDocument()
+    const adresse = "/api/platform/comment-threads/read"
+    const thread = fil().id
+    expect(ecritures()).toEqual([
+      { methode: "POST", adresse, corps: { read: true, threads: [{ thread, upTo: fil().writtenAt }] } },
+      { methode: "POST", adresse, corps: { read: false, threads: [{ thread }] } },
+    ])
+    expect(within(await carte("Fil sur Autre")).queryByRole("button", { name: /^Marquer/ })).toBeNull()
+  })
+
+  it("should mark every unread thread of the page at once, and keep them unread with the reason when it fails", async () => {
+    const deux = [fil({ unread: true }), fil({ id: "f2", section: "Autre", unread: true })]
+    servir(vue(deux), reponse(500, { error: { code: "internal" } }), reponse(200, { data: { read: true, threads: deux.map((un) => un.id) } }))
+    rendre()
+    await carte("Fil sur Autre")
+    fireEvent.click(screen.getByRole("button", { name: "Tout marquer comme lu" }))
+    expect(await screen.findByRole("alert")).toBeInTheDocument()
+    expect(screen.getAllByText("Non lu")).toHaveLength(2)
+    fireEvent.click(screen.getByRole("button", { name: "Tout marquer comme lu" }))
+    await waitFor(() => expect(screen.queryByText("Non lu")).toBeNull())
+    expect(screen.queryByRole("button", { name: "Tout marquer comme lu" })).toBeNull()
+    expect(boutonDesCommentaires()).not.toHaveAttribute("data-non-lu")
   })
 
   it("should keep the check inert for who cannot resolve, say why, and send nothing when clicked", async () => {
