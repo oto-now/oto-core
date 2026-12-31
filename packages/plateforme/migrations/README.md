@@ -1178,6 +1178,10 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   quatre et à cinq paramètres de `link_hosted_account`, gardées pour les paquets d'avant ; celle à six reste, inchangée.
   Aucune ligne lue ni écrite. Un paquet d'avant la 3.6.0 ne lie plus de compte sur cette base. 5 s d'attente d'un verrou
   au plus. Rollback dans le fichier.
+- `20261231120000_platform_texte_de_l_espace_prive.sql` (non publiée) : le résumé d'un espace privé et celui de son Contexte ne
+  disent plus « vous seul ». `ensure_private_space` re-versionnée (même signature, mêmes privilèges), et les résumés restés mot
+  pour mot l'ancien texte, brouillons compris ; aucune date ne bouge. Indépendante du paquet, avant comme après. Rollback dans
+  le fichier.
 
 ## Installer sur un hôte neuf
 
