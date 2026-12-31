@@ -1486,7 +1486,9 @@ encore ouvert.
 6. Réglez chaque ligne « à revoir à la main », par les gestes ci-dessous, sur la connexion d'administration, chacun dans une
    transaction. Relancez l'étape 3 : une ligne réglée disparaît ; une ligne que vous laissez ainsi s'acquitte par
    `--reviewed <n°>`. Recommencez jusqu'à « 0 refusé, 0 à revoir à la main », code 0 avec `--yes`.
-7. Demandez aux administrateurs les réglages changés depuis la sauvegarde : la liste ne les porte pas tous. Puis
+7. La liste ne porte pas les connecteurs refermés, les applications privées retirées, les domaines retirés, les droits
+   de l'équipe raccourcis ni les blocages : vérifiez-les avant de rouvrir.
+   Demandez aux administrateurs les réglages changés depuis la sauvegarde : la liste ne les porte pas tous. Puis
    `journal purge` et `transit purge`, et rouvrez, tâches planifiées comprises. Les lignes de tableau, commentaires et
    fichiers supprimés un par un depuis la sauvegarde sont revenus sans être nommés : prévenez les administrateurs des
    organisations concernées, pour qu'ils les suppriment de nouveau.
