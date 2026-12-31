@@ -110,9 +110,9 @@ describe("écran d'un Contexte (AC10 ; refonte #217)", () => {
   it.each([
     ["contexte", "Ce que votre assistant IA (Claude, ChatGPT, Mistral…), comme celui de chaque membre de l'organisation, lit à chaque conversation."],
     // Le `handle` de la personne : son propre Contexte Perso lui est servi.
-    ["private/lea/contexte", "Ce que votre assistant IA (Claude, ChatGPT, Mistral…) suit pour vous ; vous seul le recevez."],
+    ["private/lea/contexte", "Ce que votre assistant IA (Claude, ChatGPT, Mistral…) suit pour vous."],
     // Le Contexte Perso d'une autre personne, qu'elle a partagé : servi à elle seule (HN-E05S04-22).
-    ["private/marc/contexte", "Ce que l'assistant de la personne de cet espace lit à chaque conversation ; elle seule le reçoit."],
+    ["private/marc/contexte", "Ce que l'assistant de la personne de cet espace lit à chaque conversation."],
   ])("should say in one sentence who receives %s", (chemin, phrase) => {
     monterLesAnnexes({ cheminCourant: chemin })
     expect(screen.getByText(phrase)).toHaveClass("oto-body")
@@ -132,7 +132,7 @@ describe("écran d'un Contexte (AC10 ; refonte #217)", () => {
     Object.defineProperty(navigator, "clipboard", { value: { writeText: ecrire }, configurable: true })
     const REPRISE = "Range mes préférences actuelles dans mes instructions Oto, sans doublon"
     monterLesAnnexes({ cheminCourant: "private/lea/contexte" })
-    expect(screen.getByText("Ce que votre assistant IA (Claude, ChatGPT, Mistral…) suit pour vous ; vous seul le recevez.")).toBeInTheDocument()
+    expect(screen.getByText("Ce que votre assistant IA (Claude, ChatGPT, Mistral…) suit pour vous.")).toBeInTheDocument()
     expect(screen.queryByText(REPRISE)).toBeNull()
     expect(screen.queryByRole("button", { name: "Copier la phrase de reprise" })).toBeNull()
     cleanup()

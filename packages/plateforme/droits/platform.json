@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261231100000_platform_commentaires_marques_lus",
+  "derniere_migration": "20261231103000_platform_texte_de_l_espace_prive",
   "roles": [
     "PUBLIC",
     "anon",
