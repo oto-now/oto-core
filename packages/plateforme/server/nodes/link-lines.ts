@@ -18,7 +18,7 @@ import type { Tx } from "../sql"
 import { formatCount } from "./document"
 import { LINKS_SHOWN } from "./limits"
 import { resolveTargets, targetKey, type LinkTarget, type TargetResolution } from "./link-resolution"
-import { sourcesHeader } from "./source-lines"
+import { sourcesFields, sourcesHeader } from "./source-lines"
 import { citedByPage, readableSources } from "./sources"
 import { kindOf } from "./view"
 
@@ -92,16 +92,16 @@ type Incoming = { linking: string[]; citing: string[] }
 
 /**
  * Les pages dont un lien mène à un nœud (AC4, AC5, AC10) : liens dont la cible est le nœud, ou nulle et écrite vers son
- * chemin ou l'un de ses anciens chemins ; et, demandées (`cited`), celles qui le citent comme source, lues dans la même
+ * chemin ou l'un de ses anciens chemins ; et celles qui le citent comme source, lues dans la même
  * instruction. Une fois chacune. Les liens vers le chemin courant se lisent en même temps que les anciens chemins ; ceux
  * vers les anciens chemins ensuite, pour un nœud déplacé seulement : une lecture en série de moins pour les autres (N24).
  */
-async function incomingPages(sql: Tx, orgId: string, node: { id: string; path: string }, cited: boolean): Promise<Incoming> {
+async function incomingPages(sql: Tx, orgId: string, node: { id: string; path: string }): Promise<Incoming> {
   const [resolved, pendingHere, oldPaths] = await Promise.all([
     sql<(Source & { cites: boolean })[]>`
       select source_node_id, false as cites from platform.links where org_id = ${orgId} and target_node_id = ${node.id}
       union all
-      select node_id, true from platform.citations where ${cited} and org_id = ${orgId} and target_node_id = ${node.id} and state = 'published'`,
+      select node_id, true from platform.citations where org_id = ${orgId} and target_node_id = ${node.id} and state = 'published'`,
     pendingAt(sql, orgId, [node.path]),
     oldPathsOf(sql, orgId, node.id),
   ])
@@ -151,13 +151,13 @@ function renderLinkLines(outgoing: Side<LinkView>, incoming: Side<IncomingView>)
 }
 
 /**
- * Les deux sens des liens d'un nœud et, dans l'état donné, ses sources et les pages qui le citent (`null` : aucune), dans
+ * Les deux sens des liens d'un nœud, ses sources dans l'état donné et les pages qui le citent, dans
  * une transaction (E05-S10, partie c : chacune coûte quatre allers-retours). Les niveaux de toutes ces pages en un seul lot.
  */
-function bothSides(db: PlatformDb, identity: Identity, node: { id: string; path: string }, state: "published" | "draft" | null) {
+function bothSides(db: PlatformDb, identity: Identity, node: { id: string; path: string }, state: "published" | "draft") {
   const org = identity.org.id
   return inTransaction(db, "links: header", async (sql) => {
-    const [cited, incoming] = await Promise.all([citedByPage(sql, { id: node.id, org_id: org }, { state, links: true }), incomingPages(sql, org, node, state !== null)])
+    const [cited, incoming] = await Promise.all([citedByPage(sql, { id: node.id, org_id: org }, { state, links: true }), incomingPages(sql, org, node)])
     const leading = [...new Set([...incoming.linking, ...incoming.citing])]
     const holders = cited.sources.flatMap(({ holder }) => (holder === null ? [] : [holder]))
     const [outgoing, levels] = await Promise.all([outgoingLinks(db, identity, cited.links), nodeLevels(db, identity, [...new Set([...leading, ...holders])])])
@@ -169,10 +169,12 @@ function bothSides(db: PlatformDb, identity: Identity, node: { id: string; path:
 /** Les champs de `read` (surface MCP figée, ADR-002) : chemin et titre d'une page, sans identifiant ni genre. */
 const withoutId = ({ links, total }: Side<IncomingSource>): Side<IncomingView> => ({ links: links.map(({ path, title }) => ({ path, title })), total })
 
-/** Les pages qui citent le nœud comme source, en ligne et en champs ; rien sans elles. */
+/** Les champs des pages qui citent le nœud comme source, pour `read` et pour l'écran ; rien sans elles. */
+const citingFields = <T>({ links, total }: Side<T>): { cited_as_source_by?: T[]; cited_as_source_by_total?: number } => (total === 0 ? {} : { cited_as_source_by: links, cited_as_source_by_total: total })
+
+/** Les mêmes, en ligne et en champs. */
 function citingHeader(citing: Side<IncomingView>): { lines: string[]; data: Record<string, unknown> } {
-  if (citing.total === 0) return { lines: [], data: {} }
-  return { lines: [sideLine("cited as source by", citing, pageLabel, ": citation.cited_by lists them all")], data: { cited_as_source_by: citing.links, cited_as_source_by_total: citing.total } }
+  return { lines: citing.total === 0 ? [] : [sideLine("cited as source by", citing, pageLabel, ": citation.cited_by lists them all")], data: citingFields(citing) }
 }
 
 /**
@@ -202,15 +204,17 @@ export async function linkHeader(
 /**
  * Les liens d'un nœud pour l'écran (`GET nodes/links`, E05-S10 AC-b6) : les champs de `read`, et l'identifiant et le genre
  * du nœud lié, `null` pour une cible absente ou invisible. Sans eux, un hôte qui ouvre ses pages par identifiant
- * relirait chaque lien par son chemin.
+ * relirait chaque lien par son chemin. Les sources sont celles de la version publiée, comme les liens.
  */
 export async function screenLinks(db: PlatformDb, identity: Identity, node: { id: string; path: string }): Promise<NodeLinksView> {
-  const { outgoing, incoming } = await bothSides(db, identity, node, null)
+  const { outgoing, incoming, citing, sources } = await bothSides(db, identity, node, "published")
   const linked = (target: TargetResolution) => (target.node ? { id: target.node.id, kind: kindOf(target.node.kind) } : { id: null, kind: null })
   return {
     links_out: outgoing.resolved.map((target) => ({ ...linkView(target), ...linked(target) })),
     links_in: incoming.links,
     links_out_total: outgoing.total,
     links_in_total: incoming.total,
+    ...sourcesFields(sources),
+    ...citingFields(citing),
   }
 }

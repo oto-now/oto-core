@@ -111,7 +111,8 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   l'état d'un fil), chaque mutation journalisée sous le chemin du nœud.
   Historique des versions : `api/node-history.ts`, monté par `nodes` : `GET nodes/history?path=&block=&cursor=`
   (`nodeHistory`, `server/nodes/history.ts` : `NodeHistoryView`, 20 versions par page, la plus récente d'abord,
-  `next` la révision sous laquelle part la page suivante ; avec `block`, `block_deleted` : le bloc n'est plus dans la page
+  `next` la révision sous laquelle part la page suivante ; `has_sources`, sur la première page et sans `block` : le contenu
+  a des sources, qu'un retour ne change pas ; avec `block`, `block_deleted` : le bloc n'est plus dans la page
   publiée, et, s'il ne l'est plus, `block_place` sur chaque version qui l'a : où un retour de cette version le remet,
   `{at: "after", excerpt}`, `{at: "after", kind}` pour un bloc précédent sans texte lisible, `{at: "start"}` ou
   `{at: "end"}`), `GET nodes/history/diff?path=&revision=&block=`

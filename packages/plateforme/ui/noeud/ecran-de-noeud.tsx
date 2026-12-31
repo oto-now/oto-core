@@ -44,6 +44,7 @@ import { LiensDeLEnTete } from "./liens-de-l-en-tete"
 import { PartageDuNoeud } from "./partage-du-noeud"
 import type { PassageAuPartage } from "./passage-au-partage"
 import { PiedDuNoeud } from "./pied-du-noeud"
+import { RangeeDesSources } from "./rangee-des-sources"
 import { ciblesDesLiens, nomsDesContextes } from "./sous-pages"
 import { VeilleDeLaPage } from "./veille-de-la-page"
 import { VisionneuseDeFichier } from "./visionneuse-de-fichier"
@@ -101,7 +102,8 @@ type EcranDeNoeudProps = {
   /** Le panneau « Partager » (AC19 ; E05-S10, AC-b5), ouvert depuis « Partager » de l'en-tête. */
   partage?: LecturesDuPartage
   /**
-   * Les champs que sert `read` sur le nœud, pour « Cité dans » et « Cite » au pied et dans « Liens » (refonte #217) : lus
+   * Les champs que sert `read` sur le nœud, pour la rangée « Sources », « Cité dans », « Cité comme source par » et
+   * « Cite » au pied, et « Liens » (refonte #217) : lus
    * par l'hôte sans les attendre, attendus sous leur `<Suspense>`.
    */
   liens?: Promise<Resultat<Record<string, unknown>>>
@@ -218,6 +220,7 @@ function PageDuNoeud(props: PageDuNoeudProps) {
   const colonnes = (
     <ColonnesDuNoeud mesure={vue.kind === "table" ? undefined : "document"}>
       {lead}
+      {props.liens && <RangeeDesSources lecture={props.liens} arbre={arbre.error === undefined ? arbre.data : null} contextes={contextes} {...navigation} />}
       <VeilleDeLaPage chemin={vue.path} revision={vue.revision} />
       <CorpsDuNoeud {...corps} />
       {pied}

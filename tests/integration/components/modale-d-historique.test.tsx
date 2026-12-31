@@ -133,6 +133,17 @@ describe("ModaleDHistorique", () => {
     expect(await screen.findByText("Aucune version publiée")).toBeTruthy()
   })
 
+  it("should say in the question that the current sources stay, only when the page has some", async () => {
+    for (const [propres, dite] of [[{ has_sources: true }, true], [{}, false]] as const) {
+      servir(vue(propres))
+      const { unmount } = rendre()
+      fireEvent.click(await versionDeLAssistant())
+      fireEvent.click(volet().getByRole("button", { name: "Revenir à cette version" }))
+      expect(screen.getByText(/^Publier de nouveau cette version \?/).textContent?.endsWith(" Les sources actuelles de la page restent.")).toBe(dite)
+      unmount()
+    }
+  })
+
   it("should restore the chosen version after an inline confirmation, and offer it disabled to a reader", async () => {
     servir(vue())
     const { unmount } = rendre()

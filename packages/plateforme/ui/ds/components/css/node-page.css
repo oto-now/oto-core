@@ -60,6 +60,17 @@
 .oto-node-lead { display: flex; flex-direction: column; gap: var(--space-2); margin-block-end: var(--space-6); color: var(--ink); }
 .oto-context-reprise { display: flex; flex-direction: column; gap: var(--space-1-5); }
 
+/* ── LES SOURCES, sous le titre : l'intitulé, puis des lignes du pied (glyphe, nom coupé par « … », date) côte à côte, repliées ; sous 768 px, l'intitulé passe au-dessus. La date et le nombre des sources non accessibles restent entiers. */
+.oto-node-sources { display: flex; align-items: baseline; gap: var(--space-1) var(--space-4); margin-block-end: var(--space-6); }
+.oto-node-sources > .oto-group-title { flex: none; margin: 0; }
+.oto-node-sources-list { flex: 1; min-inline-size: 0; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-6); margin: 0; padding: 0; list-style: none; }
+.oto-node-sources-list .oto-caption { flex: none; white-space: nowrap; }
+/* L'intitulé sur la ligne de base du nom : sans lui, la ligne prendrait celle du glyphe, et « Sources » tomberait 2 px plus bas. */
+.oto-node-sources-list .oto-node-foot-item > a { align-self: baseline; }
+@media (max-width: 767px) {
+  .oto-node-sources { flex-direction: column; align-items: stretch; }
+}
+
 /* ── LE DOCUMENT À PLAT : le corps de lecture garde son rythme (`content.css`, `[data-reading]`), sans le rembourrage ni le défilement d'un îlot. */
 .oto-node-document { position: relative; min-inline-size: 0; }
 .oto-node-document > .oto-island-body { padding: 0; overflow: visible; }
@@ -158,6 +169,10 @@
 }
 .oto-node-foot:empty { display: none; }
 .oto-node-foot-wide { grid-column: 1 / -1; }
+/* Quatre colonnes remplies : deux rangées de deux, plutôt que trois et une seule dessous. */
+@media (min-width: 768px) {
+  .oto-node-foot:has(> .oto-node-foot-column:nth-child(4 of .oto-node-foot-column)) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 /* « Ce que reçoit votre assistant », après les colonnes : 32 px au-dessus (l'écart des rangées en donne 24), sans second filet. */
 .oto-node-foot > .oto-node-foot-wide:last-child:not(:first-child) { margin-block-start: var(--space-2); }
 .oto-node-foot-column { min-inline-size: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }

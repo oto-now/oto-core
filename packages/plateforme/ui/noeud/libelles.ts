@@ -276,12 +276,19 @@ export const ACTIONS = {
 /** « 1 contenu », « 3 contenus » : le compte des liens, le même pour tous les genres (décision de JB du 27/11). */
 const contenus = (nombre: number) => (nombre > 1 ? `${nombre} contenus` : `${nombre} contenu`)
 
-/** Le pied d'un contenu (refonte #217) : ses trois colonnes, leur liste coupée à `PIED.montres` lignes. */
+/** Le pied d'un contenu (refonte #217) : ses colonnes, leur liste coupée à `PIED.montres` lignes. */
 export const PIED = {
   montres: 5,
   citeDansN: (nombre: number) => `Cité dans ${contenus(nombre)}`,
+  citeCommeSourceN: (nombre: number) => `Cité comme source par ${contenus(nombre)}`,
   citeN: (nombre: number) => `Cite ${contenus(nombre)}`,
   voirLesAutres: (nombre: number) => (nombre > 1 ? `Voir les ${nombre} autres` : "Voir l'autre"),
+} as const
+
+/** La rangée « Sources » sous le titre ; les sources que la personne ne lit pas n'y sont qu'un nombre. */
+export const SOURCES = {
+  titre: "Sources",
+  nonAccessibles: (nombre: number) => (nombre > 1 ? `${nombre} sources non accessibles` : `${nombre} source non accessible`),
 } as const
 
 /** Les intitulés de l'infobulle de la ligne sous le titre (AC-a7). */
@@ -319,6 +326,7 @@ export function detailsDuNoeud(noeud: Pick<NodeView, "kind" | "status" | "revisi
 /** Les trois encarts d'un nœud (E11-S05, AC-e1, AC-e4), qui remplacent le bandeau « Contenus liés » (E05-S10, AC-b6). */
 export const ENCARTS = {
   citeDans: "Cité dans",
+  citeCommeSource: "Cité comme source par",
   cite: "Cite",
   sousPages: "Sous-pages",
   chargement: "Lecture des liens…",

@@ -3,7 +3,8 @@
 // « Dupliquer » et « Supprimer » du « ⋯ » d'une ligne du rail (E05-S10, partie b2, AC-b8, AC-b10, AC-b11),
 // où ils remplacent « Renommer » (le titre s'écrit dans la page, AC-a1). « Dupliquer » envoie
 // `POST /api/platform/nodes/duplicate` : la copie, « <titre> (copie) » juste sous l'original, s'ouvre et
-// reste sélectionnée dans le rail. « Supprimer » demande d'abord, par un `ConfirmDialog`, en disant combien
+// reste sélectionnée dans le rail ; le nombre de ses sources que la personne ne lit pas se dit dans le rail, ou hors de lui
+// quand il est un tiroir, que cette navigation ferme. « Supprimer » demande d'abord, par un `ConfirmDialog`, en disant combien
 // de sous-contenus partent avec (l'arbre visible les compte : le service refuse un sous-arbre qui porte un
 // contenu que la personne ne voit pas, HN-E05S10e-3), puis envoie `POST trash` ; la page ouverte partie avec
 // lui, son parent s'ouvre ; le focus va à la ligne qui la précède. Droits décidés par le service, refus dit
@@ -22,6 +23,7 @@ import { messageDErreur } from "../api/messages"
 import { telechargerLExport } from "../api/telecharger"
 import { RACINE } from "../arbre/depuis-l-arbre"
 import { ConfirmDialog } from "../ds/react/confirm-dialog"
+import { useBreakpoint } from "../ds/react/hooks"
 import { AnimatedIcon } from "../ds/react/icon"
 import type { MenuItem } from "../ds/react/overlays"
 import { Alert } from "../ds/react/primitives"
@@ -29,6 +31,7 @@ import { useHote } from "../hote/navigation"
 import { useRafraichir } from "../hote/rafraichir"
 import { parentDe } from "./freres"
 import { EXPORTS, GESTES_DU_RAIL } from "./libelles"
+import { FermerLeMessage, HorsDuTiroir, placeDuMessage } from "./message-du-rail"
 import { useAdresseCourante } from "./noeud-ouvert"
 
 /** Une ligne du rail ; `genre` choisit son export (E10-S01). */
@@ -84,6 +87,8 @@ export type GestesDuRail = {
   itemsPour: (cible: Cible) => MenuItem[]
   /** Le téléchargement seul, pour une ligne qui ne se déplace pas (un Contexte, E10-S01). */
   exportPour: (cible: Cible) => MenuItem[]
+  /** Retire le message d'une copie : un plus récent le remplace, le rail n'en montre qu'un. */
+  oublierLeMessage: () => void
   /** À rendre une fois : la confirmation de la suppression, l'annonce et le refus. */
   retour: ReactNode
 }
@@ -105,7 +110,11 @@ export function useGestesDuRail({ prefixe, sousContenus, precedente }: Lecture):
   const [enCours, setEnCours] = useState<string | null>(null)
   const [refus, setRefus] = useState<string | null>(null)
   const [annonce, setAnnonce] = useState("")
+  /** Les sources reprises par la dernière copie et que la personne ne lit pas (`sources_hidden`), jusqu'au geste suivant. */
+  const [sourcesReprises, setSourcesReprises] = useState(0)
   const focusVers = useRef<string | null>(null)
+  /** Le rail est un tiroir (`Rail`) : fermé, rien de ce qu'il contient ne se voit ni ne s'annonce. */
+  const tiroir = useBreakpoint("lg")
 
   // Après la fermeture du dialogue, qui rend d'abord le focus à son déclencheur, parti avec la ligne. Après chaque rendu :
   // la demande, écrite avec cette fermeture, ne sert qu'une fois.
@@ -118,18 +127,20 @@ export function useGestesDuRail({ prefixe, sousContenus, precedente }: Lecture):
   function commencer(libelle: string) {
     setRefus(null)
     setAnnonce("")
+    setSourcesReprises(0)
     setEnCours(libelle)
   }
 
   async function dupliquer(cible: Cible) {
     commencer(GESTES_DU_RAIL.duplicationEnCours)
-    const reponse = await envoyerLeGeste<{ path: string }>("nodes/duplicate", cible.chemin)
+    const reponse = await envoyerLeGeste<{ path: string; sources_hidden?: number }>("nodes/duplicate", cible.chemin)
     setEnCours(null)
     if (reponse.erreur) {
       setRefus(messageDErreur(reponse.erreur, REFUS.dupliquer))
       if (reponse.erreur.code === "not_found") rafraichir()
       return
     }
+    setSourcesReprises(reponse.data.sources_hidden ?? 0)
     naviguer(`${prefixe}${reponse.data.path}`)
     rafraichir()
   }
@@ -179,12 +190,24 @@ export function useGestesDuRail({ prefixe, sousContenus, precedente }: Lecture):
 
   const nombre = aSupprimer ? sousContenus(aSupprimer.chemin) : 0
   const perdent = aSupprimer?.partage ? phraseDuPartage(aSupprimer.partage) : null
+  // Montée vide : l'envoi, puis la suppression faite, s'annoncent ; les sources d'une copie se montrent aussi. Dans le
+  // rail, le message tient au bas de ce qui défile : posé après les sections, un long arbre le laisserait hors de vue.
+  const statut = (
+    <div role="status" className={tiroir || sourcesReprises > 0 ? placeDuMessage(tiroir) : "oto-sr-only"}>
+      {sourcesReprises > 0 ? (
+        <Alert role="none" actions={tiroir && <FermerLeMessage fermer={() => setSourcesReprises(0)} />}>
+          {GESTES_DU_RAIL.sourcesReprises(sourcesReprises)}
+        </Alert>
+      ) : tiroir ? (
+        <span className="oto-sr-only">{enCours ?? annonce}</span>
+      ) : (
+        (enCours ?? annonce)
+      )}
+    </div>
+  )
   const retour = (
     <>
-      {/* Montée vide : l'envoi, puis la suppression faite, s'annoncent. */}
-      <p role="status" className="oto-sr-only">
-        {enCours ?? annonce}
-      </p>
+      <HorsDuTiroir tiroir={tiroir}>{statut}</HorsDuTiroir>
       {refus && <Alert tone="fail">{refus}</Alert>}
       {aSupprimer && (
         <ConfirmDialog
@@ -204,6 +227,7 @@ export function useGestesDuRail({ prefixe, sousContenus, precedente }: Lecture):
   )
 
   return {
+    oublierLeMessage: () => setSourcesReprises(0),
     itemsPour: (cible) => [
       { label: GESTES_DU_RAIL.dupliquer, icon: <AnimatedIcon as={Copy} size="xs" />, onSelect: () => void dupliquer(cible) },
       ...exportPour(cible),

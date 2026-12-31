@@ -1,6 +1,6 @@
 # Sources d'une page
 
-- **Statut** : validé avec Alexis le 31/12/2026, réalisé en base, à l'écriture par `write`, à la lecture par `read`, à l'import d'un `.md` et au transfert d'une arborescence
+- **Statut** : validé avec Alexis le 31/12/2026, réalisé en base, à l'écriture par `write`, à la lecture par `read`, à l'import d'un `.md`, au transfert d'une arborescence et à l'écran
 - **Dernière révision** : 2026-12-31
 
 ## Résumé
@@ -142,7 +142,7 @@ Un auteur peut toujours recopier dans le corps ou dans le libellé d'une adresse
 
 ## Écart avec le code
 
-La base est réalisée (`20261231140000`) : la table, ses droits, ses deux fonctions, le cycle du brouillon, la duplication, l'export et l'import d'une organisation. L'écriture par `write` et `node.write_many` l'est aussi : la clé, ses refus, l'avertissement à l'auteur, le masquage au journal et les textes servis. La lecture l'est : les lignes et les champs de `read`, `citation.cited_by`, les phrases de l'historique et de `since_revision`, et le nombre de sources non lues d'une copie, rendu par l'API (`sources_hidden` de `POST nodes/duplicate`). L'import d'un `.md` et le transfert d'une arborescence le sont aussi : les entrées laissées se comptent dans `sources_left`, et l'écran d'import dit leur nombre ; un export nomme les siennes dans `sources_not_carried`. Reste l'écran d'une page : la rangée « Sources », « Cité comme source par » et le nombre de sources non lues d'une copie.
+La base est réalisée (`20261231140000`) : la table, ses droits, ses deux fonctions, le cycle du brouillon, la duplication, l'export et l'import d'une organisation. L'écriture par `write` et `node.write_many` l'est aussi : la clé, ses refus, l'avertissement à l'auteur, le masquage au journal et les textes servis. La lecture l'est : les lignes et les champs de `read`, `citation.cited_by`, les phrases de l'historique et de `since_revision`, et le nombre de sources non lues d'une copie, rendu par l'API (`sources_hidden` de `POST nodes/duplicate`). L'import d'un `.md` et le transfert d'une arborescence le sont aussi : les entrées laissées se comptent dans `sources_left`, et l'écran d'import dit leur nombre ; un export nomme les siennes dans `sources_not_carried`. L'écran l'est enfin : la rangée « Sources » et « Cité comme source par », sur la version publiée comme les autres liens (`GET nodes/links`), le nombre de sources non lues d'une copie, et la question du retour à une version.
 
 ## Questions ouvertes
 

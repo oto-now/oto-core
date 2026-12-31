@@ -13,12 +13,21 @@ import { titreDuContexte } from "./fil"
 /** Un contenu cité par un bloc du nœud : `missing`, sans cible visible ; `moved`, rangé depuis à `vers`. */
 export type ContenuCite = { chemin: string; titre: string | null; etat: "ok" | "missing" | "moved"; vers?: string }
 
-/** Les liens d'un nœud, les premiers de chaque côté et leur total (`read`, E03-S07 AC4). */
-export type LiensDuNoeud = { cites: ContenuCite[]; totalCites: number; citant: { chemin: string; titre: string }[]; totalCitant: number }
+type ContenuCitant = { chemin: string; titre: string }
 
-const estObjet = (valeur: unknown): valeur is Record<string, unknown> => typeof valeur === "object" && valeur !== null && !Array.isArray(valeur)
-const texte = (valeur: unknown): string | null => (typeof valeur === "string" && valeur !== "" ? valeur : null)
-const nombre = (valeur: unknown, sinon: number): number => (typeof valeur === "number" && Number.isInteger(valeur) && valeur >= 0 ? valeur : sinon)
+/** Les liens d'un nœud, les premiers de chaque côté et leur total (`read`, E03-S07 AC4), et les pages qui le citent comme source. */
+export type LiensDuNoeud = {
+  cites: ContenuCite[]
+  totalCites: number
+  citant: ContenuCitant[]
+  totalCitant: number
+  citantCommeSource: ContenuCitant[]
+  totalCitantCommeSource: number
+}
+
+export const estObjet = (valeur: unknown): valeur is Record<string, unknown> => typeof valeur === "object" && valeur !== null && !Array.isArray(valeur)
+export const texte = (valeur: unknown): string | null => (typeof valeur === "string" && valeur !== "" ? valeur : null)
+export const nombre = (valeur: unknown, sinon: number): number => (typeof valeur === "number" && Number.isInteger(valeur) && valeur >= 0 ? valeur : sinon)
 
 function citeDe(lien: Record<string, unknown>): ContenuCite[] {
   const chemin = texte(lien.path)
@@ -28,6 +37,13 @@ function citeDe(lien: Record<string, unknown>): ContenuCite[] {
   return [{ chemin, titre: texte(lien.title), etat, ...(vers ? { vers } : {}) }]
 }
 
+function citantsDe(liste: unknown): ContenuCitant[] {
+  return (Array.isArray(liste) ? liste : []).filter(estObjet).flatMap((lien) => {
+    const chemin = texte(lien.path)
+    return chemin ? [{ chemin, titre: texte(lien.title) ?? chemin }] : []
+  })
+}
+
 /**
  * Les liens d'un nœud dans les champs que sert `read` (`links_out`, `links_in` et leurs totaux, E03-S07
  * AC4), lus champ par champ ; un contenu cité par deux ancres (`#clé`) ne se montre qu'une fois.
@@ -35,15 +51,15 @@ function citeDe(lien: Record<string, unknown>): ContenuCite[] {
 export function liensDeLaLecture(donnees: Record<string, unknown>): LiensDuNoeud {
   const sortants = (Array.isArray(donnees.links_out) ? donnees.links_out : []).filter(estObjet).flatMap(citeDe)
   const cites = [...new Map(sortants.map((cite) => [cite.chemin, cite])).values()]
-  const citant = (Array.isArray(donnees.links_in) ? donnees.links_in : []).filter(estObjet).flatMap((lien) => {
-    const chemin = texte(lien.path)
-    return chemin ? [{ chemin, titre: texte(lien.title) ?? chemin }] : []
-  })
+  const citant = citantsDe(donnees.links_in)
+  const citantCommeSource = citantsDe(donnees.cited_as_source_by)
   return {
     cites,
     totalCites: nombre(donnees.links_out_total, sortants.length) - (sortants.length - cites.length),
     citant,
     totalCitant: nombre(donnees.links_in_total, citant.length),
+    citantCommeSource,
+    totalCitantCommeSource: nombre(donnees.cited_as_source_by_total, citantCommeSource.length),
   }
 }
 

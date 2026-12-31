@@ -87,6 +87,8 @@ export type NodeHistoryView = {
   next: number | null
   /** Portée « Ce bloc » seulement : le bloc n'est plus dans la page publiée (un retour le remettra) ; absent pour la page. */
   block_deleted?: boolean
+  /** Portée « page », première page de la liste : le contenu a des sources, qu'un retour à une version ne change pas ; absent sans source. */
+  has_sources?: true
 }
 
 export type HistoryBlockChange = {

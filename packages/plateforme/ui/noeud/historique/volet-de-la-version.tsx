@@ -95,7 +95,8 @@ function useRetour({ chemin, bloc, vue, version, apres, remis, remettre, titreId
   }
 
   // Un bloc supprimé depuis : la confirmation dit qu'il sera remis dans la page (décision de JB du 03/12/2026), et où.
-  const question = bloc === undefined ? HISTORIQUE.question : retire ? `${HISTORIQUE.questionDuBloc(quand)} ${placeDuBlocRemis(version.block_place)}` : HISTORIQUE.questionDuBloc(quand)
+  const questionDeLaPage = vue.has_sources ? `${HISTORIQUE.question} ${HISTORIQUE.sourcesRestent}` : HISTORIQUE.question
+  const question = bloc === undefined ? questionDeLaPage : retire ? `${HISTORIQUE.questionDuBloc(quand)} ${placeDuBlocRemis(version.block_place)}` : HISTORIQUE.questionDuBloc(quand)
   const { ouverte, rendu, depart, demander, refermer, revenir } = useConfirmationEnLigne({ question, libelleConfirmer: HISTORIQUE.confirmer, confirmer: () => void confirmer(), envoi })
 
   return {

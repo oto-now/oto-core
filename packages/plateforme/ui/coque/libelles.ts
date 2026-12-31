@@ -202,6 +202,9 @@ export const DOSSIER_SEUL = {
 export const GESTES_DU_RAIL = {
   dupliquer: "Dupliquer",
   duplicationEnCours: "Duplication…",
+  /** La copie faite : ses sources que la personne ne lit pas, par leur seul nombre. */
+  sourcesReprises: (nombre: number) => `La copie reprend ${nombre} ${nombre > 1 ? "sources" : "source"} que vous ne lisez pas.`,
+  fermerLeMessage: "Fermer",
   supprimer: "Supprimer",
   confirmerLaSuppression: (nom: string) => `Supprimer « ${nom} » ?`,
   corbeille: "Il va à la corbeille : il disparaît du rail, des recherches et des assistants. La Corbeille le restaure à sa place jusqu'à sa purge.",
