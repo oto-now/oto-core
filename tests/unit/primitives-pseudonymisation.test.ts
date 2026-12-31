@@ -42,13 +42,20 @@ vi.mock("../../packages/plateforme/server/db", async (importOriginal) => {
 
 const EMAIL = "camille.exemple@valbrune.test"
 const PHONE = "+33612345678"
+/** Une clé libre dans une liste : le champ propre à un client, sur chaque contact envoyé. */
+const contactsNoting = (note: string) => [{ customFields: { note } }]
 
 /** Lit une personne de l'hôte par son courriel ; un courriel inconnu est refusé par un message qui le recopie. */
 const lookupPerson = defineErpFunction({
   name: "erp.lookup_person",
   class: "read",
   description: "Reads a person of the ERP by email.",
-  schema: z.strictObject({ email: z.string().min(3).meta({ personal: true }), phones: z.array(z.string().meta({ personal: true })).optional(), limit: z.number().optional() }),
+  schema: z.strictObject({
+    email: z.string().min(3).meta({ personal: true }),
+    phones: z.array(z.string().meta({ personal: true })).optional(),
+    contacts: z.array(z.strictObject({ customFields: z.record(z.string(), z.string().meta({ personal: true })) })).optional(),
+    limit: z.number().optional(),
+  }),
   examples: [{ email: "someone@example.test" }],
   run: async (_context, args) => {
     if (args.email.startsWith("unknown")) throw new PlatformError("not_found", `No person has the email ${args.email}.`)
@@ -79,7 +86,11 @@ const refusal = (promise: Promise<unknown>) =>
 
 describe("arguments marked personal", () => {
   it("should find the marked paths of a Zod schema and of a JSON Schema, and the values the call carries there", () => {
-    expect(personalPaths(lookupPerson)).toEqual([[{ key: "email" }], [{ key: "phones" }, { any: true }]])
+    expect(personalPaths(lookupPerson)).toEqual([
+      [{ key: "email" }],
+      [{ key: "phones" }, { any: true }],
+      [{ key: "contacts" }, { any: true }, { key: "customFields" }, { any: true }],
+    ])
     expect(personalValues(lookupPerson, { email: EMAIL, phones: [PHONE, ""], limit: 3 })).toEqual([EMAIL, PHONE])
     const json = compileJsonArguments({
       type: "object",
@@ -373,15 +384,16 @@ describe.skipIf(!sqlConfigured)(portable("the primitives on a real database"), {
 
   it("should journal a call through the gate without the personal values, refusal included", async () => {
     const { run, journal } = await session()
-    const served = await run("call", { function: "erp.lookup_person", arguments: { email: EMAIL, phones: [PHONE] } })
+    const served = await run("call", { function: "erp.lookup_person", arguments: { email: EMAIL, phones: [PHONE], contacts: contactsNoting("Rappeler Camille") } })
     expect(served.isError).toBe(false)
-    const refused = await run("call", { function: "erp.lookup_person", arguments: { email: `unknown-${EMAIL}` } })
+    const refused = await run("call", { function: "erp.lookup_person", arguments: { email: `unknown-${EMAIL}`, contacts: contactsNoting("Rappeler Camille") } })
     expect(refused.text).toBe(`No person has the email unknown-${EMAIL}.`)
     const lines = journal.filter((line) => line.tool === `${ref.org.prefix}_call`)
     expect(lines).toHaveLength(2)
-    expect(lines[0].args).toMatchObject({ function: "erp.lookup_person", arguments: { email: PERSONAL, phones: [PERSONAL] } })
+    expect(lines[0].args).toMatchObject({ function: "erp.lookup_person", arguments: { email: PERSONAL, phones: [PERSONAL], contacts: contactsNoting(PERSONAL) } })
     expect(lines[1].error).toBe(`not_found: No person has the email ${PERSONAL}.`)
-    expect(JSON.stringify(lines)).not.toContain("valbrune")
+    expect(lines[1].args).toMatchObject({ arguments: { contacts: contactsNoting(PERSONAL) } })
+    expect(JSON.stringify(lines)).not.toMatch(/valbrune|Rappeler/)
   })
 
   it("should keep no value of a call stopped before its function is known or its arguments admitted", async () => {
