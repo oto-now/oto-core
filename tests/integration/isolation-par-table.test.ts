@@ -30,13 +30,13 @@ const WRITES_TIMEOUT = 120_000
 const SUITE = "isolation between organisations, table by table"
 
 /** Les tables du contenu d'un nœud, que la base ne rend qu'à qui lit le nœud (`20261021130000` ; ses commentaires, `20261112090000`). */
-const CONTENT = ["blocks", "comment_threads", "comments", "files", "links", "node_drafts", "node_shares", "node_versions"]
+const CONTENT = ["blocks", "citations", "comment_threads", "comments", "files", "links", "node_drafts", "node_shares", "node_versions"]
 
 /** Les équipes d'une invitation, que seuls un administrateur et le responsable de l'équipe lisent (`20261202185231`). */
 const ADMIN_OR_LEAD = ["invitation_teams"]
 
 /** Tables sans écriture accordée à `authenticated` : rien à tenter (AC4). */
-const SELECT_ONLY = ["links", "node_aliases", "node_versions"]
+const SELECT_ONLY = ["citations", "links", "node_aliases", "node_versions"]
 
 /** Les tables exportées que cette suite ne sème pas : aucune session n'y écrit, ou une autre suite en prouve l'isolement. */
 const ELSEWHERE = ["account_share_events", "connector_seats", "host_apis", "member_exclusions", "node_origins", "node_views", "private_connector_applications", "private_connector_versions", "private_connectors", "provider_authorizations", "row_origins", "second_factor_orgs", "usage_ledger"]
@@ -160,7 +160,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
     )
   }
 
-  /** Une page publiée de deux blocs et d'un lien, son brouillon ouvert, un ancien chemin : une ligne dans chaque table du contenu. */
+  /** Une page publiée de deux blocs, d'un lien et d'une source, son brouillon ouvert, un ancien chemin : une ligne dans chaque table du contenu. */
   async function seedContent(org: string, parentId: string, path: string, link: string): Promise<{ page: string; block: string }> {
     const page = await fx.createNode(org, { parentId, path, title: "Offre" })
     const { blockIds } = await fx.publishBlocks(
@@ -172,6 +172,7 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       { links: [{ block: 0, path: link }] },
     )
     await fx.admin`select * from platform.open_draft(${page})`
+    await fx.admin`insert into platform.citations (org_id, node_id, state, position, target_node_id) values (${org}, ${page}, 'published', 1, ${parentId})`
     await fx.admin`insert into platform.node_aliases (org_id, old_path, node_id) values (${org}, ${`${path}_ancienne`}, ${page})`
     return { page, block: blockIds[0] }
   }

@@ -332,6 +332,8 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
   await admin`
     insert into platform.row_origins (block_id, created_at, created_by, revision)
     select id, now(), 'Ancien outil de B', revision from platform.blocks where node_id = ${table} and state = 'published' and type = 'row'`
+  // Une source d'une page de B, son tableau (`20261231140000`) : écrite par `set_citations` et le cycle du brouillon seuls.
+  await admin`insert into platform.citations (org_id, node_id, state, position, target_node_id) values (${b.id}, ${await fx.nodeId(b.id, MARKERS.page.path)}, 'published', 1, ${table})`
   // Un favori de B sur son tableau (`20261229193100`).
   await admin`insert into platform.node_favorites (org_id, user_id, node_id) values (${b.id}, ${people.b.id}, ${table})`
   // Un fil de commentaires de B sur son tableau et son premier commentaire (`20261112090000`).
