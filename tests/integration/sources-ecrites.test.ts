@@ -102,6 +102,11 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const [{ title }] = await seed.admin<{ title: string }[]>`select title from platform.nodes where id = ${cited.id}`
     const again = await edit("lea", node.path, cite(`[[${cited.path}|${title}]]`))
     expect(again.data?.sources).toMatchObject({ added: 0, updated: 0, kept: 3 })
+    // Ce qui ne se voit pas dans un libellé en part ; réduit à cela, il n'y en a plus.
+    const unseen = String.fromCodePoint(0x200b, 0xe0041)
+    await edit("lea", node.path, cite(`[Dos${unseen}sier](${url("a")})`, `[${unseen}](${url("b")})`))
+    expect(await stored(node.id)).toEqual([cited.id, `${url("a")} «Dossier»`, url("b")])
+    await edit("lea", node.path, cite(url("a")))
     const plain = await edit("lea", node.path, [{ op: "set_markdown", text: "---\ntitle: X\n---\n\nAutre corps." }])
     expect(plain.text).not.toContain("sources:")
     expect(await stored(node.id)).toEqual([cited.id, url("a"), url("b")])

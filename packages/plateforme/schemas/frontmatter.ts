@@ -6,7 +6,7 @@ import { isBlankLine } from "./blocks"
 import { normalizeTitle } from "./nodes"
 
 /** Lignes au plus lues pour fermer un frontmatter : au-delà, la ligne `---` de tête est un séparateur. */
-const FRONTMATTER_LINES_MAX = 100
+export const FRONTMATTER_LINES_MAX = 100
 
 /** La clé d'une ligne `clé: valeur` : sans `:`, chaque caractère lu une fois ; la valeur se coupe à la main. */
 const YAML_KEY = /^([\p{L}_][\p{L}\p{N}_ -]*):/u

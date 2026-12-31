@@ -222,6 +222,8 @@ describe("replace_text on the page or a block, counted, and set_markdown (E11-S1
     const before = doc([paragraph("Un.")])
     const alone = applyOps(before, [{ op: "set_markdown", text: front }], { path: "ventes/devis" })
     expect([alone.blocks.map((block) => block.text), alone.sources]).toEqual([["Un."], [expect.objectContaining({ target: { kind: "url", url: "https://example.com/a" }, remove: false })]])
+    // Un fichier peut commencer par la marque d'ordre des octets.
+    expect(applyOps(before, [{ op: "set_markdown", text: `\uFEFF${front}` }], { path: "ventes/devis" }).sources).toEqual(alone.sources)
     const both = applyOps(before, [{ op: "set_markdown", text: `${front}\n\nDeux.` }], { path: "ventes/devis" })
     expect([both.blocks.map((block) => block.text), both.sources?.length]).toEqual([["Deux."], 1])
     expect(applyOps(before, [{ op: "set_markdown", text: "---\ntitle: T\n---\nDeux." }], { path: "ventes/devis" }).sources).toBeUndefined()

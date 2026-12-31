@@ -239,7 +239,7 @@ exports[`input schemas (AC8) > should keep the JSON Schemas frozen (ADR-002: add
           "type": "string",
         },
         "ops": {
-          "description": "Operations on sections addressed by title, applied in order; the first that fails refuses them all (default: none). Block operations address a block by its reference instead.",
+          "description": "Operations on sections addressed by title, applied in order; the first that fails refuses them all (default: none). Block operations address a block by its reference instead. Sources of a page: read path help.",
           "items": {
             "additionalProperties": false,
             "properties": {

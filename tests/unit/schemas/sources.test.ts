@@ -63,6 +63,26 @@ describe("the sources: key of a front matter", () => {
   ])("should refuse %j", (text, problem) => {
     expect(listOf(text)).toEqual({ problem: expect.stringContaining(problem) })
   })
+
+  // Des fichiers réels, où la clé dit autre chose.
+  it.each([
+    ["---\ntitle: T\nsources: 3\n---", "one source per line"],
+    ["---\nsources:\n  - Rapport INSEE 2024\n---", "Source 1 is not readable"],
+    ["---\nSources : INSEE\n---\nCorps", "one source per line"],
+    ["---\nune ligne libre\nSources : INSEE\n---\nCorps", "or leave a blank line after --- if it is a separator"],
+    // Une ligne vide dans l'en-tête ne cache pas la clé qui la suit.
+    ["---\nune ligne libre\n\nsources:\n  - https://example.com/a\n---\nCorps", "or leave a blank line after --- if it is a separator"],
+  ])("should tell what to do with a key that means something else: %j", (text, problem) => {
+    const read = listOf(text)
+    expect(read).toEqual({ problem: expect.stringContaining(problem) })
+    expect(read).toEqual({ problem: expect.stringMatching(/If this key means something else, leave it out of the text\.$/) })
+    expect(JSON.stringify(read)).not.toContain("INSEE")
+  })
+
+  it("should leave a separator alone, however far the next one is", () => {
+    expect(listOf("---\n\nune ligne libre\nSources : INSEE\n---\nCorps")).toBeNull()
+    expect(listOf(`---\nune ligne libre\n\n${"Texte.\n".repeat(200)}Sources : INSEE\n---`)).toBeNull()
+  })
 })
 
 describe("a text for the journal", () => {

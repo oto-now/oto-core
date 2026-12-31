@@ -9,6 +9,7 @@ import { fileOfAddress, renderSource, type Source, type SourceEntry, type Source
 import { ACCESS_LEVELS, nodeLevels, nodesReaders } from "../access"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
+import { withoutInvisible } from "../files/readers/invisible"
 import type { Identity } from "../identity"
 import type { Tx } from "../sql"
 import { resolveBlockRef } from "./document"
@@ -133,8 +134,9 @@ function judged(facts: Facts, node: NodeRow, reads: (holder: string | null) => b
     if (seen.has(key)) throw refused(`Source ${rank} is named twice.`)
     seen.add(key)
     if (entry.remove && !removes) throw notCited(rank)
-    // Un libellé égal au nom du jour n'est pas gardé : une ligne recopiée ne fige pas un titre.
-    const label = entry.label === name.trim() ? null : entry.label
+    // Un libellé égal au nom du jour n'est pas gardé : une ligne recopiée ne fige pas un titre. Ce qui ne s'y voit pas en part.
+    const shown = withoutInvisible(entry.label ?? "").text.trim()
+    const label = shown === "" || shown === withoutInvisible(name).text.trim() ? null : shown
     if (label !== null && !entry.remove && chars(label) > LABEL_MAX) throw refused(`Source ${rank} has a label of more than ${LABEL_MAX} characters.`)
     return { columns, holder, rank, remove: entry.remove, source: { target, label, date: entry.date } }
   })

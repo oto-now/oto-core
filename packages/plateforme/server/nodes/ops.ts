@@ -132,7 +132,8 @@ function readSources(state: OpState, lines: readonly string[]): boolean {
  * le texte ne peut pas redire, refuse (M67).
  */
 function setMarkdown(state: OpState, op: WriteOpBody): OpOutcome {
-  const lines = (op.text ?? "").replace(/\r\n?/g, "\n").split("\n")
+  // La marque d'ordre des octets d'un fichier, devant `---`, cacherait l'en-tête.
+  const lines = (op.text ?? "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n").split("\n")
   const front = splitFrontmatter(lines)
   const cited = readSources(state, lines)
   const text = front ? [...lines.slice(0, front.end).map(() => ""), ...lines.slice(front.end)].join("\n") : lines.join("\n")

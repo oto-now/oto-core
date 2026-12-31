@@ -4,7 +4,7 @@
 // l'organisation, décidés par `server/nodes/sources.ts`. Sans ce module, chaque porte lirait et rendrait la clé à sa façon,
 // et une source rendue par l'une ne se réécrirait pas par l'autre.
 import { FILE_ADDRESS } from "./api"
-import { closesFrontmatter, frontmatterRanges, splitFrontmatter } from "./frontmatter"
+import { closesFrontmatter, FRONTMATTER_LINES_MAX, frontmatterRanges, splitFrontmatter } from "./frontmatter"
 import { isBlankLine } from "./blocks"
 import { parseLink } from "./link-syntax"
 import { normalizeTitle } from "./nodes"
@@ -27,8 +27,11 @@ export type SourceEntry = Source & { remove: boolean }
 /** Ce qui empêche de lire une entrée, dit après « Source <rang> », sans recopier sa valeur. */
 export type SourceProblem = { problem: string }
 
+/** La clé `sources:` d'un fichier peut dire autre chose que les sources de la page : chaque refus de forme dit quoi en faire. */
+const OTHER_USE = "If this key means something else, leave it out of the text."
+
 const UNREADABLE: SourceProblem = {
-  problem: `is not readable: write "[[path|label]] (2026-12-10)", "[label](${FILE_ADDRESS}/<id>)" or "https://…", label and date optional, with "remove " before it to remove it.`,
+  problem: `is not readable: write "[[path|label]] (2026-12-10)", "[label](${FILE_ADDRESS}/<id>)" or "https://…", label and date optional, with "remove " before it to remove it. ${OTHER_USE}`,
 }
 
 const FILE_PATH = new RegExp(`^${FILE_ADDRESS}/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$`, "i")
@@ -124,18 +127,22 @@ function unquoted(item: string): string {
   }
 }
 
-const LIST = `sources: takes one source per line, each after "- "; "- remove <source>" removes one, and a source you do not name stays.`
+const LIST = `sources: takes one source per line, each after "- "; "- remove <source>" removes one, and a source you do not name stays. ${OTHER_USE}`
+
+const UNREAD_HEADER = `The front matter holds sources: but cannot be read: write one key: value per line between two --- lines, or leave a blank line after --- if it is a separator. ${OTHER_USE}`
 
 /** Ce que `sources:` demande : ses entrées dans l'ordre écrit, ou ce qui empêche de les lire, en une phrase entière. */
 export type SourceList = { entries: SourceEntry[] } | SourceProblem
 
 /**
  * Un en-tête que rien ne sépare de sa ligne `---` et qui porte `sources:` sans se lire : son auteur citait des sources, que
- * le corps de la page garderait en clair. Une ligne vide après `---` en fait un séparateur.
+ * le corps de la page garderait en clair. Il va jusqu'à la ligne qui le ferme, à la place où un en-tête peut finir, sinon
+ * jusqu'à la première ligne vide. Une ligne vide après `---` en fait un séparateur.
  */
 function citesUnread(lines: readonly string[]): boolean {
-  if (lines[0]?.trimEnd() !== "---") return false
-  const end = lines.findIndex((line, at) => at > 0 && (isBlankLine(line) || closesFrontmatter(line)))
+  if (lines[0]?.trimEnd() !== "---" || isBlankLine(lines[1] ?? "")) return false
+  const close = lines.slice(0, FRONTMATTER_LINES_MAX).findIndex((line, at) => at > 0 && closesFrontmatter(line))
+  const end = close !== -1 ? close : lines.findIndex((line, at) => at > 0 && isBlankLine(line))
   return lines.slice(1, end === -1 ? lines.length : end).some((line) => /^["']?sources["']?\s*:/.test(normalizeTitle(line)))
 }
 
@@ -145,7 +152,7 @@ const namesSources = (text: string): boolean => /(?<![a-z0-9_])sources[\\"']*\s*
 /** La clé `sources:` en tête des lignes d'un texte ; `null` sans elle. */
 export function readSourceList(lines: readonly string[]): SourceList | null {
   const front = splitFrontmatter(lines)
-  if (!front) return citesUnread(lines) ? { problem: "The front matter holds sources: but cannot be read: write one key: value per line between two --- lines." } : null
+  if (!front) return citesUnread(lines) ? { problem: UNREAD_HEADER } : null
   const ranges = frontmatterRanges(lines, front, SOURCES_KEY)
   if (ranges.length === 0) return null
   if (ranges.length > 1) return { problem: ONE_LIST }
