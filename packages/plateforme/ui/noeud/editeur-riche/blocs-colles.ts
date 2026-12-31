@@ -4,6 +4,7 @@
 import { blockTypeSchema, type BlockType } from "../../../schemas/blocks"
 import { calloutTone, fenceLanguage } from "../../../schemas/blocks-words"
 import type { BlocEdite } from "../editeur/modele"
+import { sansInvisiblesPartout } from "./invisibles"
 
 type Donnees = Record<string, unknown>
 
@@ -70,7 +71,7 @@ export function blocsColles(donnees: string, copie: string | undefined): BlocsCo
   }
   if (!Array.isArray(lus)) return null
   if (donnees === copie) return { blocs: lus as BlocEdite[], exterieurs: [], ecartes: 0, vueRetiree: false }
-  const blocs = lus.map(blocRepris).filter((bloc) => bloc !== null)
+  const blocs = lus.map((lu) => blocRepris(sansInvisiblesPartout(lu))).filter((bloc) => bloc !== null)
   const vueRetiree = lus.some((lu) => estObjet(lu) && lu.type === "reference" && estObjet(lu.data) && lu.data.view !== undefined)
   return { blocs: blocs.filter((bloc) => !estExterieur(bloc)), exterieurs: blocs.filter(estExterieur), ecartes: lus.length - blocs.length, vueRetiree }
 }

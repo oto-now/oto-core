@@ -21,6 +21,7 @@ import { MARKDOWN_DANS_L_EDITEUR } from "../libelles"
 import { blocsColles, htmlSansContexte } from "./blocs-colles"
 import { blocDuNoeud, noeudDuBloc } from "./document"
 import { texteDuContenu } from "./ecriture"
+import { morceauSansInvisibles, sansInvisibles } from "./invisibles"
 import { EDITEUR_RICHE } from "./libelles"
 
 /** Le type des blocs copiés d'une page d'oto : leur JSON, sans identité. */
@@ -127,7 +128,7 @@ export function coller(vue: EditorView, evenement: ClipboardEvent, brut: boolean
     gestes.joindre(image, rang, true)
     return true
   }
-  const texte = donnees.getData("text/plain")
+  const texte = sansInvisibles(donnees.getData("text/plain"))
   if (brut) {
     if (texte === "") return false
     evenement.preventDefault()
@@ -182,6 +183,7 @@ export function pressePapiers(gestes: { current: GestesDuCollage | null }): Plug
     props: {
       clipboardTextSerializer: (morceau) => markdownDuMorceau(morceau),
       transformPastedHTML: htmlSansContexte,
+      transformPasted: morceauSansInvisibles,
       handleKeyDown(_vue, evenement) {
         brut = collageBrut(evenement)
         return false

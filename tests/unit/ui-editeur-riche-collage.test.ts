@@ -109,6 +109,33 @@ describe("une image ou un cadre d'un autre site", () => {
   })
 })
 
+describe("les caractères invisibles d'un collage", () => {
+  const cache = "a\u200Bb\u202Ec\u{E0041}d"
+
+  it("sont retirés des blocs, du HTML et du texte brut, les emojis liés et les drapeaux gardés", () => {
+    const emojis = "\u{1F468}\u200D\u{1F469} \u{1F3F4}\u{E0067}\u{E0062}\u{E0065}\u{E006E}\u{E0067}\u{E007F}"
+    const vers = monter([texte("a", "")])
+    collerDesBlocs(vers, [{ type: "paragraph", text: `${cache} ${emojis}`, data: {} }])
+    expect(vers.lire()[0].text).toBe(`abcd ${emojis}`)
+
+    const enHtml = monter([texte("a", "")])
+    enHtml.editeur.view.pasteHTML(`<p>${cache}</p>`)
+    expect(enHtml.lire()[0].text).toBe("abcd")
+
+    const enTexte = monter([texte("a", "")])
+    coller(enTexte.editeur.view, presse({ "text/plain": cache }), true, enTexte.gestes)
+    expect(enTexte.lire()[0].text).toBe("abcd")
+  })
+})
+
+describe("après un drapeau noir", () => {
+  it("une suite d'étiquettes qui n'est pas un drapeau de région est retirée, comme les sélecteurs en série", () => {
+    const vers = monter([texte("a", "")])
+    collerDesBlocs(vers, [{ type: "paragraph", text: "\u{1F3F4}\u{E0069}\u{E0067}\u{E006E}\u{E007F} x\uFE0F\uFE01\uFE02\u{E0100}", data: {} }])
+    expect(vers.lire()[0].text).toBe("\u{1F3F4} x\uFE0F")
+  })
+})
+
 describe("un appel coupé", () => {
   const couper = (depuis: ReturnType<typeof monter>) => {
     const evenement = presse()
