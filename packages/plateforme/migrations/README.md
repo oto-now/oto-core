@@ -558,6 +558,66 @@ fichiers :
 
 Les copies des trois dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
 
+## Hôtes qui avaient appliqué une migration de la 7.0.0
+
+Les six fichiers d'origine de `20261231133000_v7_0_0.sql` (`20261231090000`, `20261231100000`, `20261231110000`,
+`20261231120000`, `20261231125000` et `20261231130000`) n'ont été publiés par aucune version : seule une base de développement,
+une base d'essai d'un hôte qui épinglait un commit de `main`, ou une base de test, a pu en appliquer. Comme pour la 6.0.0
+(§ « Hôtes qui avaient appliqué une migration de la 6.0.0 »), par qui exploite la base, jamais par la CI, à la racine d'un dépôt
+dont `supabase/migrations/` porte `20261231133000_v7_0_0.sql` et plus aucun des six fichiers :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les six appliquées** : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261231090000 20261231100000 20261231110000 20261231120000 20261231125000 20261231130000
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20261231133000
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), chacune dans sa transaction, puis le cas précédent.
+
+Les copies des six dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Revenir de la 7.0.0 au paquet 6.0.0
+
+La base reste migrée, rien n'est à défaire, et aucun compte n'est débranché. *Geste, dans la même livraison que le retour* :
+remettre la version de `@otomata_tech/connectors` que l'application épinglait avant la 7.0.0, et retirer de
+`registerConnectors` un `agreementDetails` qui porte `note`. Avec la bibliothèque montée, la 6.0.0 refuse de démarrer si l'hôte
+déclare Gmail (transfert) ou Nextmotion (`output.keep`) ; elle ne refuse pas PayFit, mais fait saisir à la main un réglage que la
+7.0.0 lit chez le service. Salesforce, qu'elle refuse avec toute bibliothèque, se retire de la déclaration. Le paquet 6.0.0 marche alors, à ces réserves près, chacune avec son geste :
+
+- **Le blocage posé par le client tient toujours, la base le garde**, mais la 6.0.0 ne le connaît pas : ouvrir ou reprendre un
+  accès y est refusé sans dire pourquoi (`forbidden`, « You are not allowed to do this. » ; en ligne de commande, l'erreur de la
+  base, `access_blocked`), et ni un écran ni une commande n'y permet de nouveau l'accès. `access own-org` y range l'organisation
+  parmi celles de l'équipe sans signaler le blocage. *Geste* : attendre le retour à la 7.0.0 pour lever un blocage ; ne pas
+  l'effacer en base.
+- **Les connecteurs « sur ouverture » s'y montrent à tous.** La 6.0.0 ignore `onOpening` et `orgApplications` sans le dire.
+  *Geste* : retirer ces connecteurs de la déclaration le temps du retour.
+- **Les comptes connectés par l'application OAuth d'une organisation** y seraient renouvelés avec l'application de l'hôte, donc
+  mis en erreur, et l'écran n'a plus la saisie de l'application. *Geste, avant le retour* : refermer et révoquer
+  (`close_connector` avec `revoke`), ou faire déconnecter chaque personne, jusqu'à ce que cette lecture rende deux zéros :
+
+  ```sql
+  select (select count(*) from platform.accounts where application_id is not null) as comptes,
+         (select count(*) from platform.pending_revocations) as revocations;
+  ```
+
+  Une autorisation encore à révoquer n'est plus redemandée au tiers par la 6.0.0.
+- **Les commentaires marqués lus** y redeviennent non lus, à l'accueil comme dans l'email groupé ; les marques restent en base et
+  servent de nouveau en 7.0.0. *Geste* : aucun.
+- **Le contenu d'une écriture au journal** s'y montre de nouveau à qui a le niveau lecture sur la page. *Geste* : aucun, sinon
+  abréger le retour.
+- **Le connecteur simulé `mail`** y revient, avec les comptes qui restaient. *Geste* : aucun.
+- **`org export` y refuse la base**, sans rien lire (« la base n'est pas celle que ce paquet connaît »), et `grants check` sort en
+  code 3, base plus récente. *Geste* : exporter depuis une installation du paquet 7.0.0 ; retirer `grants check` des étapes qui
+  bloquent une livraison le temps du retour, et ne jouer aucun SQL qu'il propose.
+
+Les fichiers en transit écrits sous `transit/` s'y lisent, comme par tout paquet depuis la 3.6.0 ; ne pas revenir plus bas. Les
+résumés d'espace privé réécrits par la migration gardent leur texte neuf.
+
 ## Revenir de la 6.0.0 au paquet 5.0.0
 
 La base reste migrée, rien n'est à défaire, et aucun compte n'est débranché. *Geste, dans la même livraison que le retour* :

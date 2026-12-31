@@ -1,2 +1,0 @@
-### Hosts
-- Server: new files in transit are written under `transit/<org>/<file>` in the bucket; those already there stay readable where they are until they expire. **Update from the version that reads both addresses, on every instance, and do not go back before it**: an older package does not read the new one. On a versioned bucket, first set an expiration rule on the `transit/` prefix only: current objects after 2 days, never 1, previous versions after 1 day.

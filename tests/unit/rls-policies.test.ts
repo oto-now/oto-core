@@ -160,7 +160,7 @@ ADDED.push("private_connector_versions_select_member", "private_connector_versio
 // L'application OAuth d'un connecteur privé (`20261222165359`) : son état lu par tout membre, saisie et retirée par un
 // administrateur (`ROLE_REQUIRED`), supprimée aussi avec son connecteur par l'équipe plateforme (`STAFF_ROLE_REQUIRED`).
 ADDED.push("private_connector_applications_select_member", "private_connector_applications_insert_admin", "private_connector_applications_update_admin", "private_connector_applications_delete_admin")
-// L'application OAuth d'une organisation chez un tiers (`20261231090000`) : son état lu par tout membre, saisie et retirée
+// L'application OAuth d'une organisation chez un tiers (`20261231133000`) : son état lu par tout membre, saisie et retirée
 // par un administrateur hors de l'équipe plateforme (`ROLE_REQUIRED`) ; l'ouverture d'un connecteur, lue par les membres, écrite par l'équipe plateforme
 // seule (`STAFF_ROLE_REQUIRED`) ; une autorisation à révoquer, lue et inscrite par sa personne.
 ADDED.push("org_oauth_applications_select_member", "org_oauth_applications_insert_admin", "org_oauth_applications_update_admin", "org_oauth_applications_delete_admin")
@@ -190,7 +190,7 @@ ADDED.push("second_factor_orgs_select_none")
 // Les organisations de l'équipe plateforme et les connecteurs qui lui sont fermés et ses anciens (`20261229101500`) : trois lectures fermées,
 // écrites par l'outillage et la migration seuls.
 ADDED.push("platform_orgs_select_none", "former_platform_staff_select_none", "staff_closed_connectors_select_none")
-// Le blocage posé par une révocation du client (`20261231130000`) : lu de l'équipe plateforme et des administrateurs, écrit par la base seule.
+// Le blocage posé par une révocation du client (`20261231133000`) : lu de l'équipe plateforme et des administrateurs, écrit par la base seule.
 ADDED.push("platform_access_blocks_select_staff_admin")
 // Les jetons de confirmation déjà pris (`20261229133900`) : une lecture fermée (`false`) ; ses trois fonctions, au rôle du serveur,
 // la touchent seules.

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261231130000_platform_revocation_du_client",
+  "derniere_migration": "20261231133000_v7_0_0",
   "roles": [
     "PUBLIC",
     "anon",
