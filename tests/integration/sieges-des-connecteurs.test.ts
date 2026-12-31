@@ -125,7 +125,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
    */
   const relink = async (person: SqlUser, requestId: string, linkedId: string): Promise<string | null> => {
     const [row] = await as(person).db.tx(
-      (sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${requestId}, ${linkedId}, now(), ${`Compte ${hex(4)}`}, null::integer)`,
+      (sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${requestId}, ${linkedId}, now(), ${`Compte ${hex(4)}`}, null::integer, false)`,
       "server",
     )
     return row.refusal
@@ -490,7 +490,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       const db = fx.as(staff)
       const requestId = await request(staff)
       const [row] = await db.tx(
-        (sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${requestId}, ${`s-${hex(4)}`}, now(), ${`Compte ${hex(4)}`}, null::integer)`,
+        (sql) => sql<{ refusal: string | null }[]>`select refusal from platform.link_hosted_account(${requestId}, ${`s-${hex(4)}`}, now(), ${`Compte ${hex(4)}`}, null::integer, false)`,
         "server",
       )
       expect(row.refusal).toBe("not_found")

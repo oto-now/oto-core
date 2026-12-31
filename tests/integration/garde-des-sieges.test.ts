@@ -306,7 +306,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
       const linking = lea.db
         .tx(
           (sql) => sql<{ refusal: string | null }[]>`
-            select refusal from platform.link_hosted_account(${request.id}::uuid, ${`lea-${hex(4)}`}, now(), ${`Compte ${hex(4)}`}, 2)`,
+            select refusal from platform.link_hosted_account(${request.id}::uuid, ${`lea-${hex(4)}`}, now(), ${`Compte ${hex(4)}`}, 2, false)`,
           "server",
         )
         .finally(() => (settled = true))

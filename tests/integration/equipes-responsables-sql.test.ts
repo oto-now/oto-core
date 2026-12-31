@@ -161,7 +161,7 @@ describe.skipIf(!sqlConfigured || pending)(NAME, { timeout: 60_000 }, () => {
       expect(summaries).toEqual([
         { path: "achats/contexte", summary: SUMMARIES.team("Achats") },
         { path: "contexte", summary: SUMMARIES.everyone },
-        // Le texte des nouveaux espaces depuis `20261231103000`.
+        // Le texte des nouveaux espaces depuis `20261231120000`.
         { path: "private/nina/contexte", summary: "Ce que votre assistant lit à chaque conversation." },
       ])
     })

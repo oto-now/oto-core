@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Les résumés d'un espace privé (`20261231103000`) : les textes générés changent, ceux que quelqu'un a réécrits restent,
+// Les résumés d'un espace privé (`20261231120000`) : les textes générés changent, ceux que quelqu'un a réécrits restent,
 // et aucune date ne bouge. Les `update` joués sont ceux du fichier de la migration.
 import fs from "node:fs"
 import path from "node:path"
@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { seedWithAdmin, SQL_SKIP_REASON, sqlConfigured, type SeededData } from "../helpers/sql"
 
-const VERSION = "20261231103000"
+const VERSION = "20261231120000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SUITE = "generated summaries of a private space"
 const NAME = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE

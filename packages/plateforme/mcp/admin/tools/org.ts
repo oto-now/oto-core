@@ -85,7 +85,7 @@ function sheetText(sheet: OrgSheet): string {
     `Administrators: ${people(sheet.administrators)}.`,
     `Contact (oldest administrator): ${sheet.contact ? `${sheet.contact.name} <${sheet.contact.email}>` : "none"}.`,
     `Platform accesses in progress: ${boundedList(current, "; ") || "none"}.`,
-    `Ended platform accesses (last 5): ${revoked.join("; ") || "none"}.`,
+    `Ended platform accesses (${sheet.endedAccesses > revoked.length ? `last ${revoked.length} of ${sheet.endedAccesses}` : sheet.endedAccesses}): ${revoked.join("; ") || "none"}.`,
   ].join("\n")
 }
 
