@@ -87,7 +87,8 @@ n'administre pas ne voit pas la section. Pas d'onglet à part (décidé par JB l
   responsable de l'hôte, inscrit au journal d'administration et refusé dès qu'un administrateur du client est en place.
   `access own-org` ne lève un blocage qu'avec `--lift-block`, et le journal le garde. Aucun passage en force pour une urgence.
 - Une place gardée fait toujours entrer son titulaire, et la connexion d'administration contourne tout : ne jamais écrire que
-  l'équipe « ne peut plus entrer ». Un transfert d'organisation entre deux hôtes n'emporte pas le blocage ; l'archive de
+  l'équipe « ne peut plus entrer ». Une sauvegarde restaurée oublie un blocage posé depuis : `erasures replay` le repose, et ne
+  rejoue jamais une levée ([base et portabilité](base-et-portabilite.md) § Effacements gardés hors de la base). Un transfert d'organisation entre deux hôtes n'emporte pas le blocage ; l'archive de
   l'organisation le dit.
 
 ### Les connecteurs fermés

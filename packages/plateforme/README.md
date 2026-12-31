@@ -1486,8 +1486,8 @@ encore ouvert.
 6. Réglez chaque ligne « à revoir à la main », par les gestes ci-dessous, sur la connexion d'administration, chacun dans une
    transaction. Relancez l'étape 3 : une ligne réglée disparaît ; une ligne que vous laissez ainsi s'acquitte par
    `--reviewed <n°>`. Recommencez jusqu'à « 0 refusé, 0 à revoir à la main », code 0 avec `--yes`.
-7. La liste ne porte pas les connecteurs refermés, les applications privées retirées, les domaines retirés, les droits
-   de l'équipe raccourcis ni les blocages : vérifiez-les avant de rouvrir.
+7. La liste ne porte pas les connecteurs refermés, les applications privées retirées, les domaines retirés ni les droits
+   de l'équipe raccourcis, ni rien des tables propres à votre application : vérifiez-les avant de rouvrir.
    Demandez aux administrateurs les réglages changés depuis la sauvegarde : la liste ne les porte pas tous. Puis
    `journal purge` et `transit purge`, et rouvrez, tâches planifiées comprises. Les lignes de tableau, commentaires et
    fichiers supprimés un par un depuis la sauvegarde sont revenus sans être nommés : prévenez les administrateurs des
@@ -1583,6 +1583,10 @@ insert into platform.second_factor_orgs (org_id) select id from platform.orgs wh
 -- second_factor_lifted
 delete from platform.second_factor_orgs f using platform.orgs o where o.id = f.org_id and o.slug = '<organisation>';
 ```
+
+`platform_access_allowed`, l'équipe plateforme autorisée de nouveau par le client : aucun geste ici. Laissez le blocage,
+acquittez la ligne par `--reviewed`, et demandez à un administrateur de l'organisation de l'autoriser à l'écran après la
+réouverture.
 
 ## Mises à jour par Renovate
 
