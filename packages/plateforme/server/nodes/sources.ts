@@ -108,25 +108,26 @@ export async function citedByPage(sql: Tx, node: { id: string; org_id: string },
   return { sources: (facts?.rows ?? []).map(citedOf), hidden: facts?.hidden ?? 0, links: facts?.links ?? [] }
 }
 
-/** La page qui porte une source se lit ; une adresse n'en a pas. Un filtre de liste compare `nodeLevels` à 1 seulement (`security-patterns.md § Droits dans le service`). */
-const readsHolder = (levels: ReadonlyMap<string, AccessLevel>, holder: string | null): boolean => holder === null || (levels.get(holder) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read
+/** Une source se lit si la page qui la porte se lit ; seule une adresse n'en a pas. Un filtre de liste compare `nodeLevels` à 1 seulement (`security-patterns.md § Droits dans le service`). */
+const readsSource = (levels: ReadonlyMap<string, AccessLevel>, { columns, holder }: Pick<Cited, "columns" | "holder">): boolean => columns.url !== null || readsHolder(levels, holder)
+const readsHolder = (levels: ReadonlyMap<string, AccessLevel>, holder: string | null): boolean => holder !== null && (levels.get(holder) ?? ACCESS_LEVELS.none) >= ACCESS_LEVELS.read
 
 /** Les sources que le service laisse lire, sur les niveaux des pages qui les portent ; les autres rejoignent le nombre. */
 export function readableSources({ sources, hidden }: CitedSources, levels: ReadonlyMap<string, AccessLevel>): CitedSources {
-  const readable = sources.filter((source) => readsHolder(levels, source.holder))
+  const readable = sources.filter((source) => readsSource(levels, source))
   return { sources: readable, hidden: hidden + sources.length - readable.length }
 }
 
 /** Le nombre de sources publiées de ces pages que l'appelant ne lit pas : ce qu'on dit à l'auteur d'une copie. */
 export async function hiddenSources(db: PlatformDb, identity: Identity, nodeIds: readonly string[]): Promise<number> {
   const ids = [...nodeIds]
-  const [facts] = await inTransaction(db, "sources: hidden", (sql) => sql<{ hidden: number; holders: string[] }[]>`
+  const [facts] = await inTransaction(db, "sources: hidden", (sql) => sql<{ hidden: number; holders: (string | null)[] }[]>`
     select (select coalesce(sum(platform.hidden_citations(id, 'published')), 0)::int from unnest(${ids}::uuid[]) as id) as hidden,
            (select coalesce(json_agg(coalesce(c.target_node_id, f.node_id)), '[]')
               from platform.citations c left join platform.files f on f.id = c.target_file_id
              where c.org_id = ${identity.org.id} and c.node_id = any(${ids}::uuid[]) and c.state = 'published' and c.target_url is null) as holders`)
   const holders = facts?.holders ?? []
-  const levels = await nodeLevels(db, identity, [...new Set(holders)])
+  const levels = await nodeLevels(db, identity, [...new Set(holders.filter((id) => id !== null))])
   return (facts?.hidden ?? 0) + holders.filter((holder) => !readsHolder(levels, holder)).length
 }
 
@@ -165,12 +166,12 @@ function targetOf(entry: SourceEntry, facts: Facts): { columns: Columns; holder:
 type Named = Cited & { rank: number; remove: boolean }
 
 /** Chaque entrée jugée dans l'ordre écrit ; la première refusée arrête l'écriture. */
-function judged(facts: Facts, node: NodeRow, reads: (holder: string | null) => boolean, cited: ReadonlySet<string>): Named[] {
+function judged(facts: Facts, node: NodeRow, reads: (source: Pick<Cited, "columns" | "holder">) => boolean, cited: ReadonlySet<string>): Named[] {
   const seen = new Set<string>()
   return facts.entries.map((entry, index) => {
     const rank = index + 1
     const found = targetOf(entry, facts)
-    if (!found || !reads(found.holder)) throw notAvailable(rank)
+    if (!found || !reads(found)) throw notAvailable(rank)
     const { columns, holder, target, name } = found
     const key = keyOf(columns)
     const removes = entry.remove && cited.has(key)
@@ -213,7 +214,7 @@ export async function prepareSources(db: PlatformDb, identity: Identity, request
   const facts = await readFacts(db, identity, request)
   const holders = [...[...facts.places.values()].map((place) => place.node.id), ...[...facts.files.values()].map((file) => file.node_id), ...facts.current.sources.map((row) => row.holder)]
   const levels = await nodeLevels(db, identity, [...new Set(holders.filter((id) => id !== null))])
-  const reads = (holder: string | null) => readsHolder(levels, holder)
+  const reads = (source: Pick<Cited, "columns" | "holder">) => readsSource(levels, source)
   const { sources: current, hidden } = readableSources(facts.current, levels)
   const cited = new Set(current.map((row) => keyOf(row.columns)))
   const named = new Map(judged(facts, node, reads, cited).map((entry) => [keyOf(entry.columns), entry]))

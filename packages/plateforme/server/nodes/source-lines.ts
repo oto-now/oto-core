@@ -17,5 +17,5 @@ export function sourcesHeader({ sources, hidden }: CitedSources): { lines: strin
   const total = sources.length + hidden
   if (total === 0) return { lines: [], data: {} }
   const entries = [...sources.map(({ source }) => renderSource(source)), ...(hidden > 0 ? [`${formatCount(hidden)} not accessible to you`] : [])]
-  return { lines: [`sources (${formatCount(total)}): ${entries.join(" · ")}`], data: { sources: sources.map(({ source }) => sourceView(source)), sources_hidden: hidden } }
+  return { lines: [`sources (${formatCount(total)}): ${entries.join(" · ")}`], data: { sources: sources.map(({ source }) => sourceView(source)), sources_total: total, sources_hidden: hidden } }
 }

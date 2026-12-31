@@ -4,6 +4,7 @@
 // que le texte d'où il vient. Le sujet coupé est un nœud, ou un fichier en transit lu par `file` seul, sans chemin, auquel
 // le curseur se lie de même. Fichier à part de `read.ts` pour la borne de 300 lignes.
 import { filePath, type ReadNodeInput } from "../../schemas"
+import { OUTSIDE_PAGE } from "../comments/served"
 import { PlatformError } from "../errors"
 import { MAX_DATA_CHARS, MAX_RESULT_CHARS, serializedLength, type ToolOutput } from "../tool-output"
 import type { NodeRow } from "./lookup"
@@ -98,12 +99,12 @@ export function paginate(request: PageRequest): ToolOutput {
 
 /**
  * La même page quand son en-tête, avec ses sources et les pages qui la citent, ne laisse pas `FIRST_MIN` au texte (`first`) :
- * ces lignes suivent le texte, entières, coupées en parties avec lui, et les champs se raccourcissent, les leurs d'abord.
+ * ces lignes suivent le texte, entières, chacune dite hors du contenu (une partie peut commencer par elle), coupées en parties avec lui, et les champs se raccourcissent, les leurs d'abord.
  */
 function withCitedBelow(request: PageRequest, cited: NonNullable<PageRequest["cited"]>, data: Record<string, unknown>, first: number): PageRequest {
   const header = cited.headerWith([CITED_BELOW])
   const missing = FIRST_MIN - first - serializedLength(request.header) + serializedLength(header)
-  const body = [request.served.body, cited.lines.join("\n")].filter((part) => part !== "").join("\n\n")
+  const body = [request.served.body, cited.lines.map((line) => `(${OUTSIDE_PAGE}) ${line}`).join("\n")].filter((part) => part !== "").join("\n\n")
   return { ...request, header, cited: undefined, served: { ...request.served, body }, data: missing > 0 ? fitted(data, JSON.stringify(data).length - missing, [...CITED_LISTS, ...LISTS]) : data }
 }
 

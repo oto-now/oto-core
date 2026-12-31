@@ -78,7 +78,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(lines[at + 1]).toBe(
       `sources (6): [[${cited.path}#objet|Transcription]] (2026-12-10) · [[${cited.path}|Comité]] · [notes.txt](/f/${notes}) · [Dossier](${url("a")}) · ${url("b")} · 1 not accessible to you`,
     )
-    expect(data).toMatchObject({ sources_hidden: 1 })
+    expect(data).toMatchObject({ sources_total: 6, sources_hidden: 1 })
     expect(data?.sources).toEqual([
       { kind: "page", path: cited.path, key: "objet", name: "Transcription", date: "2026-12-10" },
       { kind: "page", path: cited.path, name: "Comité" },
@@ -100,6 +100,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   it("should show the sources of the draft with draft: true, and none of them without it", async () => {
     const node = await page()
     await plant(node.id, [{ url: url("a") }])
+    // Aucun brouillon ouvert : celles de la page publiée.
+    expect(lineOf((await read("lea", node.path, { draft: true })).text, "sources")).toBe(`sources (1): ${url("a")}`)
     const [{ revision }] = await seed.admin<{ revision: number }[]>`select revision from platform.nodes where id = ${node.id}`
     const ops = [{ op: "set_markdown", text: `---\nsources:\n  - ${url("b")}\n---` }]
     await writeNode(dbOf("lea"), ref.identityOf("lea"), { path: node.path, base_revision: revision, publish: false, ops }, { kind: "human" })
@@ -122,7 +124,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const { text, data } = await read("lea", cited.path)
     const line = lineOf(text, "cited as source by") ?? ""
     expect(line).toMatch(new RegExp(`^cited as source by \\(22\\): ${citing[0].path} — Citante 0 · `))
-    expect(line).toMatch(/ · … and 2 more$/)
+    expect(line).toMatch(/ · … and 2 more: citation\.cited_by lists them all$/)
     expect(data?.cited_as_source_by).toEqual(citing.slice(0, 20).map(({ path, title }) => ({ path, title })))
     expect(data?.cited_as_source_by_total).toBe(22)
     expect(text).not.toContain("support/faq")
@@ -265,7 +267,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const { text, data } = await read("lea", node.path)
     expect(JSON.stringify(data).length).toBeLessThanOrEqual(MAX_DATA_CHARS)
     expect(lineOf(text, "sources")).toContain("sources (20): ")
-    expect(data).toMatchObject({ sources_hidden: 0, cited_as_source_by_total: 20 })
+    expect(data).toMatchObject({ sources_total: 20, sources_hidden: 0, cited_as_source_by_total: 20 })
   })
 
   /** Une page dont l'en-tête est long : 20 sources, 20 pages citantes et, demandés, 50 enfants résumés ; `body` : ses paragraphes. */
@@ -297,7 +299,13 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       cursor = (data?.next_cursor as string | null | undefined) ?? undefined
     } while (cursor !== undefined && texts.length < 10)
     expect(texts.length).toBeLessThanOrEqual(3)
-    const lines = texts.join("\n").split("\n")
+    const outside = "(not part of the page content) "
+    const written = texts.join("\n").split("\n")
+    // Après le texte, chaque ligne se dit hors du contenu ; à sa place dans l'en-tête, elle n'a rien à dire.
+    const below = texts[0].includes("sources and pages citing this one: at the end of the text")
+    expect(written.filter((line) => line.startsWith(outside))).toHaveLength(below ? 2 : 0)
+    if (children > 0) expect(below).toBe(true)
+    const lines = written.map((line) => (line.startsWith(outside) ? line.slice(outside.length) : line))
     // Chacune une fois et entière : la dernière source et la dernière page citante y sont.
     for (const start of ["sources (20): ", "cited as source by (20): "]) expect(lines.filter((line) => line.startsWith(start))).toHaveLength(1)
     expect(lines.find((line) => line.startsWith("sources (20): "))?.split(url("")).length).toBe(21)

@@ -136,10 +136,10 @@ function outgoingLabel(link: LinkView): string {
   return `${name} — ${link.title}${noBlock ? ` (${noBlock})` : ""}`
 }
 
-function sideLine<T>(label: string, side: Side<T>, format: (link: T) => string): string {
+function sideLine<T>(label: string, side: Side<T>, format: (link: T) => string, rest = ""): string {
   if (side.total === 0) return `${label}: none`
   const more = side.total - side.links.length
-  const entries = [...side.links.map(format), ...(more > 0 ? [`… and ${formatCount(more)} more`] : [])]
+  const entries = [...side.links.map(format), ...(more > 0 ? [`… and ${formatCount(more)} more${rest}`] : [])]
   return `${label} (${formatCount(side.total)}): ${entries.join(" · ")}`
 }
 
@@ -172,7 +172,7 @@ const withoutId = ({ links, total }: Side<IncomingSource>): Side<IncomingView> =
 /** Les pages qui citent le nœud comme source, en ligne et en champs ; rien sans elles. */
 function citingHeader(citing: Side<IncomingView>): { lines: string[]; data: Record<string, unknown> } {
   if (citing.total === 0) return { lines: [], data: {} }
-  return { lines: [sideLine("cited as source by", citing, pageLabel)], data: { cited_as_source_by: citing.links, cited_as_source_by_total: citing.total } }
+  return { lines: [sideLine("cited as source by", citing, pageLabel, ": citation.cited_by lists them all")], data: { cited_as_source_by: citing.links, cited_as_source_by_total: citing.total } }
 }
 
 /**

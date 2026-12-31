@@ -118,12 +118,14 @@ type Context = {
 async function contextOf(db: PlatformDb, identity: Identity, found: FoundNode, state: "published" | "draft"): Promise<Context> {
   const { node, level } = found
   const writer = level >= ACCESS_LEVELS.write
+  // Le brouillon ne se lit qu'à partir du niveau 2, décidé ici avant toute lecture (N35, H123).
+  const pending = writer ? loadDraft(db, node.id) : Promise.resolve(null)
   const [{ owner, origin }, { parent, ...children }, draft, links, threads] = await Promise.all([
     ownerAndOrigin(db, node.id),
     familyOf(db, identity, node),
-    // Le brouillon ne se lit qu'à partir du niveau 2, décidé ici avant toute lecture (N35, H123).
-    writer ? loadDraft(db, node.id) : Promise.resolve(null),
-    linkHeader(db, identity, node, state),
+    pending,
+    // Sans brouillon ouvert, ses sources sont celles de la page publiée.
+    state === "draft" ? pending.then((row) => linkHeader(db, identity, node, row ? "draft" : "published")) : linkHeader(db, identity, node, state),
     openThreads(db, identity, { id: node.id, path: node.path, kind: node.kind, level }),
   ])
   // Qui écrit la page se nomme aussi à qui ne fait que la lire, quand un fil y attend un assistant (`commentsText`).

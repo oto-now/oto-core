@@ -85,7 +85,7 @@ sources:
 
 ### Lire
 
-`read` ajoute deux lignes après `links out`, chacune absente quand elle est vide ; avec `draft: true`, les sources sont celles du brouillon. La seconde montre 20 pages, puis « … and N more », comme `links in`.
+`read` ajoute deux lignes après `links out`, chacune absente quand elle est vide ; avec `draft: true`, les sources sont celles du brouillon, ou de la page publiée quand aucun brouillon n'est ouvert. La seconde montre 20 pages, puis « … and N more », comme `links in`, avec le nom de `citation.cited_by`.
 
 ```
 sources (3): [[reunions/2026_12_10_comite|Transcription brute]] (2026-12-10) · https://drive.example.com/d/abc · 1 not accessible to you
@@ -93,7 +93,7 @@ cited as source by (2): decisions/budget_2027 — Budget 2027 · projets/budget/
 ```
 
 - Une source se rend dans la forme qui la réécrit, au chemin courant de la page. Sans libellé, son nom est le titre de la page ou le nom du fichier, lus à cet instant.
-- En champs : `sources` (`kind`, puis `path` et `key`, `file` ou `url`, `name`, `date`), `sources_hidden`, `cited_as_source_by`, `cited_as_source_by_total`. Les deux listes rejoignent celles que `read` raccourcit sous son plafond (`fitted`). Quand l'en-tête d'une page lue en parties ne laisserait pas 5 000 caractères à son texte, les deux lignes passent, entières, à la fin de ce texte, et l'en-tête le dit.
+- En champs : `sources` (`kind`, puis `path` et `key`, `file` ou `url`, `name`, `date`), `sources_total` (cachées comprises, pour qu'une liste raccourcie se voie), `sources_hidden`, `cited_as_source_by`, `cited_as_source_by_total`. Les deux listes rejoignent celles que `read` raccourcit sous son plafond (`fitted`). Quand l'en-tête d'une page lue en parties ne laisserait pas 5 000 caractères à son texte, les deux lignes passent, entières, à la fin de ce texte ; l'en-tête le dit, et chaque ligne se dit hors du contenu de la page.
 - `citation.cited_by`, fonction de lecture servie par `read` et par `call`, prend un seul de `{path}`, `{file}` ou `{url}`. Elle rend les pages publiées qui citent la cible et que l'appelant lit, chacune une fois, triées par chemin, et leur total : 200 par réponse, moins si les chemins sont longs, puis `continue_from`, comme `node.tree`. Une page ou un fichier inconnu ou illisible donne le même `not_found`. Une adresse n'est jamais inconnue : si aucune page lisible ne la cite, la liste est vide, qu'une page cachée la cite ou non. Les niveaux des liens entrants et des pages citantes se lisent en un seul lot ; aucun plafond, « plus de N » révélerait des pages cachées. Le droit se juge sur toutes les pages citantes avant de couper : environ 3 s pour 10 000, contre 2 s pour autant de `links in` (base locale, données inventées).
 
 À l'écran, une rangée « Sources » sous le titre ouvre la page, le fichier ou l'adresse, avec sa date. Les sources qu'on ne lit pas y tiennent en une mention sans lien, « 1 source non accessible ». Le pied de page gagne « Cité comme source par », à côté de « Cité dans ».
