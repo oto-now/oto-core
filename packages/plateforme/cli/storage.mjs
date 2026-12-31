@@ -87,7 +87,7 @@ const XML_ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&
  * @param {string} name
  * @returns {string[]}
  */
-function xmlValues(xml, name) {
+export function xmlValues(xml, name) {
   const values = []
   const open = `<${name}>`
   const close = `</${name}>`

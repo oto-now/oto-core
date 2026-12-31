@@ -261,6 +261,7 @@ describe("journal purge command", () => {
     const sql = Object.assign(
       async (strings: TemplateStringsArray) => {
         queries.push(strings.join("?"))
+        if (queries.at(-1)?.includes("purge_erasures")) return [{ sent: 5, never_sent: 2 }]
         return [queries.at(-1)?.includes("purge_at_term") ? { disconnected: 2, never_connected: 1, sends: 4 } : { journal: 0, admin_journal: 0, feedback: 0, usage: 3 }]
       },
       { begin: async (fn: (tx: unknown) => Promise<unknown>) => fn(sql), end: async () => {} },
@@ -275,11 +276,14 @@ describe("journal purge command", () => {
         "select journal, admin_journal, feedback, usage from platform.purge_retention(?::integer, ?::integer, ?::integer)",
         asServer,
         "select disconnected, never_connected, sends from platform.purge_at_term()",
+        asServer,
+        "select sent::int, never_sent::int from platform.purge_erasures()",
       ],
       printed: [
         "journal purge : 3 ligne(s) réglée(s) du grand livre retirée(s), au-delà de 12 mois après le mois facturé.",
         "journal purge : 2 accord(s) effacé(s), cinq ans après le débranchement ; 1 sans branchement, après 30 jours.",
         "journal purge : 4 envoi(s) depuis un compte hébergé retiré(s), à leur terme.",
+        "journal purge : effacements de plus de 120 jours retirés de la base : 5 déposé(s) hors d'elle, 2 jamais déposé(s).",
       ],
     })
   })
@@ -326,6 +330,7 @@ describe("journal purge command", () => {
     const sql = Object.assign(
       async (strings: TemplateStringsArray) => {
         queries.push(strings.join("?").replace(/\s+/g, " "))
+        if (queries.at(-1)?.includes("purge_erasures")) return [{ sent: 5, never_sent: 2 }]
         return [queries.at(-1)?.includes("purge_terms_agreements") ? { disconnected: 2, never_connected: 1, sends: 4 } : { journal: 2, admin_journal: 1, feedback: 0, usage: 3 }]
       },
       { begin: async (fn: (tx: unknown) => Promise<unknown>) => fn(sql), end: async () => {} },
@@ -339,12 +344,14 @@ describe("journal purge command", () => {
         "select e.journal, e.admin_journal, e.feedback, platform.purge_usage(?::integer) as usage from platform.purge_expired(?::integer, ?::integer) e",
         "select 0::bigint as journal, 0::bigint as admin_journal, 0::bigint as feedback, platform.purge_usage(?::integer) as usage",
         "select t.disconnected, t.never_connected, platform.purge_connector_sends() as sends from platform.purge_terms_agreements() t",
+        "select sent::int, never_sent::int from platform.purge_erasures()",
       ],
       printed: [
         "journal purge : 2 ligne(s) du journal, 1 du journal de l'équipe plateforme, 0 retour(s) retirés.",
         "journal purge : 3 ligne(s) réglée(s) du grand livre retirée(s), au-delà de 1 mois après le mois facturé.",
         "journal purge : 2 accord(s) effacé(s), cinq ans après le débranchement ; 1 sans branchement, après 30 jours.",
         "journal purge : 4 envoi(s) depuis un compte hébergé retiré(s), à leur terme.",
+        "journal purge : effacements de plus de 120 jours retirés de la base : 5 déposé(s) hors d'elle, 2 jamais déposé(s).",
       ],
     })
   })

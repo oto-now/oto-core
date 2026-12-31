@@ -949,13 +949,16 @@ registerConnectors(definitions, {
   `pnpm exec oto-platform journal purge --journal-days 365 --feedback-days 730 --usage-months 12`, l'URL dans
   `PLATFORM_DATABASE_URL`, celle de l'application (journal et journal de l'équipe plateforme ; tickets `feedback` ;
   détail du grand livre de votre clé). La tâche devient `platform_server` sans personne et n'exécute que
-  `platform.purge_retention` et `platform.purge_at_term` (migration `20261229193100`) ; la première refuse une durée inférieure à 12 mois : 365 jours pour le
-  journal et les retours, 12 mois pour le grand livre (`22023`, « below the server floor »). Une rétention plus courte
+  `platform.purge_retention` et `platform.purge_at_term` (migration `20261229193100`), puis `platform.purge_erasures`
+  (migration `20261231190000`) ; la première refuse une durée inférieure à 12 mois : 365 jours pour le journal et les
+  retours, 12 mois pour le grand livre (`22023`, « below the server floor »). Une rétention plus courte
   passe par la connexion du propriétaire (`PLATFORM_ADMIN_DATABASE_URL` sans `PLATFORM_DATABASE_URL` dans
   l'environnement de la tâche), qui joue `purge_expired` et `purge_usage` sans plancher. Sans `PLATFORM_DATABASE_URL`,
   `PLATFORM_ADMIN_DATABASE_URL` (ou `--db-url`) reste admise, dépréciée, avec un avertissement ; avec les deux, la
   première sert et la commande dit que l'autre n'est plus lue. Sans durée, rien n'est purgé. Chaque passage efface aussi,
-  sous les deux connexions, les accords et les envois arrivés à leur terme.
+  sous les deux connexions, les accords et les envois arrivés à leur terme, et les lignes de la liste des
+  effacements de plus de 120 jours, déposées ou non. Sur une base sans toutes les migrations du paquet, la commande dit de
+  les appliquer (code 1) ; ce qu'elle a déjà dit purgé l'est.
 - **Fichiers en transit échus et objets à retirer** : migration `20261222165359`, puis, de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
   d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
   `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus, les envois de fichier vers une page
@@ -968,6 +971,20 @@ registerConnectors(definitions, {
   d'expiration limitée à ce préfixe, **avant** cette version : objets courants à 2 jours, jamais 1, anciennes versions à
   1 jour. Ils partent sans toucher aux autres fichiers. Après cette version, ne revenez pas à une version antérieure
   à la migration `20261229101500` (paquet 3.6.0) : elle ne lit pas `transit/`.
+- **Effacements gardés hors de la base** : migration `20261231190000`, puis, de votre tâche planifiée, toutes les cinq
+  minutes par exemple, sur la connexion d'administration : `pnpm exec oto-platform erasures send`, avec
+  `PLATFORM_ADMIN_DATABASE_URL`, les cinq variables `PLATFORM_ERASURES_*` (`ENDPOINT`, `BUCKET`, `REGION`,
+  `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`) d'un bucket à part de celui des fichiers, versions gardées **avant le premier
+  dépôt**, dont la clé n'a que le droit d'écrire, et `PLATFORM_ERASURES_SIGNING_KEY`, le secret qui signe chaque objet, dont
+  une copie reste hors du serveur. S'il change, gardez l'ancien aussi longtemps que vos objets : le rejeu le lit dans
+  `PLATFORM_ERASURES_SIGNING_KEY_PREVIOUS`. Code 1 : des effacements attendent, repris à la passe
+  suivante ; alertez dessus. Gardez les objets plus longtemps que votre plus vieille sauvegarde, et moins de 120 jours.
+  Le journal d'une organisation se vide à la main par `select platform.empty_journal('<org_id>', '<date>')`, qui l'inscrit.
+  Après la restauration d'une sauvegarde : « Après la restauration d'une sauvegarde », plus bas ; une sauvegarde gardée plus
+  de 60 jours demande de revoir ces durées. **Ce dépôt est facultatif** : sans lui, l'application ne change pas, mais rien
+  ne se refait après une restauration. Une ligne quitte `platform.erasures` 120 jours après son effacement, déposée ou non,
+  identifiant interne d'une personne oubliée compris, au passage de `journal purge` (« Rétention », plus haut), à planifier
+  donc dans tous les cas. La commande dit à part combien de lignes partent sans avoir été déposées, sans échouer.
 - **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion du serveur :
   `pnpm exec oto-platform comments notify`, avec `PLATFORM_DATABASE_URL`, `PLATFORM_SMTP_URL` et
   `PLATFORM_MAIL_FROM` dans son environnement (rôle et compatibilité comme pour « Rétention »), dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un
@@ -1438,6 +1455,134 @@ pnpm exec oto-platform migrations apply
 - Refusée, sans rien appliquer : pendant qu'une autre application des migrations tient la base, ou sur
   une base qui porte le schéma `platform` sans aucune version du paquet dans l'historique (migrations
   appliquées sous d'autres noms) ; ce cas se reprend à la main.
+
+## Après la restauration d'une sauvegarde
+
+Une sauvegarde restaurée fait revenir ce qui a été effacé ou retiré depuis. `erasures replay` le refait depuis la liste
+gardée hors de la base. **Le service reste fermé jusqu'à la fin** : tant qu'une ligne reste à revoir, un accès retiré est
+encore ouvert.
+
+1. Arrêtez le service et les tâches planifiées, et notez l'heure. Si l'ancienne base répond encore, lancez une dernière
+   fois `erasures send`, avant tout retour en arrière. Gardez la sauvegarde **et** une copie (ou les versions) du stockage
+   des fichiers jusqu'à l'étape 7 : supprimer une organisation retire ses fichiers, que la base restaurée ne rend pas.
+2. Restaurez la base, puis `migrations apply`.
+3. À blanc : `erasures replay --since <jour de la sauvegarde> --until <instant>`, avec une clé qui lit et liste les
+   versions, et le stockage des fichiers (`PLATFORM_STORAGE_*`). `--until` est l'heure de l'arrêt (étape 1), ou le dernier
+   instant sûr si la suite de la liste est douteuse. Un effacement met jusqu'à une période de la tâche à être déposé :
+   celui d'après `--until` est tenu pour douteux, même vrai.
+4. Un objet douteux arrête la commande. Regardez-le, puis écartez-le : `--skip <clé>`, `--skip unsigned` (tous les non
+   signés, comptés) ou `--skip late` (tous ceux d'après `--until`, nommés un par un à l'écran, à juger à la main). Un
+   objet écarté le reste aux passages suivants, pour le même `--until`. « Signé d'un autre secret » : ne l'écartez pas sans
+   raison, il est vrai si le secret de signature a changé ; relancez avec l'ancien dans `PLATFORM_ERASURES_SIGNING_KEY_PREVIOUS`,
+   posé pour la durée du rejeu seulement, jamais dans l'environnement permanent du serveur, puis retiré ; l'ancien secret
+   reste au coffre. Presque tout « non signé » : n'écartez rien, vérifiez d'abord le secret et `--list`. Pour refaire ceux d'après que vous jugez vrais,
+   terminez d'abord, puis relancez avec un `--until` plus tardif en écartant les autres par leur clé.
+   Une organisation ou une personne dont des comptes tiennent une autorisation chez un tiers est refusée : passez par
+   `deleteOrganization` ou `forgetPerson` (`/operator`), qui les révoquent, puis relancez ; ou `--accept-unrevoked`, si elles
+   ont été révoquées avant la perte.
+5. Relisez : chaque ligne, l'adresse de chaque personne, le nombre de retraits par organisation. Puis la même commande avec
+   `--yes --by <email> --expect <empreinte>` et un `--confirm` par organisation (nom court) et par personne (adresse) à
+   supprimer, que vous tapez d'après le compte rendu.
+6. Réglez chaque ligne « à revoir à la main », par les gestes ci-dessous, sur la connexion d'administration, chacun dans une
+   transaction. Relancez l'étape 3 : une ligne réglée disparaît ; une ligne que vous laissez ainsi s'acquitte par
+   `--reviewed <n°>`. Recommencez jusqu'à « 0 refusé, 0 à revoir à la main », code 0 avec `--yes`.
+7. La liste ne porte pas les connecteurs refermés, les applications privées retirées, les domaines retirés, les droits
+   de l'équipe raccourcis ni les blocages : vérifiez-les avant de rouvrir.
+   Demandez aux administrateurs les réglages changés depuis la sauvegarde : la liste ne les porte pas tous. Puis
+   `journal purge` et `transit purge`, et rouvrez, tâches planifiées comprises. Les lignes de tableau, commentaires et
+   fichiers supprimés un par un depuis la sauvegarde sont revenus sans être nommés : prévenez les administrateurs des
+   organisations concernées, pour qu'ils les suppriment de nouveau.
+
+Les identifiants se lisent sur la ligne à revoir. `access_rule`, règle posée ou changée (pour `removed`, le `delete` seul) ;
+`<cible>` est `node_id` ou `account_id` selon `target_kind`, `<sujet>` est `subject_user_id` ou `subject_team_id` selon
+`subject_kind` (pour toute l'organisation : `subject_org`, comparé et posé à `true`) :
+
+```sql
+-- access_rule
+delete from platform.access_rules where <cible> = '<target_id>' and <sujet> = '<subject_id>';
+insert into platform.access_rules (org_id, <cible>, <sujet>, level)
+select org_id, id, '<subject_id>', '<level>' from platform.<nodes ou accounts> where id = '<target_id>';
+```
+
+`node_moved`, le contenu et ce qui, dessous, est du même espace, passés à une personne (à une équipe : `'team'` et
+`owner_team_id`, l'autre à `null`), **puis** remis dans son dossier d'après : passé à une personne et laissé dans un dossier
+partagé, il resterait ouvert à ceux qui lisent ce dossier. Même dossier : la seconde instruction ne change rien :
+
+```sql
+-- node_moved
+update platform.nodes n set owner_kind = 'user', owner_user_id = '<owner_id>', owner_team_id = null from platform.nodes top
+ where top.id = '<id>' and n.org_id = top.org_id and (n.id = top.id or starts_with(n.path, top.path || '/'))
+   and (n.owner_kind, n.owner_team_id, n.owner_user_id) is not distinct from (top.owner_kind, top.owner_team_id, top.owner_user_id);
+update platform.nodes n set parent_id = p.id,
+       path = case when p.parent_id is null then '' else p.path || '/' end || regexp_replace(n.path, '^.*/', '')
+  from platform.nodes p where n.id = '<id>' and p.id = '<parent_id>' and p.org_id = n.org_id and n.parent_id is distinct from p.id;
+```
+
+`node_left`, remis dans son dossier d'après ; la ligne dit aussi « était passé à » : le geste de `node_moved`. Dossier inconnu de
+la base restaurée : choisissez-en un aussi fermé, puis `--reviewed`. Un chemin déjà pris est refusé : ajoutez un suffixe au
+dernier segment :
+
+```sql
+-- node_left
+update platform.nodes n set parent_id = p.id,
+       path = case when p.parent_id is null then '' else p.path || '/' end || regexp_replace(n.path, '^.*/', '')
+  from platform.nodes p where n.id = '<id>' and p.id = '<parent_id>' and p.org_id = n.org_id;
+```
+
+`node_restored`, sorti de la corbeille avec ce qui y est entré avec lui :
+
+```sql
+-- node_restored
+update platform.nodes n set deleted_at = null from platform.nodes top
+ where top.id = '<id>' and n.org_id = top.org_id and n.deleted_at = top.deleted_at and (n.id = top.id or starts_with(n.path, top.path || '/'));
+```
+
+`team`, vidée de ses membres, donc sans effet sur aucun accès ; acquittez la ligne par `--reviewed`, et supprimez l'équipe
+à l'écran après la réouverture :
+
+```sql
+-- team
+delete from platform.team_members where team_id = '<id>';
+```
+
+`account_secret`, l'ancien secret effacé ; la personne qui gère le compte le saisit de nouveau à l'écran :
+
+```sql
+-- account_secret
+update platform.accounts set secret_ciphertext = null, secret_fields = default, token_ciphertext = null, token_expires_at = null,
+       token_obtained_at = null, granted_scopes = null, provider_grant = null, application_id = null,
+       secret_updated_at = now() where id = '<id>';
+```
+
+`account_enabled`, le compte réactivé, ou laissé désactivé par `--reviewed` :
+
+```sql
+-- account_enabled
+update platform.accounts set status = 'active', status_reason = null where id = '<id>';
+```
+
+`open_entry_reduced`, l'entrée sans invitation refermée ; un administrateur la rouvre à l'écran, avec les bons domaines :
+
+```sql
+-- open_entry_reduced
+update platform.orgs set settings = jsonb_set(settings, '{open_entry,enabled}', 'false') where id = '<id>';
+```
+
+`second_factor_required`, le second facteur exigé de nouveau ; `<organisation>` est le nom court lu sur la ligne. Vérifiez
+d'abord que l'hôte sait le prouver (`PLATFORM_OIDC_SECOND_FACTOR_CLAIM`), sinon plus personne n'entre dans l'organisation :
+
+```sql
+-- second_factor_required
+insert into platform.second_factor_orgs (org_id) select id from platform.orgs where slug = '<organisation>' on conflict do nothing;
+```
+
+`second_factor_lifted`, l'exigence levée, une fois confirmé par un administrateur de l'organisation ; ou laissée par
+`--reviewed`, et il la lève lui-même après la réouverture :
+
+```sql
+-- second_factor_lifted
+delete from platform.second_factor_orgs f using platform.orgs o where o.id = f.org_id and o.slug = '<organisation>';
+```
 
 ## Mises à jour par Renovate
 

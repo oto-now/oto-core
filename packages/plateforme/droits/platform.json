@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261231140000_platform_sources_d_une_page",
+  "derniere_migration": "20261231190000_platform_effacements",
   "roles": [
     "PUBLIC",
     "anon",
@@ -373,6 +373,12 @@
       }
     },
     "platform.erased_files": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.erasures": {
+      "authenticated": ["SELECT"]
+    },
+    "platform.erasures_origin": {
       "authenticated": ["SELECT"]
     },
     "platform.feedback": {
@@ -1024,6 +1030,7 @@
     "platform.empty_closed_account(uuid,uuid,text)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.empty_journal(uuid,timestamp with time zone)": {},
     "platform.enqueue_job(uuid,text,uuid,text,uuid,text,text,integer,text,text,numeric,text)": {
       "platform_server": ["EXECUTE"]
     },
@@ -1031,6 +1038,7 @@
     "platform.erase_team_trash(uuid,uuid)": {
       "authenticated": ["EXECUTE"]
     },
+    "platform.erasures_place()": {},
     "platform.expires_at_clock()": {},
     "platform.feedback_number()": {},
     "platform.files_erased_trace()": {},
@@ -1257,6 +1265,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.purge_connector_sends()": {},
+    "platform.purge_erasures()": {
+      "platform_server": ["EXECUTE"]
+    },
     "platform.purge_expired(integer,integer)": {},
     "platform.purge_pending_files(uuid)": {
       "authenticated": ["EXECUTE"]
@@ -1283,12 +1294,17 @@
     "platform.read_usage(uuid,date)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.record_access_rule()": {},
     "platform.record_account_probe(uuid,boolean,text,jsonb)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.record_account_probe(uuid,boolean,text,text,jsonb)": {
       "platform_server": ["EXECUTE"]
     },
+    "platform.record_erasure()": {},
+    "platform.record_forgotten_person()": {},
+    "platform.record_node_move()": {},
+    "platform.record_node_trash()": {},
     "platform.record_terms_agreement(uuid,text,text,text[],text,text)": {
       "platform_server": ["EXECUTE"]
     },
