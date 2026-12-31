@@ -102,6 +102,26 @@ export const setAccountRuleSchema = z.object({
   confirm: z.boolean().optional(),
 })
 
+const ORG_MANAGE_WARNING = {
+  fr: "Chaque membre pourra partager ce compte avec d'autres et retirer leurs partages.",
+  en: "Every member will be able to share this account with others and remove their shares.",
+}
+
+const OWNER_ONLY_ORG_MANAGE_WARNING = {
+  fr: "Chaque membre pourra retirer les partages de ce compte ; seule la personne du compte pourra le partager.",
+  en: "Every member will be able to remove the shares of this account; only its owner will be able to share it.",
+}
+
+/**
+ * Ce qu'ouvre une règle qui donne la gestion d'un compte à toute l'organisation, `null` pour toute autre : l'écran
+ * Connecteurs le dit avant d'envoyer, `admin_connector add_account_rule` dans sa réponse. N'exige rien, ne refuse rien.
+ * `ownerOnlyShare` (`AccountView`) : le compte ne se partage que par sa personne, les autres n'en retirent que les partages.
+ */
+export function orgManageWarning(rule: { subject: AccountRuleSubject; level: AccountLevelName }, ownerOnlyShare?: boolean): typeof ORG_MANAGE_WARNING | null {
+  if (rule.subject.kind !== "org" || rule.level !== "manage") return null
+  return ownerOnlyShare ? OWNER_ONLY_ORG_MANAGE_WARNING : ORG_MANAGE_WARNING
+}
+
 /**
  * Une ligne du journal des partages d'un compte (`listAccountShareJournal`) : qui a posé (`set`, `previous` : le niveau
  * remplacé) ou retiré (`removed`, `level` : celui qui partait) quelle règle, vers qui, quand. `subject.name` nul : une

@@ -4,6 +4,7 @@
 // connecteur se partage comme avant. Aucun réseau.
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest"
 import { accountRuleSettingRoute } from "../../packages/plateforme/api/admin/accounts"
+import { listOrgAccounts } from "../../packages/plateforme/server/connectors/accounts"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import { listAccountRules, removeAccountRule, setAccountRule } from "../../packages/plateforme/server/rules"
 import { describedConnector, hostedConnector } from "../factories/described-connector"
@@ -66,6 +67,21 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? "who shares a personal hosted ac
     const below = await refusalOf(post({ kind: "org" }))
     expect([below.code, below.details?.reason]).not.toContain("owner_only_share")
     expect((await listAccountRules(door.people.ada.db, door.people.ada.identity, account)).rules.map((rule) => rule.level)).toEqual(["sensitive"])
+  })
+
+  it("should let a member managing it through the whole organisation remove a share, never add one, and mark the account so that the screen says it", async () => {
+    const { db, identity } = door.people.ada
+    const marked = async () => (await listOrgAccounts(db, identity)).find((one) => one.id === account)?.ownerOnlyShare
+    await setAccountRule(db, identity, { accountId: account, subject: { kind: "org" }, level: "manage" })
+    expect(await marked()).toBe(true)
+    expect((await refusalOf(set("paul", "lea", "read"))).details?.reason).toBe("owner_only_share")
+    const { data } = await set("ada", "lea", "read")
+    await removeAccountRule(door.people.paul.db, door.people.paul.identity, data.id)
+    expect((await listAccountRules(db, identity, account)).rules.map((rule) => rule.subject.id)).toEqual([door.o.people.claire.id])
+    // Un autre connecteur : un membre partage, le compte n'est pas marqué.
+    registerConnectors([describedConnector(CONNECTOR)])
+    expect(await marked()).toBeUndefined()
+    expect((await set("paul", "lea", "read")).data.level).toBe("read")
   })
 
   it("should let nobody give the account another owner", async () => {

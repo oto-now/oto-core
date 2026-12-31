@@ -3,7 +3,7 @@
 // (`server/rules.ts`), comptes personnels des membres partis (`departed-accounts.ts`) ; un compte s'adresse par son
 // libellé (N6), une équipe par son slug. Aucun droit ne se décide ici (H123) : chaque service décide le sien, et son refus est rendu tel quel.
 import * as z from "zod/v4"
-import { accountOwnerRefSchema, connectorRefSchema, createAccountSchema, orgSlugSchema, setAccountRuleSchema, type AccountView, type OrgConnector } from "../../../schemas"
+import { accountOwnerRefSchema, connectorRefSchema, createAccountSchema, orgManageWarning, orgSlugSchema, setAccountRuleSchema, type AccountView, type OrgConnector } from "../../../schemas"
 import { findAccount, ownerWords, readRef, resolveRef } from "../../../server/admin/context"
 import { invitationLink } from "../../../server/admin/first-admin"
 import { ownerDescription } from "../../../server/admin/nodes"
@@ -178,17 +178,19 @@ async function addAccountRule(call: OpCall): Promise<AdminOutput> {
   const subject = await readAccountSubject(db, identity, call.input.subject)
   // Un compte jamais partagé d'un autre : ses règles ne se lisent pas, et `setAccountRule` refuse la nouvelle.
   const previous = account.unshared ? null : accountRuleOf(await listAccountRules(db, identity, account.id), subject.subject)?.level ?? null
-  const wanted = { accountId: account.id, subject: subject.subject, level: call.input.level, confirm: call.input.confirm }
+  const wanted = { accountId: account.id, subject: subject.subject, level: setAccountRuleSchema.shape.level.parse(call.input.level), confirm: call.input.confirm }
+  const warning = orgManageWarning(wanted, account.view?.ownerOnlyShare)
+  const warned = warning ? { warning } : {}
   const origin = () => accountOrigin(call, `Sharing account ${account.label} first requires accepting a text, on an address ${identity.org.slug} does not have.`)
   const set = await setAccountRule(db, identity, wanted, { origin }).catch((refusal: unknown) => {
     if (isPlatformError(refusal) && refusal.code === "needs_confirmation") return refusal
     throw refusal
   })
   // Le rappel de l'hôte avant ce partage : rien n'est posé, le texte se montre à la personne.
-  if (set instanceof Error) return { text: [set.message, nothingWas("shared")].join("\n"), data: { summary: { account: account.label, subject: subject.text, level: call.input.level, notice: set.message } }, target: `account:${account.label}`, nextActions: [] }
+  if (set instanceof Error) return { text: [set.message, ...(warning ? [warning.en] : []), nothingWas("shared")].join("\n"), data: { summary: { account: account.label, subject: subject.text, level: wanted.level, notice: set.message }, ...warned }, target: `account:${account.label}`, nextActions: [] }
   const { level } = set.data
   const text = ruleSetText(subject, { level, scope: `account ${account.label}`, previous })
-  return { text, data: { rules: [{ subject: subject.text, level, previous }] }, target: set.target, nextActions: AFTER_ACCOUNT_RULES }
+  return { text: warning ? `${text} ${warning.en}` : text, data: { rules: [{ subject: subject.text, level, previous }], ...warned }, target: set.target, nextActions: AFTER_ACCOUNT_RULES }
 }
 
 async function removeAccountRuleOp(call: OpCall): Promise<AdminOutput> {
@@ -304,7 +306,7 @@ export const CONNECTOR_OPS: OpTable = {
     schema: z.object({ ...onAccount, subject: ref, level: setAccountRuleSchema.shape.level, confirm: z.boolean().optional() }),
     org: "target",
     twoStep: false,
-    summary: "Sets the access level of a team, a person or the whole organisation (org) on an account, replacing the rule of that subject if there is one. For some connectors, opening a personal account returns a notice and changes nothing until confirm: true.",
+    summary: "Sets the access level of a team, a person or the whole organisation (org) on an account, replacing the rule of that subject if there is one. For some connectors, opening a personal account returns a notice and changes nothing until confirm: true. Giving manage to org lets members manage the shares of the account: the answer says how (warning).",
     example: { org: "acme", account: "Mail Ventes", subject: "team:support", level: "read" },
     refusals: [
       unknownAccount,

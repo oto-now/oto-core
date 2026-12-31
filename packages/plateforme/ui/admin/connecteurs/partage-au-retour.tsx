@@ -8,6 +8,7 @@
 // tout retour, réussi ou non, et sur l'échec du départ. Aucun connecteur nouveau, ou plusieurs, ou un refus : l'écran le
 // dit et mène au partage. Le stockage peut être bloqué : chaque lecture et écriture est gardée.
 import { useEffect, useRef, useState } from "react"
+import type { AccountView } from "../../../schemas"
 import { Alert } from "../../ds/react/primitives"
 import { useHote } from "../../hote/navigation"
 import { useRafraichir } from "../../hote/rafraichir"
@@ -74,7 +75,7 @@ function reprendreLePartage(): Garde | null {
 }
 
 /** Un connecteur personnel de la personne et son outil. */
-export type ConnecteurAMoi = { id: string; connector: string }
+export type ConnecteurAMoi = Pick<AccountView, "id" | "connector" | "ownerOnlyShare">
 
 /** Le connecteur du retour : le seul de l'outil gardé qui n'était pas à la personne au départ ; aucun sinon. */
 function connecteurDuRetour(miens: readonly ConnecteurAMoi[], garde: Garde): ConnecteurAMoi | null {
@@ -111,7 +112,7 @@ export function PartageAuRetour({ issue: retour, miens, ici }: PartageAuRetourPr
     const cree = connecteurDuRetour(miens, garde)
     if (!cree) return setIssue("a_faire")
     setCompte(cree.id)
-    void poserLePartage(cree.id, garde.partage, demander).then(({ echecs, renonces }) => {
+    void poserLePartage(cree, garde.partage, demander).then(({ echecs, renonces }) => {
       setIssue(echecs.length > 0 ? "a_faire" : renonces > 0 ? "rien" : "pose")
       rafraichir()
     })

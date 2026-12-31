@@ -7,7 +7,7 @@
 // (`proprietaireDuPartage`) : plus de choix du propriétaire à part. Rien ne part d'ici : la fiche crée le connecteur,
 // puis pose chaque règle par la route du partage (`POST admin/account-rules`).
 import { useEffect, useId, useRef, useState } from "react"
-import { setAccountRuleSchema, type AccountLevelName } from "../../../schemas"
+import { setAccountRuleSchema, type AccountLevelName, type AccountView } from "../../../schemas"
 import { messageDErreur } from "../../api/messages"
 import { Avatar } from "../../ds/react/primitives"
 import type { SujetsDeRegle } from "../../equipes/types"
@@ -128,9 +128,10 @@ function auDefautDeLOrganisation(proprietaire: ProprietaireDuConnecteur | null |
  * porte le connecteur part aussi : sans elle, leurs membres auraient le défaut, et non le niveau choisi ; non posée, la
  * suite dit ce défaut. Celle de l'équipe part toujours, même à son défaut ; celle de l'organisation, à son défaut, ne
  * part pas : elle n'ajouterait rien. Le rappel de l'hôte se demande par `demander` ; `renonces` : les partages auxquels la
- * personne a alors renoncé, qui ne sont pas des échecs.
+ * personne a alors renoncé, qui ne sont pas des échecs. `averti` : l'avertissement de la gestion donnée à toute
+ * l'organisation est déjà confirmé.
  */
-export async function poserLePartage(compte: string, partage: PartageDeLAjout, demander: DemanderLeRappel, proprietaire?: ProprietaireDuConnecteur | null): Promise<{ echecs: string[]; renonces: number }> {
+export async function poserLePartage(compte: Pick<AccountView, "id" | "ownerOnlyShare"> & { averti?: boolean }, partage: PartageDeLAjout, demander: DemanderLeRappel, proprietaire?: ProprietaireDuConnecteur | null): Promise<{ echecs: string[]; renonces: number }> {
   const regles = [
     ...(partage.general ? [{ nom: "toute l'organisation", subject: { kind: "org" as const }, level: partage.general }] : []),
     ...partage.regles.map(({ sujet, niveau }) => ({ nom: nomDuCandidat(sujet), subject: { kind: sujet.kind, id: sujet.id }, level: niveau })),
@@ -138,13 +139,13 @@ export async function poserLePartage(compte: string, partage: PartageDeLAjout, d
   const echecs: string[] = []
   let renonces = 0
   for (const { nom, subject, level } of regles) {
-    const corps = setAccountRuleSchema.safeParse({ accountId: compte, subject, level })
+    const corps = setAccountRuleSchema.safeParse({ accountId: compte.id, subject, level })
     const dire = (raison: string) => echecs.push(`Le partage avec ${nom} n'est pas posé : ${raison}${defautDuProprietaire(proprietaire, subject)}`)
     if (!corps.success) {
       dire("valeur refusée")
       continue
     }
-    const reponse = await poserLaRegle(corps.data, demander)
+    const reponse = await poserLaRegle(corps.data, demander, compte.ownerOnlyShare, compte.averti)
     if (reponse === null) renonces += 1
     else if (reponse.erreur) dire(messageDErreur(reponse.erreur, { terms_required: TEXTE_AVANT_UN_PARTAGE }))
   }

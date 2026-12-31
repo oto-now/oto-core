@@ -142,6 +142,13 @@ const ligneDe = (libelle: string) => {
   return within(ligne)
 }
 
+/** Ce que fait le navigateur, et pas jsdom, d'un contrôle devenu inerte : le focus tombe sur `<body>`. */
+function perdreLeFocus() {
+  const relais = document.body.appendChild(document.createElement("button"))
+  relais.focus()
+  relais.remove()
+}
+
 const detailDe = (compte: AccountView) => within(screen.getByRole("dialog", { name: compte.label }))
 
 /** Les groupes de fonctions du détail d'un compte, par le nom de leur ligne repliable. */
@@ -684,6 +691,47 @@ describe("EcranConnecteurs, the owner of a team or organisation connector", () =
     ])
   })
 
+  it("should warn before the management goes to the whole organisation, from either line, saying of a hosted account that only its person shares it, send nothing on cancel, and ask nothing for another subject", async () => {
+    fetchMock.mockImplementation(async () => reponse(200, { data: {} }))
+    const general = { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c23", level: "read" as const }
+    const commun = "Chaque membre pourra partager ce compte avec d'autres et retirer leurs partages."
+    const heberge = "Chaque membre pourra retirer les partages de ce compte ; seule la personne du compte pourra le partager."
+    const cas = [
+      { compte: BANQUE, ligne: "Accès de toute l'organisation", partages: { ...PARTAGES_DE_BANQUE, general }, texte: commun },
+      { compte: { ...BANQUE, ownerOnlyShare: true as const }, ligne: "Accès de toute l'organisation", partages: { ...PARTAGES_DE_BANQUE, general }, texte: heberge },
+      { compte: DE_L_ORGANISATION, ligne: "Accès des membres de l'organisation", partages: { general: null, rules: PARTAGES_DE_BANQUE.rules }, texte: commun },
+    ]
+    for (const { compte, ligne, partages, texte } of cas) {
+      fetchMock.mockClear()
+      rafraichir.mockClear()
+      rendre({ ...ADMINISTRE, accounts: [compte], partages: { [compte.id]: partages } }, { vue: { compte: compte.id } })
+      const panneau = ouvrir(compte)
+      panneau.getByLabelText(ligne).focus()
+      choisirDansLaListe(panneau.getByLabelText(ligne), "Gestion")
+      const question = async () => within(await screen.findByRole("alertdialog", { name: "Partager ce compte ?" }))
+      expect((await question()).getByText(texte)).toBeInTheDocument()
+      expect(envois()).toEqual([])
+      perdreLeFocus()
+      fireEvent.click((await question()).getByRole("button", { name: "Annuler" }))
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull())
+      await waitFor(() => expect(panneau.getByLabelText(ligne)).toHaveFocus())
+      expect(envois()).toEqual([])
+      await waitFor(() => expect(panneau.getByLabelText(ligne)).toHaveTextContent(/^Lire$/))
+
+      choisirDansLaListe(panneau.getByLabelText(ligne), "Gestion")
+      fireEvent.click((await question()).getByRole("button", { name: "Partager" }))
+      await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+      choisirDansLaListe(panneau.getByLabelText("Accès de Équipe Finance"), "Gestion")
+      await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(2))
+      expect(screen.queryByRole("alertdialog")).toBeNull()
+      expect(envois().map(({ corps }) => corps)).toEqual([
+        { accountId: compte.id, subject: { kind: "org" }, level: "manage" },
+        { accountId: compte.id, subject: { kind: "team", id: FINANCE }, level: "manage" },
+      ])
+      cleanup()
+    }
+  })
+
   it("should merge the line of the whole organisation into the owner's for an organisation connector, its rule read as the level of the members", async () => {
     const redondante = { id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b4c21", level: "read" as const }
     rendre({ ...ADMINISTRE, accounts: [DE_L_ORGANISATION], partages: { [DE_L_ORGANISATION.id]: { general: redondante, rules: [] } } }, { vue: { compte: DE_L_ORGANISATION.id } })
@@ -1145,6 +1193,37 @@ describe("EcranConnecteurs, adding a connector", () => {
     })
   })
 
+  it("should warn before posing the management of the whole organisation chosen in the sheet, create nothing on cancel and give the focus back, then ask once", async () => {
+    parRoute({
+      "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "Crm Pro" } } }),
+      [`POST admin/accounts/${CREE}/secret`]: () => reponse(200, { data: { account: { id: CREE } } }),
+      "POST admin/account-rules": () => reponse(201, { data: { rule: {} } }),
+    })
+    rendre({ ...ADMINISTRE, formulaires: [{ ...FORMULAIRE_CRM, fields: [], probe: { available: false, balance: false } }] })
+    fireEvent.click(carte(ouvrirLaFenetre(), "Crm Pro"))
+    const panneau = within(within(screen.getByRole("form", { name: "Ajouter Crm Pro" })).getByRole("region", { name: "Qui pourra s'en servir" }))
+    fireEvent.click(panneau.getByRole("button", { name: "Ouvrir à toute l'organisation" }))
+    choisirDansLaListe(panneau.getByLabelText("Accès de toute l'organisation"), "Gestion")
+    const ajouter = screen.getByRole("button", { name: "Ajouter le connecteur" })
+    ajouter.focus()
+    fireEvent.click(ajouter)
+    const question = within(await screen.findByRole("alertdialog", { name: "Partager ce compte ?" }))
+    expect(question.getByText("Chaque membre pourra partager ce compte avec d'autres et retirer leurs partages.")).toBeInTheDocument()
+    expect(envois()).toEqual([])
+    perdreLeFocus()
+    fireEvent.click(question.getByRole("button", { name: "Annuler" }))
+    await waitFor(() => expect(ajouter).toHaveFocus())
+    expect(screen.getByRole("form", { name: "Ajouter Crm Pro" })).toBeInTheDocument()
+    expect(envois()).toEqual([])
+    expect(naviguer).not.toHaveBeenCalled()
+
+    fireEvent.click(ajouter)
+    fireEvent.click(within(await screen.findByRole("alertdialog", { name: "Partager ce compte ?" })).getByRole("button", { name: "Partager" }))
+    await waitFor(() => expect(naviguer).toHaveBeenLastCalledWith(`${ICI}?connector=${CREE}`))
+    expect(screen.queryByRole("alertdialog")).toBeNull()
+    expect(envois().filter(({ url }) => String(url).endsWith("account-rules"))).toHaveLength(1)
+  })
+
   it("should share a key connector from its sheet: the subjects added with their level and the whole organisation, posed after its creation", async () => {
     parRoute({
       "POST admin/accounts": () => reponse(201, { data: { account: { id: CREE, label: "Crm Pro" } } }),
@@ -1331,6 +1410,18 @@ describe("EcranConnecteurs, several connectors of one tool", () => {
       await waitFor(() => expect(quandMeme).toBeEnabled())
       fireEvent.click(fenetre.getByRole("button", { name: "Ouvrir à toute l'organisation" }))
       expect(quandMeme).toBeDisabled()
+    })
+
+    it("should ask nothing and send nothing at the ceiling, the management of the whole organisation chosen", async () => {
+      const fenetre = ouvrirLaFiche({ ...ADMINISTRE, accounts: [DE_L_ORGANISATION], limites: { ...LIMITES, accountsPerOwnerMax: 1 } })
+      fireEvent.click(fenetre.getByRole("button", { name: "Ouvrir à toute l'organisation" }))
+      choisirDansLaListe(fenetre.getByLabelText("Accès de toute l'organisation"), "Gestion")
+      await act(async () => {
+        fireEvent.submit(fenetre.getByRole("form", { name: "Ajouter Crm Pro" }))
+        await new Promise((fini) => setTimeout(fini, 50))
+      })
+      expect(screen.queryByRole("alertdialog")).toBeNull()
+      expect(fetchMock).not.toHaveBeenCalled()
     })
 
     it("should tell two teams of the same name apart by their identifier", () => {
@@ -1611,6 +1702,18 @@ describe("EcranConnecteurs, sharing a connector connected at the third party, fr
     expect(envois()).toHaveLength(1)
     expect(screen.queryByText("Partagé comme vous l'aviez choisi.")).toBeNull()
     expect(screen.queryByText(/n'a pas pu être posé/)).toBeNull()
+  })
+
+  it("should warn before posing the kept management of the whole organisation, saying of a hosted account that only its person shares it, and pose it once confirmed", async () => {
+    fetchMock.mockImplementation(async () => reponse(201, { data: { rule: {} } }))
+    window.sessionStorage.setItem(CLE, JSON.stringify({ connecteur: "microsoft", outil: "Microsoft 365", at: Date.now(), avant: [AVANT], partage: { general: "manage", regles: [] } }))
+    rendre({ accounts: [ANCIEN, { ...NOUVEAU, ownerOnlyShare: true }], connectors: [MAIL, CRM, MS] }, { consentement: { issue: "connected" } })
+    const question = within(await screen.findByRole("alertdialog", { name: "Partager ce compte ?" }))
+    expect(question.getByText("Chaque membre pourra retirer les partages de ce compte ; seule la personne du compte pourra le partager.")).toBeInTheDocument()
+    expect(envois()).toEqual([])
+    fireEvent.click(question.getByRole("button", { name: "Partager" }))
+    expect(await screen.findByText("Partagé comme vous l'aviez choisi.")).toBeInTheDocument()
+    expect(envois().map(({ corps }) => corps)).toEqual([{ accountId: NOUVEAU.id, subject: { kind: "org" }, level: "manage" }])
   })
 
   it("should pose nothing without a single new connector of the tool, and lead to the person's connectors to share it", async () => {

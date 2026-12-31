@@ -23,6 +23,7 @@ import { appelerPlateforme } from "../../api/client"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 import { LIEN } from "../../components/classes"
 import { replierLeFocusSur } from "../../components/focus"
+import { useFocusRendu } from "../../components/focus-rendu"
 import { AnimatedIcon } from "../../ds/react/icon"
 import { Avatar } from "../../ds/react/primitives"
 import type { SujetsDeRegle } from "../../equipes/types"
@@ -35,7 +36,7 @@ import { accesDesMembres, NIVEAUX_DU_COMPTE, type ActionsParClasse } from "./lib
 import { partagesVusDuProprietaire, type NiveauDuProprietaire, type PartagesDuCompte } from "./lignes-des-connecteurs"
 import { candidatsDe, LigneDeToutLOrganisation, LigneDuProprietaire, niveauLu, optionsDeNiveau, OuvrirAToutLOrganisation, PastilleDeNiveau, RETIRER_L_ACCES } from "./niveaux-du-partage"
 import { PremierPartage, type Accord } from "./premier-partage"
-import { poserLaRegle, RappelDuPartage, useRappelDuPartage } from "./rappel-du-partage"
+import { poserLaRegle, RappelDuPartage, useRappelDuPartage, type RegleDeCompte } from "./rappel-du-partage"
 import { pageDuTexte, TEXTE_AVANT_UN_PARTAGE } from "./refus-des-connecteurs"
 
 const REFUS: MessagesDuGeste = {
@@ -47,7 +48,7 @@ const REFUS: MessagesDuGeste = {
 }
 
 /** Une règle à poser (`POST admin/account-rules`, `poserLaRegle`) ou à retirer (son adresse). */
-type Envoi = { regle: object } | { retirer: string }
+type Envoi = { regle: RegleDeCompte } | { retirer: string }
 
 /** L'envoi d'un geste : la réponse lue, l'annonce ou le refus posé, la page relue ; `true` s'il a abouti. */
 type Envoyer = (envoi: Envoi, annonce: string) => Promise<boolean>
@@ -237,7 +238,7 @@ function Pied({ owner, parAutorisation, proprietaire }: { owner: AccountView["ow
 }
 
 type PartageDuConnecteurProps = {
-  compte: Pick<AccountView, "id" | "label" | "owner" | "sharingNotice">
+  compte: Pick<AccountView, "id" | "label" | "owner" | "sharingNotice" | "ownerOnlyShare">
   partages: PartagesDuCompte
   sujets: SujetsDeRegle
   /** Les actions du connecteur par classe, dites sous chaque niveau ; `null` : le catalogue ne le décrit plus. */
@@ -289,6 +290,7 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
   const [page, setPage] = useState<string | null>(null)
   const [enCours, setEnCours] = useState(false)
   const champ = useRef<HTMLInputElement>(null)
+  const retenirLeFocus = useFocusRendu(enCours)
   const lien = useRef<HTMLDivElement>(null)
   const vus = partagesVusDuProprietaire(compte.owner, partages)
   // La confirmation du premier partage engage l'autorisation de qui regarde : seulement sur son propre connecteur.
@@ -307,11 +309,12 @@ export function PartageDuConnecteur({ compte, partages, sujets, actions, moi, ad
   useEffect(() => () => queueMicrotask(() => replierLeFocusSur(ANCRE_DE_L_ETAT, null)), [])
 
   const envoyer: Envoyer = async (envoi, succes) => {
+    retenirLeFocus()
     setErreur("")
     setPage(null)
     setAnnonce("")
     setEnCours(true)
-    const reponse = "regle" in envoi ? await poserLaRegle(envoi.regle, demander) : await appelerPlateforme({ methode: "DELETE", ressource: envoi.retirer })
+    const reponse = "regle" in envoi ? await poserLaRegle(envoi.regle, demander, compte.ownerOnlyShare) : await appelerPlateforme({ methode: "DELETE", ressource: envoi.retirer })
     setEnCours(false)
     if (reponse === null) return false
     if (reponse.erreur) {

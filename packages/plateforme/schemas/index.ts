@@ -224,7 +224,7 @@ export type { Language } from "./brand"
 // MCP admin (E08-S06) : propriétaires et sujets en références plates (N1) ; règles d'un compte.
 export { accountOwnerRefSchema, accountSubjectRefSchema, ownerRefSchema, subjectRefSchema } from "./admin"
 export type { OwnerRef } from "./admin"
-export { ACCOUNT_LEVEL_NAMES, setAccountRuleSchema, type AccountLevelName, type AccountRuleSubject, type AccountShareEventView } from "./rules"
+export { ACCOUNT_LEVEL_NAMES, orgManageWarning, setAccountRuleSchema, type AccountLevelName, type AccountRuleSubject, type AccountShareEventView } from "./rules"
 // La supervision de la plateforme (N9) : la liste des organisations que l'équipe plateforme lit sans accès daté.
 export { SUPERVISION_DAYS } from "./supervision"
 export type { SupervisedAccounts, SupervisedDetails, SupervisedMember, SupervisedOrg, WithheldOrg } from "./supervision"
