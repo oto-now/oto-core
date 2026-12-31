@@ -1169,12 +1169,15 @@ applique sans copie ni CLI Supabase par `oto-platform migrations apply`, dans le
   nouveau code serve** : sans elle, aucun compte de connecteur ne se lit. Un paquet plus ancien marche avec, sauf
   `org export`, qui refuse une table qu'il ne connaît pas, et tant qu'aucune organisation n'a d'application : il
   renouvellerait ses comptes par celle de l'hôte. 5 s d'attente d'un verrou au plus. Rollback dans le fichier.
-
 - `20261231100000_platform_commentaires_marques_lus.sql` (commentaires, § Marquer comme lu) : table `comment_reads`, les fils que chacun a marqués lus ou non lus,
   lue et écrite par la personne seule, sur un fil qu'elle lit ; elle part avec la personne ou le fil (cascades). Fonction
   `comment_digest_person_reads(commentaires)`, qui a marqué lu chaque commentaire tel qu'il est écrit, au rôle du serveur seul, en session sans
   personne. Additive, aucune ligne réécrite. **Elle s'applique avant que le nouveau code serve** : sans elle, l'accueil et les
   commentaires d'une page ne se lisent pas. Le paquet précédent marche avec, sauf `org export`, qui refuse une table inconnue. Rollback dans le fichier.
+- `20261231110000_platform_retrait_anciennes_liaisons.sql` (retrait déclaré, plus lu depuis v3.6.0) : retire les signatures à
+  quatre et à cinq paramètres de `link_hosted_account`, gardées pour les paquets d'avant ; celle à six reste, inchangée.
+  Aucune ligne lue ni écrite. Un paquet d'avant la 3.6.0 ne lie plus de compte sur cette base. 5 s d'attente d'un verrou
+  au plus. Rollback dans le fichier.
 
 ## Installer sur un hôte neuf
 
