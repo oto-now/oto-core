@@ -11,12 +11,13 @@ import { isJsonObject } from "../json"
 import { boundedFiles, transitIds } from "./bounded-files"
 import type { ConnectorFunctionDefinition } from "./definition"
 import { drawBoundary } from "./boundary"
-import { composeMessage, splitAddress, type MessageValues } from "./message-compose"
+import { composeMessage, splitAddress, type MessageFile, type MessageValues } from "./message-compose"
 import { ADDRESS_FIELDS, messageArguments, type MessageField } from "./message-declaration"
+import { readForwarded, type ForwardReads } from "./forward-read"
 import type { TransitFiles } from "./multipart"
 
 /** Le message prêt à partir, et les fichiers en transit qu'un envoi réussi consommera (jamais un fichier de page). */
-export type SentMessage = { raw: string; sent: string[] }
+export type SentMessage = { raw: string; sent: string[]; /** D'un transfert : ce que la réponse dit de l'original et des pièces. */ forwarded?: string[] }
 
 const HEADER_FIELDS: readonly MessageField[] = ["to", "cc", "bcc", "subject", "inReplyTo", "references"]
 const CONTROL = /[\u0000-\u001f\u007f]/
@@ -50,9 +51,10 @@ function headerRefusal(fn: ConnectorFunctionDefinition, given: readonly [Message
 
 /**
  * Le message d'une fonction qui en compose un (`request.message`), refusé ou composé avant tout envoi ; `null` pour une
- * autre. Les frontières se tirent au hasard (`drawBoundary`, que les tests remplacent par module).
+ * autre. Les frontières se tirent au hasard (`drawBoundary`, que les tests remplacent par module). D'un transfert
+ * (`request.message.forward`), l'original se lit ici, par `reads`, une fois les contrôles de l'appel passés.
  */
-export async function messageFor(fn: ConnectorFunctionDefinition, files: TransitFiles | undefined, args: Record<string, unknown>): Promise<SentMessage | null> {
+export async function messageFor(fn: ConnectorFunctionDefinition, files: TransitFiles | undefined, args: Record<string, unknown>, reads?: ForwardReads): Promise<SentMessage | null> {
   const message = fn.request.message
   if (message === undefined) return null
   const given = givenValues(fn, args)
@@ -78,9 +80,11 @@ export async function messageFor(fn: ConnectorFunctionDefinition, files: Transit
     text: text("text"),
     html: text("html"),
   }
-  const composed = composeMessage(values, read, drawBoundary)
-  const raw = Buffer.from(composed, "utf8").toString("base64url")
-  return { raw, sent: transitIds(read) }
+  const encoded = (all: MessageValues, joined: readonly MessageFile[]) => Buffer.from(composeMessage(all, joined, drawBoundary), "utf8").toString("base64url")
+  if (message.forward === undefined) return { raw: encoded(values, read), sent: transitIds(read) }
+  const own = { text: values.text ?? null, html: values.html ?? null, ...(values.subject === undefined ? {} : { subject: values.subject }), files: read, maxBytes: message.maxBytes ?? 0 }
+  const { lines, files: joined, ...taken } = await readForwarded({ fn, forward: message.forward, args, own }, reads)
+  return { raw: encoded({ ...values, ...taken }, joined), sent: transitIds(read), forwarded: lines }
 }
 
 /**

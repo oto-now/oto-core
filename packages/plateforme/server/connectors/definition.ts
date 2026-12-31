@@ -378,6 +378,20 @@ export type ConnectorBuiltMessage = {
   readonly html?: string
   readonly attachments?: string
   readonly maxBytes?: number
+  readonly forward?: ConnectorForward
+}
+
+/** D'où vient un argument d'une lecture d'un transfert : un argument requis de l'appel, une constante, ou un champ de la partie lue (`files` seulement). */
+export type ConnectorForwardSource = { readonly argument: string } | { readonly value: string | number | boolean } | { readonly part: string }
+
+/**
+ * Le message d'un compte que ce message transfère (`connecteurs-et-comptes.md` § Transférer un message) : `message`, la lecture
+ * qui le rend en arbre de parties, à `mail` ; `files`, celle qui rend les octets d'une pièce, `max` au plus. Deux lectures
+ * du même connecteur, faites sur le compte de l'appel. `maxBytes` borne alors les textes et toutes les pièces ensemble.
+ */
+export type ConnectorForward = {
+  readonly message: { readonly function: string; readonly arguments: Readonly<Record<string, ConnectorForwardSource>>; readonly mail: string }
+  readonly files: { readonly function: string; readonly arguments: Readonly<Record<string, ConnectorForwardSource>>; readonly max: number }
 }
 
 /** Suivie quand l'agent passe `all_pages` : `next` (chemin pointé de la réponse) va dans l'argument `requestParam`. */

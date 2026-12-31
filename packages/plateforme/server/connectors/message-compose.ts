@@ -17,8 +17,11 @@ export type MessageValues = {
   readonly html?: string
 }
 
-/** Un fichier joint, lu sous l'identité de l'appelant. */
-export type MessageFile = { readonly name: string; readonly mime: string; readonly bytes: Uint8Array }
+/**
+ * Un fichier joint : lu sous l'identité de l'appelant, ou repris d'un message transféré (`forward-read.ts`). `cid` : son
+ * identifiant, sans chevrons, quand le HTML l'affiche ; il part alors à côté de lui, et non en pièce jointe.
+ */
+export type MessageFile = { readonly name: string; readonly mime: string; readonly bytes: Uint8Array; readonly cid?: string }
 
 const CRLF = "\r\n"
 const FOLD = `${CRLF} `
@@ -104,39 +107,48 @@ function headerLines(values: MessageValues): string[] {
 const base64Lines = (bytes: Uint8Array): string[] => Buffer.from(bytes).toString("base64").match(new RegExp(`.{1,${LINE}}`, "g")) ?? []
 
 /** `Content-Disposition` d'une pièce jointe : le nom entre guillemets, ou en RFC 2231, coupé en segments de 60 caractères. */
-function disposition(name: string): string[] {
-  if (printable(name) && !/["\\]/.test(name)) return [`Content-Disposition: attachment; filename="${name}"`]
+function disposition(name: string, kind: "attachment" | "inline" = "attachment"): string[] {
+  if (printable(name) && !/["\\]/.test(name)) return [`Content-Disposition: ${kind}; filename="${name}"`]
   const segments = [""]
   for (const char of name) {
     const token = ATTR_CHAR.test(char) ? char : [...utf8(char)].map((byte) => `%${byte.toString(16).toUpperCase().padStart(2, "0")}`).join("")
     if (segments[segments.length - 1].length + token.length > SEGMENT) segments.push("")
     segments[segments.length - 1] += token
   }
-  if (segments.length === 1) return [`Content-Disposition: attachment; filename*=UTF-8''${segments[0]}`]
+  if (segments.length === 1) return [`Content-Disposition: ${kind}; filename*=UTF-8''${segments[0]}`]
   const last = segments.length - 1
-  return ["Content-Disposition: attachment;", ...segments.map((segment, i) => ` filename*${i}*=${i === 0 ? "UTF-8''" : ""}${segment}${i < last ? ";" : ""}`)]
+  return [`Content-Disposition: ${kind};`, ...segments.map((segment, i) => ` filename*${i}*=${i === 0 ? "UTF-8''" : ""}${segment}${i < last ? ";" : ""}`)]
 }
 
 /** Une partie : ses en-têtes et son contenu ; ou un multipart, dont la frontière se tire après tout le contenu. */
-type Part = { readonly headers: readonly string[]; readonly lines: readonly string[] } | { readonly kind: "mixed" | "alternative"; readonly parts: readonly Part[] }
+type Part = { readonly headers: readonly string[]; readonly lines: readonly string[] } | { readonly kind: "mixed" | "alternative" | "related"; readonly parts: readonly Part[] }
 
 const textPart = (subtype: "plain" | "html", text: string): Part => ({
   headers: [`Content-Type: text/${subtype}; charset=UTF-8`, "Content-Transfer-Encoding: base64"],
   lines: base64Lines(utf8(text)),
 })
 
-/** L'arbre du message : le corps (texte, HTML, les deux en alternative), sous un `multipart/mixed` avec des fichiers. */
+const filePart = ({ name, mime, bytes, cid }: MessageFile): Part => ({
+  headers: [`Content-Type: ${mime}`, ...disposition(name, cid === undefined ? "attachment" : "inline"), ...(cid === undefined ? [] : [`Content-ID: <${cid}>`]), "Content-Transfer-Encoding: base64"],
+  lines: base64Lines(bytes),
+})
+
+/**
+ * L'arbre du message : le corps (texte, HTML, les deux en alternative), le HTML dans un `multipart/related` avec les
+ * fichiers qu'il affiche (`cid`), le tout sous un `multipart/mixed` avec les autres.
+ */
 function bodyOf(values: MessageValues, files: readonly MessageFile[]): Part {
   const { text, html } = values
+  const shown = html === undefined ? [] : files.filter(({ cid }) => cid !== undefined)
+  const page = (markup: string): Part => (shown.length === 0 ? textPart("html", markup) : { kind: "related", parts: [textPart("html", markup), ...shown.map(filePart)] })
   const body: Part =
     text !== undefined && html !== undefined
-      ? { kind: "alternative", parts: [textPart("plain", text), textPart("html", html)] }
+      ? { kind: "alternative", parts: [textPart("plain", text), page(html)] }
       : html !== undefined
-        ? textPart("html", html)
+        ? page(html)
         : textPart("plain", text ?? "")
-  if (files.length === 0) return body
-  const attached = files.map((file): Part => ({ headers: [`Content-Type: ${file.mime}`, ...disposition(file.name), "Content-Transfer-Encoding: base64"], lines: base64Lines(file.bytes) }))
-  return { kind: "mixed", parts: [body, ...attached] }
+  const attached = files.filter((file) => !shown.includes(file))
+  return attached.length === 0 ? body : { kind: "mixed", parts: [body, ...attached.map(filePart)] }
 }
 
 /** Les multiparts de l'arbre, le plus extérieur d'abord, et tout le contenu hors frontières. */

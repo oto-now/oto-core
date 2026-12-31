@@ -44,7 +44,7 @@ function typed(field: MessageField, property: unknown): boolean {
 
 /** La forme du message : un objet aux seuls champs connus, `at` un chemin pointé, chaque champ un nom d'argument, un au moins. */
 function shapeProblem(fn: ConnectorFunctionDefinition, message: unknown): string | null {
-  const known = ["at", "maxBytes", ...MESSAGE_FIELDS]
+  const known = ["at", "maxBytes", "forward", ...MESSAGE_FIELDS]
   const where = `${fn.name}: request.message`
   if (!isJsonObject(message)) return `${where} must be an object.`
   const unknown = Object.keys(message).find((key) => !known.includes(key))

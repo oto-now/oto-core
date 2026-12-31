@@ -29,6 +29,7 @@ import { HOST_CONSENT_CONNECTOR, type ConnectorDefinition, type ConnectorFunctio
 import { catalogFunction, functionApi, identityAddress, refusalLines } from "./catalog-function"
 import { cursorArgument } from "./pagination-declaration"
 import { confirmReadsProblem } from "./confirm-read"
+import { forwardProblem } from "./forward-declaration"
 import { expectationProblem } from "./expectations"
 import type { PreparedFunction } from "./engine"
 import { backgroundProblem } from "./background-declaration"
@@ -302,13 +303,12 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
       functionKeysProblem(fn) ??
       firstAccessProblem(prepared, ({ access, auth }) => requestProblem(access.view, fn, auth) ?? querySettingsProblem(access.view, fn, auth.kind === "query" ? auth.param : null)) ??
       (typeof cursor === "object" && cursor !== null ? cursor.problem : null) ??
-      controlsProblem(fn) ??
-      confirmReadsProblem(definition, fn) ??
+      controlsProblem(fn) ?? confirmReadsProblem(definition, fn) ??
+      forwardProblem(definition, fn, given.guarded !== true) ??
       firstAccessProblem(prepared, ({ auth }) => functionScopesProblem(fn, levelsOf(auth))) ??
       functionTimeoutProblem(definition, fn) ??
       backgroundProblem(definition, fn) ??
-      costProblem(fn) ??
-      asyncProblem(definition, fn) ??
+      costProblem(fn) ?? asyncProblem(definition, fn) ??
       functionSendProblem(definition, fn) ??
       filesProblem(fn) ??
       fileOutputProblem(definition, fn) ??
