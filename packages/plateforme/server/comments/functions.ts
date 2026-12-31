@@ -1,6 +1,6 @@
 // Les commentaires d'une page derrière `call` : `comment.list` sert les fils d'un nœud, `comment.add` ouvre un fil ou y
 // répond, `comment.edit` et `comment.delete` (deux temps) corrigent et retirent un commentaire de l'appelant,
-// `comment.resolve` résout ou rouvre un fil. Adaptateurs minces sur les services de l'écran (`threads.ts`,
+// `comment.resolve` résout ou rouvre un fil, `comment.mark_read` marque des fils comme lus ou non lus par la personne. Adaptateurs minces sur les services de l'écran (`threads.ts`,
 // `comments.ts`), qui décident chaque droit : l'assistant agit comme sa personne, mêmes refus ; un commentaire écrit
 // par ici est marqué `via_assistant`. Sans elles, un fil adressé à l'assistant par `@assistant` reste sans réponse.
 import {
@@ -11,13 +11,16 @@ import {
   commentResolveArgsSchema,
   type CommentAddArgs,
 } from "../../schemas"
+import { commentMarkReadArgsSchema } from "../../schemas/comments"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import { PlatformError } from "../errors"
 import { resolveBlockRef } from "../nodes/document"
+import { plural } from "../nodes/op-kit"
 import { loadBlocks } from "../nodes/store"
 import { deleteComment, deletionPreview, editComment } from "./comments"
 import { handWhole, listThreads, servedThreads } from "./list"
-import { commentedNode, postComment, setThreadStatus, type CommentedNode } from "./threads"
+import { markThreads } from "./person-reads"
+import { commentedNode, journalTeam, postComment, setThreadStatus, type CommentedNode } from "./threads"
 
 /** Caractères d'un commentaire cités au plus par le récapitulatif de `comment.delete`. */
 const QUOTED_CHARS = 200
@@ -156,6 +159,30 @@ export const commentResolve = defineFunction({
       text: `Thread ${data.thread.id} of ${target} ${args.status === "resolved" ? "resolved" : "reopened"}.`,
       data: { path: target, thread: data.thread.id, status: data.thread.status },
       teamId,
+    }
+  },
+})
+
+export const commentMarkRead = defineFunction({
+  name: "comment.mark_read",
+  connector: "comment",
+  class: "write",
+  origin: "paquet",
+  description:
+    "Marks comment threads as read by the user, as if they had opened the page, or as unread again (read: false). Call it only when the user asks for it, or says yes when you offer it, and only for threads you have just shown them: never on your own because you read a thread. Their home and the page stop showing these threads as unread, and the grouped email leaves them out, except a comment that mentions the user; a comment written or edited afterwards makes the thread unread again. It answers nothing and resolves nothing. Take up_to from last_written_at in the answer of comment.list. In French: marquer comme lu, c'est lu, tout marquer comme lu, marquer comme non lu.",
+  schema: commentMarkReadArgsSchema,
+  examples: [
+    { threads: [{ thread: "5d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d", up_to: "2026-12-31T00:24:08.092603+00:00" }] },
+    { threads: [{ thread: "5d1c2b3a-4e5f-4a6b-8c7d-9e0f1a2b3c4d" }], read: false },
+  ],
+  refusals: ["Unknown thread: not a thread of a page you can read. No thread is marked then, not even the others.", "up_to missing for a thread to mark as read."],
+  next: ["comment.list"],
+  run: async (context, args) => {
+    const { read, threads, nodeIds } = await markThreads(context.db, context.identity, { read: args.read, threads: args.threads.map(({ thread, up_to }) => ({ thread, ...(up_to === undefined ? {} : { upTo: up_to }) })) }, "assistant")
+    return {
+      text: `${threads.length} comment ${plural(threads.length, "thread")} marked as ${read ? "read" : "unread"} for the user.${read ? " A comment written or edited since you listed them stays unread." : ""}`,
+      data: { read, threads },
+      teamId: nodeIds.length === 1 ? await journalTeam(context.db, { id: nodeIds[0] }) : null,
     }
   },
 })

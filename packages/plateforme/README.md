@@ -116,6 +116,12 @@ Pour une application Next 15 (App Router) sur Supabase.
    [`oto-now/oto-core`](https://github.com/oto-now/oto-core), qui en est la
    référence. Les écrans s'y montent à l'un des trois niveaux de « Monter les écrans ».
 
+   Connexion par Google ou Microsoft : le paquet ne la fournit pas. En mode OIDC, l'émetteur la propose ; en
+   mode Supabase, reprenez de l'application de base `src/app/(auth)/login/`, `src/app/auth/callback/route.ts`,
+   `src/lib/actions/auth.ts` (`connexionFournisseurAction`), `src/lib/supabase/fournisseurs.ts` et, pour accepter
+   l'invitation au retour, `src/lib/plateforme/session.ts` (`acceptPendingInvitations`). Avec Microsoft, bornez les
+   tenants admis ou exigez un domaine vérifié : l'admission se fie à l'email du compte.
+
    Toute adresse est en anglais (routes, paramètres, ancres), quelle que soit la langue de l'écran ; le
    préfixe de l'API des écrans est `PLATFORM_API_PREFIX` (`/api/platform/`, `@otomata_tech/oto_platform/schemas`),
    que la porte, le client des écrans et les liens de fichiers lisent : la route de l'hôte se monte sous lui.

@@ -17,6 +17,7 @@ import { resolveAccount } from "../../packages/plateforme/server/connectors/reso
 import { callFunction } from "../../packages/plateforme/server/function-call"
 import { identityInOrg, resolveIdentity, type Identity } from "../../packages/plateforme/server/identity"
 import { registerInvitation } from "../../packages/plateforme/server/invitations"
+import { memberList } from "../../packages/plateforme/server/member-functions"
 import { listMembers, listPlatformAccess, removeMember, revokePlatformAccess, updateMember } from "../../packages/plateforme/server/members"
 import { setAccountRule } from "../../packages/plateforme/server/rules"
 import { asCaller, codeOf, portable, seedWithAdmin, sqlConfigured, type SeededData, type SeededOrg, type SeededPerson } from "../helpers/sql"
@@ -448,6 +449,11 @@ describe.skipIf(!sqlConfigured)(portable("the platform team's access to an organ
     expect(await marked(member)).toEqual([])
     await seed.addMember(org.id, staff, "admin")
     for (const person of [chief, member, staff]) expect(await marked(person)).toEqual([staff.id])
+    // L'assistant le dit aussi, à qui a le droit de lister, et ne le dit que de cette personne.
+    const { text, data } = await memberList.run({ db: dbOf(chief), identity: await identityOf(chief), ctx: null }, { offset: 0 } as never)
+    const people = (data as { people: { member_id: string; platform_team?: true }[] }).people
+    expect(people.filter((person) => "platform_team" in person).map((person) => person.member_id)).toEqual([staff.id])
+    expect(text.split("\n").filter((line) => line.includes("· platform team ·"))).toHaveLength(1)
     // Un accès sans place ne met personne dans la liste ; qui n'est pas de l'organisation n'apprend rien, l'équipe comprise.
     await grant(colleague)
     expect(await marked(member)).toEqual([staff.id])

@@ -35,6 +35,11 @@ export const SUIVI = {
   titre: "Commentaires",
   nonLu: "Non lu",
   luParLAssistant: "Lu par votre assistant",
+  marquerLu: "Marquer comme lu",
+  marquerNonLu: "Marquer comme non lu",
+  toutMarquerLu: "Tout marquer comme lu",
+  /** Le nom d'un geste sur un fil, pour qui n'en voit pas la ligne. */
+  duFil: (geste: string, titre: string) => `${geste} : ${titre}`,
   ancienMembre: "Ancien membre",
   assistantDe: (nom: string) => `Assistant de ${nom}`,
   assistantDUnAncienMembre: "Assistant d'un ancien membre",

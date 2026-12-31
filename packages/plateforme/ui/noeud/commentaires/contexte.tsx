@@ -38,6 +38,8 @@ export type Commentaires = {
   ouvrirLeFil: (id: string, focus: boolean) => void
   /** Adopte un fil tel que le service vient de le rendre (créé, complété, modifié, résolu, rouvert). */
   adopter: (fil: CommentThreadView, focus?: string) => void
+  /** Marque des fils lus comme la personne vient de le demander : `nonLu` vrai pour l'inverse. */
+  marquer: (ids: readonly string[], nonLu: boolean) => void
   /** Retire un fil supprimé avec son premier commentaire. */
   retirer: (id: string) => void
   /** La clé de l'élément qui doit prendre le focus (`useFocusDemande`), nulle une fois pris. */
@@ -49,7 +51,7 @@ export const ContexteDesCommentaires = createContext<Commentaires | null>(null)
 
 /**
  * Les fils non lus pour la personne (D8, refonte #218), tels que le moteur les sert (`unread`, la règle de son accueil sur
- * sa dernière visite de la page) : ils ouvrent le panneau à l'arrivée et marquent le bouton de l'en-tête.
+ * ce qu'elle en a vu) : ils ouvrent le panneau à l'arrivée et marquent le bouton de l'en-tête.
  */
 export function filsNonLus(fils: readonly CommentThreadView[]): CommentThreadView[] {
   return fils.filter((fil) => fil.unread)

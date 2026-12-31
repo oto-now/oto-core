@@ -163,7 +163,8 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
 
     it("should read the sheet of an organisation: addresses, brand, routing defaults, administrators, contact, accesses", async () => {
       forgetTheoOnAcme()
-      await admin.write({ platform_grants: Array.from({ length: 6 }, (_, index) => revokedTheo(`revoked-${index}`, `2026-09-0${index + 2}T08:00:00.000Z`)) })
+      const endedOn = (index: number) => `2026-09-${String(index + 2).padStart(2, "0")}T08:00:00.000Z`
+      await admin.write({ platform_grants: Array.from({ length: 21 }, (_, index) => revokedTheo(`revoked-${index}`, endedOn(index))) })
       const { acme } = admin.orgs
       const db = await dbOf("sam")
       const sheet = admin.readable(isoInstants(await getOrg(db, await resolveAdminOrg(db, as("sam"), acme.slug))))
@@ -181,8 +182,10 @@ describe.skipIf(!sqlConfigured)(portable("organisation services of the admin MCP
       })
       expect(sheet.accesses.map((access) => [access.email, access.revokedAt])).toEqual([
         ["sam.staff@oto.test", null],
-        ...[7, 6, 5, 4, 3].map((day) => ["theo.staff@oto.test", `2026-09-0${day}T08:00:00.000Z`]),
+        // Le plus ancien n'est pas montré, il est compté.
+        ...Array.from({ length: 20 }, (_, index) => ["theo.staff@oto.test", endedOn(20 - index)]),
       ])
+      expect(sheet.endedAccesses).toBe(21)
     })
   })
 

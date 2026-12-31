@@ -129,7 +129,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(lea.notice).toContain(`\n\n${LISTED("Alpha Chat")}\n\n`)
     expect([lea.notice.includes("Destinataires manquants"), JSON.parse(lea.files["manifeste.json"].toString()).destinataires_illisibles]).toEqual([false, 0])
     expect(lea.notice).toMatch(/- `envois\.jsonl` : .*\(2\)/)
-    expect(lea.notice).toContain("portent vos favoris et ce que votre assistant a lu des commentaires")
+    expect(lea.notice).toContain("portent vos favoris, les fils de commentaires que vous avez marqués lus ou non lus, et ce que votre assistant a lu des commentaires")
     // `CHAMPS.md` décrit chaque champ écrit, et ne parle de ce fichier que s'il est là.
     const undescribed = (rows: Record<string, unknown>[] = []) => rows.flatMap(Object.keys).filter((name) => !(name in SENDS_FIELDS))
     expect([undescribed(lea.sends), lea.files["CHAMPS.md"].includes("## `envois.jsonl`")]).toEqual([[], true])

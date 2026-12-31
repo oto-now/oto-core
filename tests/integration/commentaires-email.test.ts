@@ -14,13 +14,14 @@ import { connectTask, taskSession } from "../../packages/plateforme/cli/server-t
 import { deleteComment, editComment } from "../../packages/plateforme/server/comments/comments"
 import { recordAssistantReads } from "../../packages/plateforme/server/comments/assistant-reads"
 import { homeComments } from "../../packages/plateforme/server/comments/followed"
+import { markThreads } from "../../packages/plateforme/server/comments/person-reads"
 import { listComments, postComment, setThreadStatus } from "../../packages/plateforme/server/comments/threads"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261229193100"
+const VERSION = "20261231100000"
 const pending = (await pendingMigrations()).includes(VERSION)
 
 const NETWORK_TIMEOUT = 60_000
@@ -266,6 +267,45 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: NETWORK_TIMEOUT }, 
     const { mails } = await pass(now)
     expect(to(mails, "claire").map((mail) => ["corrigé deux fois", "ton avis ?", "Un troisième point"].map((text) => mail.text.includes(text)))).toEqual([[true, true, false]])
     expect((await stateOf("claire")).items).toEqual([seen.comment, named.comment].sort())
+  })
+
+  it("should leave out what the person marked as read, a direct mention included, and send it once edited or marked unread", async () => {
+    await fresh()
+    const p = await page("Suivi de la remise")
+    const mark = async (read: boolean) => {
+      const { threads } = await listComments(session("claire").db, session("claire").identity, p.path)
+      await markThreads(session("claire").db, session("claire").identity, { read, threads: threads.map((thread) => ({ thread: thread.id, upTo: thread.writtenAt })) })
+    }
+    await post("lea", { path: p.path, text: `@${o.people.claire.name} ton avis ?` })
+    await mark(true)
+    const now = new Date()
+    expect(to((await pass(now)).mails, "claire")).toEqual([])
+    await mark(false)
+    expect(to((await pass(now)).mails, "claire").map((mail) => mail.text.includes("ton avis ?"))).toEqual([true])
+
+    await fresh()
+    const seen = await post("lea", { path: p.path, text: "Et la remise ?" })
+    await mark(true)
+    await editComment(session("lea").db, session("lea").identity, seen.comment, { text: "Et la remise de fin d'année ?" })
+    expect(to((await pass(now)).mails, "claire").map((mail) => mail.text.includes("fin d'année"))).toEqual([true])
+  })
+
+  it("should still send a direct mention that only the assistant marked as read, until the person marks it on screen", async () => {
+    const now = new Date()
+    const received = async (marks: ("screen" | "assistant")[]) => {
+      await fresh()
+      const p = await page("Relance de janvier")
+      await post("lea", { path: p.path, text: `@${o.people.claire.name} ton avis ?` })
+      await post("lea", { path: p.path, text: "Un point sans mention." })
+      const { threads } = await listComments(session("claire").db, session("claire").identity, p.path)
+      const input = { read: true, threads: threads.map((thread) => ({ thread: thread.id, upTo: thread.writtenAt })) }
+      for (const origin of marks) await markThreads(session("claire").db, session("claire").identity, input, origin)
+      return to((await pass(now)).mails, "claire").map((mail) => ["ton avis ?", "sans mention"].map((text) => mail.text.includes(text)))
+    }
+    expect(await received(["assistant"])).toEqual([[true, false]])
+    expect(await received(["screen"])).toEqual([])
+    // L'appel de l'assistant n'efface pas ce que la personne a déjà dit à l'écran.
+    expect(await received(["screen", "assistant"])).toEqual([])
   })
 
   it("should send nothing of a page to a person who no longer reads it (AC3)", async () => {

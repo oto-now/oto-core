@@ -1,7 +1,7 @@
 # Moteur hors de Next
 
-- **Statut** : proposé
-- **Dernière révision** : 2026-12-17
+- **Statut** : validé avec JB le 17/12/2026
+- **Dernière révision** : 2026-12-31
 
 ## Résumé
 
@@ -108,6 +108,7 @@ Un hôte qui applique ainsi les migrations n'a pas besoin de `migrations sync` ;
 
 ## Historique
 
-- 2026-12-07 : document ouvert ; dépendances paires des écrans et de Supabase facultatives, Supabase chargé au premier lien magique, garde `engine-without-next`, `oto-platform migrations apply` dans l'historique de la CLI Supabase — plan décidé par Alexis (publication en TypeScript gardée, sans découpage), à relire par JB.
-- 2026-12-08 : types du moteur vérifiables chez un hôte nu (types Supabase locaux, `sendableBytes`, `mcp-handler` retiré au profit de `mcp/transport.ts`), `node --import tsx` et pas `tsx/esm`, garde `engine-typecheck` — constat d'un hôte Node non Next, à relire par JB.
-- 2026-12-08 : le paquet passe en ESM (`"type": "module"`) : sous `tsx` 4.21.0 et avant, l'import nommé d'une face par un hôte ESM échouait (« does not provide an export named »), invisible du job `engine-without-next`, qui importait par `import()` sous un `tsx` plus récent ; la sonde importe désormais par noms, exige un espace de noms ESM et charge aussi par `require` — constat d'un hôte Node non Next, à relire par JB.
+- 2026-12-07 : document ouvert ; dépendances paires des écrans et de Supabase facultatives, Supabase chargé au premier lien magique, garde `engine-without-next`, `oto-platform migrations apply` dans l'historique de la CLI Supabase — plan décidé par Alexis (publication en TypeScript gardée, sans découpage), relu par JB.
+- 2026-12-08 : types du moteur vérifiables chez un hôte nu (types Supabase locaux, `sendableBytes`, `mcp-handler` retiré au profit de `mcp/transport.ts`), `node --import tsx` et pas `tsx/esm`, garde `engine-typecheck` — constat d'un hôte Node non Next, relu par JB.
+- 2026-12-08 : le paquet passe en ESM (`"type": "module"`) : sous `tsx` 4.21.0 et avant, l'import nommé d'une face par un hôte ESM échouait (« does not provide an export named »), invisible du job `engine-without-next`, qui importait par `import()` sous un `tsx` plus récent ; la sonde importe désormais par noms, exige un espace de noms ESM et charge aussi par `require` — constat d'un hôte Node non Next, relu par JB.
+- 2026-12-17 : document validé — décidé par JB (source : relecture du 2026-12-17).

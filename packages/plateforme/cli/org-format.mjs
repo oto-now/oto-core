@@ -19,6 +19,7 @@ const whereOf = (/** @type {string} */ name) => {
   if (name === 'feedback') return 'Archive d’une personne, pour ses propres retours ; archive de l’organisation seulement si elle montre les retours à ses administrateurs, sinon seul leur nombre y est dit'
   if (name === 'node_favorites') return 'Archive d’une personne seulement, pour ses propres favoris'
   if (name === 'comment_assistant_reads') return 'Archive d’une personne seulement, pour ce que son propre assistant a lu'
+  if (name === 'comment_reads') return 'Archive d’une personne seulement, pour ce qu’elle a marqué elle-même'
   if (name === 'journal') return 'Archive de l’organisation, sans le contenu des demandes ; archive d’une personne, pour ses propres appels'
   return PRIVATE_TABLES.some((table) => table.name === name) ? BOTH : 'Archive de l’organisation'
 }

@@ -1,7 +1,7 @@
 # Écrans et coque
 
 - **Statut** : validé avec JB le 23/09/2026
-- **Dernière révision** : 2026-12-29
+- **Dernière révision** : 2026-12-31
 
 ## Résumé
 
@@ -25,7 +25,7 @@ Ce document répond à : d'où viennent les écrans du paquet, et comment l'hôt
 ### Écrans copiés, sans routeur, sur le jeu d'Oto (ADR-008)
 
 - **ADR-008 § 1** : le design system (CSS et composants, `ui/ds/`) et chaque écran sont recopiés puis adaptés au routeur, à la donnée et aux icônes ; l'accueil n'a ni agents ni connecteurs. Méthode : `.method/conventions/portage-ecrans.md`.
-- **ADR-008 § 2** : un écran reçoit la navigation de l'hôte (liens, `onNavigate`, paramètres), n'importe ni TanStack Router ni `next/navigation` ; l'hôte monte l'écran dans sa route et lui passe son rafraîchissement.
+- **ADR-008 § 2** : un écran reçoit la navigation de l'hôte (liens, `onNavigate`, paramètres), n'importe ni TanStack Router ni Next (`next`, `next/*` ; seule exception, le type `Metadata` dans `ui/public/image-de-partage.tsx`), ce qu'ESLint refuse ; l'hôte monte l'écran dans sa route et lui passe son rafraîchissement.
 - **ADR-008 § 3** : le contrat `.oto` et ses neuf thèmes, les huit d'`oto-frontend` portés à l'identique dans `ui/styles/oto.css` et Prune, écrite ici depuis la charte d'oto.now et offerte à tout hôte, s'appliquent sous `CoquilleOto`, au thème de l'organisation. Classes sémantiques du jeu (`bg-island`, `text-ink`…) ; aucune couleur numérotée, aucun token de l'hôte absent du jeu (test et `check:framework`). Le client choisit l'un des neuf thèmes, avec son logo et son nom affiché ; la favicon prend la couleur du thème ; la nuit suit la classe `.dark` de l'hôte. La couleur de l'organisation est le défaut de tout compte sans choix, nouveau ou non, lue à chaque page, sans copie à la création d'un compte ; un compte qui a choisi garde son choix (HN-E05S11-3). Une organisation sans choix prend le thème de l'instance, que l'hôte nomme dans `PLATFORM_DEFAULT_THEME` (`defaultTheme`, lu par `readBrand`), Manuscrit sans lui : le paquet ne choisit pas de marque ; l'hôte passe `defaultTheme()` à `CoquilleOto` là où aucune organisation n'est connue.
 - **ADR-008 § 4** : `ui/` n'importe jamais `server/`, `migrations/` ni un client de base ; il parle à `api/` par HTTP, même origine, avec la session de l'utilisateur (FR-INST-03, lint et test) ; ses mutations passent par `/api/platform/*` (H03, [vue d'ensemble](vue-d-ensemble.md)).
 - **ADR-008 § 5** : les mêmes composants servent au widget routeur dans la conversation (`packages/plateforme/widgets/`, [outils MCP](outils-mcp.md), ADR-009 § 3 proposé) : `Table`, `RenduDUnBloc`, `EmptyState`, `Skeleton`, `Alert` et `Button`, sous `.oto` au thème de la personne sinon de l'organisation ; le widget n'importe ni `server/`, ni `api/`, ni `mcp/` (ESLint).
@@ -160,3 +160,4 @@ Ce document répond à : d'où viennent les écrans du paquet, et comment l'hôt
 - 2026-12-17 : le rail relit les équipes de l'organisation et celles de la personne avec son arbre (`GET nodes/tree?include=teams`) ; HN-E11S20-5 amendée — demandé par JB (source : constat du 17/12/2026 sur une instance, une personne ajoutée à une équipe la voyait sous « Partagé avec vous » jusqu'au rechargement).
 - 2026-12-21 : la taille du texte des pages, réglage de la personne dans Profil, appliqué au seul corps des documents — demandé par Alexis (proposé à JB).
 - 2026-12-29 : les favoris de chacun en tête du rail, gardés dans le compte, « N'afficher que ce dossier », lignes de 24 px et la recherche en loupe sur la ligne de l'organisation — décidé par JB le 28/12/2026 sur maquettes, dans l'ordre proposé par Alexis (source : cadrage des espaces).
+- 2026-12-31 : ESLint refuse à `ui/` tout module de Next, et plus seulement `next/navigation` et `next/link`, sauf le type `Metadata` de l'image de partage — décidé par JB (source : relecture du 2026-12-17).

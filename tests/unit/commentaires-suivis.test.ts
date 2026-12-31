@@ -72,7 +72,7 @@ describe("threads meant for a person", () => {
 
 describe("comments block of the home", () => {
   const other = (at: string, surcharge: Partial<OtherComment> = {}): OtherComment => ({ author: "marc", viaAssistant: false, text: "Vu.", at, unseen: false, fresh: false, ...surcharge })
-  const thread = (id: string, others: OtherComment[], assistantReadAt: string | null = null): FollowedThread => ({ id, node: { id: `n-${id}`, path: `ventes/${id}`, kind: "page", title: `Page ${id}` }, others, assistantReadAt, awaiting: others.length > 0 })
+  const thread = (id: string, others: OtherComment[], assistantReadAt: string | null = null): FollowedThread => ({ id, node: { id: `n-${id}`, path: `ventes/${id}`, kind: "page", title: `Page ${id}` }, others, writtenAt: others[0]?.at ?? "", assistantReadAt, awaiting: others.length > 0 })
   const names = new Map([["marc", "Marc Petit"]])
   const nameOf = (userId: string) => names.get(userId)
 

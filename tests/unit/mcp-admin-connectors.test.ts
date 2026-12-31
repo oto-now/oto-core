@@ -205,7 +205,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
           "- connector (built in): always active — connector.connect (read)",
           "- file (built in): always active — file.keep (write)",
           "- job (built in): always active — job.read (read)",
-          "- comment (built in): always active — comment.list (read), comment.add (write), comment.edit (write), comment.delete (sensitive), comment.resolve (write)",
+          "- comment (built in): always active — comment.list (read), comment.add (write), comment.edit (write), comment.delete (sensitive), comment.resolve (write), comment.mark_read (write)",
           "- team (built in): always active — team.shares (read), team.create (write), team.from_folder (sensitive)",
           "- member (built in): always active — member.list (read), member.add (write), member.set_teams (write), member.remove (sensitive)",
           "- private_api (built in): always active — private_api.read (read), private_api.save (sensitive)",
@@ -243,6 +243,7 @@ describe.skipIf(!sqlConfigured)(portable("admin_connector of the admin MCP (E08-
             { name: "comment.edit", class: "write" },
             { name: "comment.delete", class: "sensitive" },
             { name: "comment.resolve", class: "write" },
+            { name: "comment.mark_read", class: "write" },
           ],
         },
         {
