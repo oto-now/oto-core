@@ -1,5 +1,5 @@
 // Les cas communs des clés gardées d'un objet embarqué (`output.keep`), copiés tels quels de la sortie de la fabrique de
-// `connectors` (`connectors/_cases/keep.yaml`, `ts/src/keep-cases.ts`, commit 95b76588), typés par la définition du
+// `connectors` (`connectors/_cases/keep.yaml`, `ts/src/keep-cases.ts`, commit 83efbf5c), typés par la définition du
 // paquet. Le moteur du paquet et `registerConnectors` les jouent (`connectors-keep.test.ts`). Ils seront lus de
 // `@otomata_tech/connectors/keep-cases` quand l'épingle de développement l'apportera : ce fichier sera alors retiré.
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorOutput } from "../../packages/plateforme/server/connectors/definition"
@@ -55,7 +55,7 @@ export const getInvoiceOptional: ConnectorFunctionDefinition = {
     body: {},
     headers: {},
   },
-  output: { keep: {"patient": ["id"], "visit.patient": ["id"]}, keepOptional: ["patient", "visit.patient"] },
+  output: { keep: {"patient": ["id"]}, keepOptional: ["patient"], projection: ["id", "total", "patient"] },
 }
 
 export const getAppointment: ConnectorFunctionDefinition = {
@@ -217,7 +217,7 @@ export const connector = described({
 })
 
 /** The refusals of output.keep (rule 32 of the fabrique), the same on both sides. */
-export const keepRefusals = ["keep_path_malformed", "keep_path_overlaps", "keep_key_malformed", "keep_optional_unknown"] as const
+export const keepRefusals = ["keep_path_malformed", "keep_path_overlaps", "keep_key_malformed", "keep_optional_unknown", "keep_optional_unprojected"] as const
 
 export type KeepRefusal = (typeof keepRefusals)[number]
 
@@ -340,18 +340,20 @@ export const keepCases: readonly KeepCase[] = [
   {
     name: "optional_present_is_reduced",
     function: getInvoiceOptional,
-    answer: {
-      "id": "i-1",
-      "patient": {"id": "p-1", "first_name": "Ada"},
-      "visit": {"patient": {"id": "p-1", "first_name": "Ada"}}
-    },
-    shaped: {"id": "i-1", "patient": {"id": "p-1"}, "visit": {"patient": {"id": "p-1"}}},
+    answer: {"id": "i-1", "patient": {"id": "p-1", "first_name": "Ada"}},
+    shaped: {"id": "i-1", "patient": {"id": "p-1"}},
   },
   {
-    name: "optional_scalar_on_the_way_leads_nowhere",
+    name: "optional_renamed_by_the_vendor_does_not_come_out",
     function: getInvoiceOptional,
-    answer: {"id": "i-1", "visit": "cancelled"},
-    shaped: {"id": "i-1", "visit": "cancelled"},
+    answer: {"id": "i-1", "client": {"id": "p-1", "first_name": "Ada"}},
+    shaped: {"id": "i-1"},
+  },
+  {
+    name: "optional_null",
+    function: getInvoiceOptional,
+    answer: {"id": "i-1", "patient": null},
+    shaped: {"id": "i-1", "patient": null},
   },
   {
     name: "optional_scalar_value_refused",
@@ -540,5 +542,17 @@ export const keepRefusedOutputs: readonly KeepRefusedOutput[] = [
     output: { keep: {"patient": ["id"]}, keepOptional: ["client"] },
     path: "client",
     refusal: "keep_optional_unknown",
+  },
+  {
+    name: "optional_without_projection",
+    output: { keep: {"patient": ["id"]}, keepOptional: ["patient"] },
+    path: "patient",
+    refusal: "keep_optional_unprojected",
+  },
+  {
+    name: "optional_below_the_first_level",
+    output: { keep: {"visit.patient": ["id"]}, keepOptional: ["visit.patient"], projection: ["id", "visit"] },
+    path: "visit.patient",
+    refusal: "keep_optional_unprojected",
   },
 ]

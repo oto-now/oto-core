@@ -102,7 +102,8 @@ function stripProblem(fn: ConnectorFunctionDefinition): string | null {
  * une table non vide d'un chemin à une liste non vide et sans doublon, comme le schéma ; chaque chemin bien formé
  * (`keep_path_malformed`), ni sous un autre chemin de `keep`, ni égal à un chemin de `strip` ou sous l'un d'eux
  * (`keep_path_overlaps`) ; chaque clé gardée non vide et sans point (`keep_key_malformed`) ; chaque chemin de
- * `keepOptional`, un chemin de `keep` (`keep_optional_unknown`) ; `null` : aucun.
+ * `keepOptional`, un chemin de `keep` (`keep_optional_unknown`), de premier niveau et avec `projection`, qui seule retient
+ * un objet facultatif renommé par le tiers et ne va pas plus loin (`keep_optional_unprojected`) ; `null` : aucun.
  */
 function keepProblem(fn: ConnectorFunctionDefinition): string | null {
   const keep: unknown = fn.output?.keep
@@ -127,6 +128,9 @@ function keepProblem(fn: ConnectorFunctionDefinition): string | null {
   }
   const unknown = (isDistinctList(optional) ? optional : []).find((path) => typeof path !== "string" || !Object.hasOwn(table, path))
   if (unknown !== undefined) return `${at(unknown)} is optional but not a path of keep (keep_optional_unknown).`
+  const projected = Array.isArray(fn.output?.projection)
+  const unprojected = (isDistinctList(optional) ? optional : []).find((path) => !projected || String(path).includes("."))
+  if (unprojected !== undefined) return `${at(unprojected)} is optional: it needs output.projection and a path of the first level (keep_optional_unprojected).`
   return null
 }
 

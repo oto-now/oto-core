@@ -128,7 +128,7 @@ describe("a refused answer", () => {
 })
 
 describe("the shared refused keep outputs (registerConnectors)", () => {
-  it("should name the four refusals of rule 32", () => {
+  it("should name the five refusals of rule 32", () => {
     expect(new Set(keepRefusedOutputs.map((one) => one.refusal))).toEqual(new Set(keepRefusals))
   })
 
@@ -147,6 +147,7 @@ describe("the shared refused keep outputs (registerConnectors)", () => {
     ["a key that is not a text", { keep: { patient: [7] } }, 'output.keep "patient" keeps 7, which is not a key of the object: non-empty, without a dot (keep_key_malformed).'],
     ["an empty keepOptional", { keep: { patient: ["id"] }, keepOptional: [] }, "output.keepOptional must be a non-empty list of distinct paths."],
     ["keepOptional without keep", { keepOptional: ["patient"] }, 'output.keep "patient" is optional but not a path of keep (keep_optional_unknown).'],
+    ["a projection that is not a list", { keep: { patient: ["id"] }, keepOptional: ["patient"], projection: "patient" }, 'output.keep "patient" is optional: it needs output.projection and a path of the first level (keep_optional_unprojected).'],
   ])("should refuse %s", (_name, output, message) => {
     expect(refusedWith(withOutput(output))).toBe(`${getInvoice.name}: ${message}`)
   })
