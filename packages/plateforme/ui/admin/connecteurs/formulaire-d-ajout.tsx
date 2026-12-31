@@ -125,6 +125,29 @@ function NomEtDescription({ nomPropose, nom, suitLePartage, erreur, description 
   )
 }
 
+type PiedDeLAjoutProps = { formulaire: string; annuler: () => void; envoi: boolean; auPlafond: boolean }
+
+/** Dans le pied fixe de la fenêtre, hors du formulaire : le bouton principal le désigne (`form`). */
+function PiedDeLAjout({ formulaire, annuler, envoi, auPlafond }: PiedDeLAjoutProps) {
+  const raison = auPlafond ? `${formulaire}-plafond` : undefined
+  return (
+    <PiedDeLaFiche>
+      {/* Auprès du bouton grisé : l'encart, en haut de la fiche, est hors de vue quand le partage atteint la limite. */}
+      {raison && (
+        <p id={raison} className="oto-caption w-full">
+          Limite de connecteurs atteinte : désactivez-en un pour en ajouter un autre.
+        </p>
+      )}
+      <Button type="button" variant="ghost" onClick={annuler}>
+        Annuler
+      </Button>
+      <Button type="submit" form={formulaire} variant="primary" disabled={envoi || auPlafond} aria-busy={envoi} aria-describedby={raison}>
+        {envoi ? "Ajout…" : "Ajouter le connecteur"}
+      </Button>
+    </PiedDeLaFiche>
+  )
+}
+
 type FormulaireDAjoutProps = {
   outil: OutilAAjouter
   equipes: Equipe[]
@@ -307,15 +330,7 @@ export function FormulaireDAjout({ outil, equipes, nomPropose, nommage, plafond,
           </div>
         )}
         {outil.fonctions.length > 0 && <FonctionsDuConnecteur titre="Ce que votre assistant IA pourra faire" fonctions={outil.fonctions} />}
-        {/* Dans le pied fixe de la fenêtre, hors du formulaire : le bouton principal le désigne (`form`). */}
-        <PiedDeLaFiche>
-          <Button type="button" variant="ghost" onClick={annuler}>
-            Annuler
-          </Button>
-          <Button type="submit" form={idDuFormulaire} variant="primary" disabled={isSubmitting || auPlafond} aria-busy={isSubmitting}>
-            {isSubmitting ? "Ajout…" : "Ajouter le connecteur"}
-          </Button>
-        </PiedDeLaFiche>
+        <PiedDeLAjout formulaire={idDuFormulaire} annuler={annuler} envoi={isSubmitting} auPlafond={auPlafond} />
       </form>
       <RappelDuPartage rappel={rappel} />
     </FormProvider>

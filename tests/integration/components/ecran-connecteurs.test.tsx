@@ -1287,6 +1287,7 @@ describe("EcranConnecteurs, several connectors of one tool", () => {
     it("should disable the creation and say the limit before anything is sent, a member sent to an administrator", () => {
       const fenetre = ouvrirLaFiche({ accounts: [BANQUE, BANQUE_2] })
       expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).toBeDisabled()
+      expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).toHaveAccessibleDescription("Limite de connecteurs atteinte : désactivez-en un pour en ajouter un autre.")
       expect(fenetre.getByText("Limite de connecteurs atteinte")).toBeInTheDocument()
       expect(
         fenetre.getByText("2 connecteurs sur 2 inclus dans votre offre, pour un même outil et un même propriétaire, désactivés non compris. Pour en ajouter, adressez-vous à un administrateur de l'organisation."),
@@ -1314,7 +1315,9 @@ describe("EcranConnecteurs, several connectors of one tool", () => {
     it("should follow the owner the sharing decides, and lead an administrator to the offers", () => {
       const fenetre = ouvrirLaFiche({ ...ADMINISTRE, accounts: [DE_L_ORGANISATION], limites: { ...LIMITES, accountsPerOwnerMax: 1 } })
       expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).toBeEnabled()
+      expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).not.toHaveAccessibleDescription()
       fireEvent.click(fenetre.getByRole("button", { name: "Ouvrir à toute l'organisation" }))
+      expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).toHaveAccessibleDescription("Limite de connecteurs atteinte : désactivez-en un pour en ajouter un autre.")
       expect(fenetre.getByRole("button", { name: "Ajouter le connecteur" })).toBeDisabled()
       expect(fenetre.getByRole("link", { name: "Voir les offres" })).toHaveAttribute("href", "/billing?capacity=accounts_per_owner_max")
     })
