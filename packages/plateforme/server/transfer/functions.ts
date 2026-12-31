@@ -7,10 +7,12 @@ import { strToU8 } from "fflate"
 import { fileExtension } from "../../schemas/csv"
 import {
   TREE_EXPORT_URL_SECONDS,
+  TREE_FORMAT_VERSION_SOURCES,
   TREE_IMPORT_BYTES_MAX,
   treeExportArgsSchema,
   treeImportArgsSchema,
   type TreeImportArgs,
+  type TreePivot,
 } from "../../schemas/tree-transfer"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import { fetchesCallerUrls } from "../catalog/surface-source"
@@ -36,10 +38,14 @@ function section(title: string, items: readonly string[]): string[] {
 /** Dite à chaque export, sans nombre : elle ne montre pas si une page exportée en cite une. */
 const SOURCES_LEFT = "Sources you cannot read do not travel."
 
-function exportText(url: string, nodes: number, format: string, report: ExportReport): string {
+/** Dite quand le fichier porte des sources : une plateforme qui ne lit pas cette version refuse le fichier. */
+const CARRIES_SOURCES = `This file carries sources (version ${TREE_FORMAT_VERSION_SOURCES} of the format): the platform that imports it must read that version.`
+
+function exportText(url: string, pivot: TreePivot, format: string, report: ExportReport): string {
   return [
-    `Exported ${nodes} node(s) as ${format}. Give this address to node.import_tree on the other platform (it downloads it itself; valid 1 hour, readable several times): ${url}`,
+    `Exported ${pivot.nodes.length} node(s) as ${format}. Give this address to node.import_tree on the other platform (it downloads it itself; valid 1 hour, readable several times): ${url}`,
     SOURCES_LEFT,
+    ...(format === "json" && pivot.version === TREE_FORMAT_VERSION_SOURCES ? [CARRIES_SOURCES] : []),
     ...(report.unreadable > 0 ? [`Incomplete: ${report.unreadable} content(s) under these roots were left out, because you cannot read them. Tell the user; someone who reads them can export them.`] : []),
     ...section("Links outside the export, left as they are", report.orphans.map((orphan) => `${orphan.from} → ${orphan.to}`)),
     ...section("Left out", report.skipped.map((skipped) => `${skipped.path}: ${skipped.reason}`)),
@@ -78,8 +84,8 @@ async function runExport(context: FunctionContext, args: { paths: string[]; form
     files_left: report.files,
   }
   // Au-delà du plafond, la porte omettrait toutes les données, l'adresse comprise.
-  const data = fittedData(fixed, [["sources_left", report.sources]])
-  return { text: exportText(url, pivot.nodes.length, format, report), data, next: ["node.import_tree"] }
+  const data = fittedData(fixed, [["sources_not_carried", report.sources]])
+  return { text: exportText(url, pivot, format, report), data, next: ["node.import_tree"] }
 }
 
 export const nodeExportTree = defineFunction({

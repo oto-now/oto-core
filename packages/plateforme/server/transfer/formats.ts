@@ -8,7 +8,7 @@ import { readPageMarkdown, renderBlocks } from "../../schemas/blocks-render"
 import { fileBaseName, fileExtension, toCsv } from "../../schemas/csv"
 import { splitFrontmatter } from "../../schemas/frontmatter"
 import { slugOf } from "../../schemas/nodes"
-import { sourceLines, type FileSources } from "../../schemas/sources"
+import { readTarget, sourceLines, type FileSources } from "../../schemas/sources"
 import {
   type ContentOrigin,
   TREE_NODES_MAX,
@@ -144,12 +144,16 @@ function relinkWithin(paths: ReadonlySet<string>, roots: readonly string[]): (so
   }
 }
 
-/** Les sources d'un nœud du pivot ; une page qui n'est pas dans l'arbre est laissée : son chemin désignerait un autre contenu. */
+/**
+ * Les sources d'un nœud du pivot. Laissées : une page qui n'est pas dans l'arbre, son chemin désignerait un autre contenu ; une
+ * adresse ou un chemin qui ne se relit pas comme tel.
+ */
 function pivotSources({ sources = [] }: PivotNode, paths: ReadonlySet<string>): FileSources {
   const entries = sources.flatMap((source): FileSources["entries"] => {
     const said = { label: source.label ?? null, date: source.date ?? null, remove: false }
-    if ("url" in source) return [{ target: { kind: "url", url: source.url }, ...said }]
-    return paths.has(source.path) ? [{ target: { kind: "page", path: source.path, key: source.key ?? null }, ...said }] : []
+    if ("path" in source && !paths.has(source.path)) return []
+    const target = readTarget("url" in source ? { kind: "url", url: source.url } : { kind: "page", path: source.path, key: source.key ?? null })
+    return target ? [{ target, ...said }] : []
   })
   return { entries, left: sources.length - entries.length }
 }

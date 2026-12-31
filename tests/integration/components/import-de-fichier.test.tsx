@@ -206,7 +206,7 @@ describe("ImportDeFichier — a markdown file (AC-a3)", () => {
     await act(async () => {
       fireEvent.click(bouton(IMPORT.importer))
     })
-    await waitFor(() => expect(termine).toHaveBeenCalledWith({ chemin: "ventes/compte_rendu_2", conserves: 2, sourcesLaissees: 0 }))
+    await waitFor(() => expect(termine).toHaveBeenCalledWith({ chemin: "ventes/compte_rendu_2", conserves: 2, sourcesLaissees: 0, enTeteGarde: false }))
     expect(envoyes.map(({ corps }) => corps?.path)).toEqual(["ventes/compte_rendu", "ventes/compte_rendu_2"])
     expect(envoyes[1].corps).toEqual({
       path: "ventes/compte_rendu_2",
@@ -312,6 +312,21 @@ describe("SectionsDuRail — the notice of a .md imported from the rail (AC-a2, 
     ])
     rerender(rail("/n/conseil/compte_rendu"))
     expect(screen.getByRole("note")).toHaveTextContent(`${IMPORT.conserves(2)}, ${IMPORT.sourcesLaissees(2)}`)
+  })
+
+  it("should say that a header it cannot read stays in the text, without counting a source", async () => {
+    simulerLesEnvois()
+    const { rerender } = render(rail("/n/conseil"))
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter dans Conseil" }))
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: IMPORT.entree }))
+    await screen.findByLabelText(new RegExp(IMPORT.zone))
+    await choisirLeFichier("---\nsources:\n  - Rapport annuel\nligne libre\n---\n\nCorps", "Compte rendu.md")
+    await act(async () => {
+      fireEvent.click(bouton(IMPORT.importer))
+    })
+    await waitFor(() => expect(naviguer).toHaveBeenCalledWith("/n/conseil/compte_rendu"))
+    rerender(rail("/n/conseil/compte_rendu"))
+    expect(screen.getByRole("note").textContent).toBe(`${IMPORT.conserves(2)}, ${IMPORT.enTeteGarde}`)
   })
 })
 

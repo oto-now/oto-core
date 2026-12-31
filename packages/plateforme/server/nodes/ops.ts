@@ -121,7 +121,7 @@ function checkBounds(before: readonly WorkBlock[], after: readonly WorkBlock[], 
 function readSources(state: OpState, lines: readonly string[]): boolean {
   if (state.tolerant) {
     const read = readFileSources(lines)
-    if (!read) return false
+    if (!read || read.unread) return false
     state.sources = [...(state.sources ?? []), ...read.entries]
     state.sourcesLeft = (state.sourcesLeft ?? 0) + read.left
     return true

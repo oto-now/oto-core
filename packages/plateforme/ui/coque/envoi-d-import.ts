@@ -111,15 +111,16 @@ export type Refus = ErreurPlateforme | "adresses"
 /**
  * Une page tirée d'un `.md` (AC-a3) : titre, résumé et morceaux de `readPageMarkdown`, en opérations `insert_after`
  * sans bloc, du dernier morceau au premier (l'ordre du fichier, en une seule requête), en mode tolérant ; publiée (écrire publie, E11-S02).
- * Les sources que le fichier porte s'écrivent avec elle ; `sourcesLaissees`, celles qui ne se lisent pas ou que le service a laissées.
+ * Les sources que le fichier porte s'écrivent avec elle ; `sourcesLaissees`, celles qui ne se lisent pas ou que le service a laissées ;
+ * `enTeteGarde`, l'en-tête qui ne se lit pas et reste dans le texte.
  */
-export async function importerUnePage(fichier: { nom: string; texte: string }, adresses: readonly string[]): Promise<{ chemin: string; conserves: number; sourcesLaissees: number } | { refus: Refus }> {
+export async function importerUnePage(fichier: { nom: string; texte: string }, adresses: readonly string[]): Promise<{ chemin: string; conserves: number; sourcesLaissees: number; enTeteGarde: boolean } | { refus: Refus }> {
   const page = readPageMarkdown(fichier.texte, fichier.nom)
   const ops = [...[...page.chunks].reverse().map((text) => ({ op: "insert_after" as const, text })), ...sourcesOp(page.sources)]
   for (const chemin of adresses) {
     const corps = { path: chemin, title: page.title, summary: page.summary, kind: "page", ops, tolerant: true }
     const reponse = await appelerPlateforme<{ path: string; kept_as_text?: number; sources_left?: number }>({ methode: "POST", ressource: "nodes", corps })
-    if (!reponse.erreur) return { chemin: reponse.data.path, conserves: reponse.data.kept_as_text ?? 0, sourcesLaissees: (page.sources?.left ?? 0) + (reponse.data.sources_left ?? 0) }
+    if (!reponse.erreur) return { chemin: reponse.data.path, conserves: reponse.data.kept_as_text ?? 0, sourcesLaissees: (page.sources?.left ?? 0) + (reponse.data.sources_left ?? 0), enTeteGarde: page.sources?.unread === true }
     if (!adressePrise(reponse.erreur)) return { refus: reponse.erreur }
   }
   return { refus: "adresses" }

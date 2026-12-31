@@ -140,7 +140,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const parent = await arrival()
     const exported = await exportTree([base], "ada", format)
     expect(exported.text).toContain(SAID)
-    expect(exported.data).toMatchObject({ sources_left: [] })
+    expect(exported.data).toMatchObject({ sources_not_carried: [] })
+    expect(exported.text.includes("This file carries sources (version 3 of the format): the platform that imports it must read that version.")).toBe(format === "json")
     if (format === "json") expect(treePivotSchema.parse(await pivotAt(exported.data?.url)).version).toBe(3)
     const args = { source_url: String(exported.data?.url), parent, space: "everyone" }
     const first = await importTree(args)
@@ -174,7 +175,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       insert into platform.files (org_id, node_id, name, mime, size, status, created_by) values (${o.org.id}, ${id}, 'notes.txt', 'text/plain', 3, 'ready', ${o.people.ada.id}) returning id`
     await edit(`${base}/cible`, cite(`[[${at}/dehors]]`, `/f/${file.id}`))
     const output = await exportTree([base])
-    expect(output.data?.sources_left).toEqual([
+    expect(output.data?.sources_not_carried).toEqual([
       { from: `${base}/cible`, source: `[[${at}/dehors|Titre dehors]]` },
       { from: `${base}/cible`, source: `[notes.txt](/f/${file.id})` },
     ])
@@ -235,7 +236,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const texte = `${front(...entries).replace("---", "---\ntitle: Note")}\n\n# Note\n\nLe corps.`
     const kept = [`${cited} «Compte rendu»`, url("a")]
 
-    expect(await byScreen(texte, `${parent}/ecran`)).toEqual({ chemin: `${parent}/ecran`, conserves: 0, sourcesLaissees: 5 })
+    expect(await byScreen(texte, `${parent}/ecran`)).toEqual({ chemin: `${parent}/ecran`, conserves: 0, sourcesLaissees: 5, enTeteGarde: false })
     const linked = await byLink(texte, `${parent}/lien`)
     expect(linked.data).toMatchObject({ path: `${parent}/lien`, sources_left: 5 })
     expect(linked.text).toContain("5 entries of sources: left out.")
@@ -268,7 +269,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   ])("should import the whole .md of another tool whose sources: holds %s", async (_what, key, left) => {
     const parent = await arrival()
     const texte = `---\ntitle: Autre outil\n${key}\ntags: [a]\n---\n\n## Partie\n\nLe corps.`
-    expect(await byScreen(texte, `${parent}/ecran`)).toEqual({ chemin: `${parent}/ecran`, conserves: 0, sourcesLaissees: left })
+    expect(await byScreen(texte, `${parent}/ecran`)).toEqual({ chemin: `${parent}/ecran`, conserves: 0, sourcesLaissees: left, enTeteGarde: false })
     const output = await importTree({ source_url: serve("autre.md", texte), parent })
     expect(output.data).toMatchObject({ created: [`${parent}/autre`], refused: [], sources_left: left ? [{ path: `${parent}/autre`, count: left }] : [] })
     expect((await byLink(texte, `${parent}/lien`)).data.sources_left).toBe(left || undefined)
@@ -294,7 +295,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     for (let index = 0; index < 8; index++) await write(`${at}/base/p${index}`, { ops: cite(...out.map((path) => `[[${path}]]`)) })
     const { data } = await exportTree([`${at}/base`])
     expect(JSON.stringify(data).length).toBeLessThan(MAX_DATA_CHARS)
-    expect(data).toMatchObject({ url: expect.stringContaining("https://"), cut: { sources_left: 160 } })
+    expect(data).toMatchObject({ url: expect.stringContaining("https://"), cut: { sources_not_carried: 160 } })
   })
 
   it("should import a .md whose sources: hold more values than operations could count, or half a surrogate pair", async () => {
@@ -335,6 +336,45 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect([await stored(`${parent}/plein`), await bodyOf(`${parent}/plein`)]).toEqual([[url("a")], ["Texte."]])
   })
 
+  it("should say apart, at each door, a header that cannot be read and stays in the text, and count nothing left for it", async () => {
+    const parent = await arrival()
+    const texte = "---\nsources:\n  - Rapport\nligne libre\n---\n\nLe corps."
+    const said = (path: string) => `${path}: its front matter could not be read and stays in the text of the page.`
+    expect(await byScreen(texte, `${parent}/ecran`)).toEqual({ chemin: `${parent}/ecran`, conserves: 0, sourcesLaissees: 0, enTeteGarde: true })
+    const linked = await byLink(texte, `${parent}/lien`)
+    expect(linked.data).toMatchObject({ front_matter_unread: true })
+    expect(linked.data).not.toHaveProperty("sources_left")
+    expect(linked.text).toContain(said(`${parent}/lien`))
+    const imported = await importTree({ source_url: serve("garde.md", texte), parent })
+    expect(imported.data).toMatchObject({ created: [`${parent}/garde`], sources_left: [] })
+    expect(imported.text).toContain(said(`${parent}/garde`))
+    for (const door of ["ecran", "lien", "garde"]) expect((await bodyOf(`${parent}/${door}`)).join("\n"), door).toContain("ligne libre")
+  })
+
+  it("should show no entry of a long header that an import sends in several pieces", async () => {
+    const parent = await arrival()
+    const MARK = "MOTLONG"
+    const texte = `---\nsources:\n${Array.from({ length: 1500 }, (_, at) => `  - "[[${MARK}/${at}|${"x".repeat(40)}]]"${at % 100 === 99 ? "\n" : ""}`).join("\n")}\n---\n\nLisible.`
+    expect(texte.length).toBeGreaterThan(80_000)
+    expect(await byScreen(texte, `${parent}/long`)).toMatchObject({ enTeteGarde: true })
+    const rows = await vi.waitFor(async () => {
+      const found = await fx.admin<{ line: string }[]>`select to_jsonb(j)::text as line from platform.journal j where org_id = ${o.org.id} and args::text like ${`%${parent}/long%`}`
+      expect(found.length).toBeGreaterThan(0)
+      return found
+    })
+    for (const { line } of rows) expect(line).not.toContain(MARK)
+  })
+
+  it("should leave and count an address or a path of a file that does not read back as one", async () => {
+    const parent = await arrival()
+    const node = (path: string, more: Record<string, unknown> = {}) => ({ path, kind: "page", title: "T", summary: "S.", blocks: [{ type: "paragraph", text: "Texte.", data: {}, key: null }], ...more })
+    const sources = [{ url: "[[ventes]]" }, { url: `/f/${(await rowOf(parent)).id}` }, { url: `remove ${url("a")}` }, { url: `[A](${url("a")})` }, { url: `${url("a")} (2026-01-02)` }, { path: "kb", key: "a|b" }, { path: "kb", key: "a]] [[ventes" }, { url: url("b") }, { path: "kb", key: "objet" }]
+    const content = JSON.stringify({ format: "oto-tree", version: 3, exported_at: "2026-12-30T00:00:00Z", source: { org: "source" }, roots: [{ path: "loin/kb", name: "kb" }], nodes: [node("kb"), node("kb/note", { sources })] })
+    const output = await importTree({ source_url: serve("formes.json", content, "application/json"), parent })
+    expect(await stored(`${parent}/kb/note`)).toEqual([url("b"), `${parent}/kb#objet`])
+    expect(output.data).toMatchObject({ refused: [], sources_left: [{ path: `${parent}/kb/note`, count: 7 }] })
+  })
+
   it("should show no entry in the journal, whatever the door, read or not", async () => {
     const parent = await arrival()
     const MARK = "MOTCITE"
@@ -343,7 +383,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     // Une ligne que l'en-tête n'admet pas : il reste au corps, comme avant, et ne donne pas le résumé de la page.
     const unread = `---\nsources:\n${entries.map((entry) => `  - ${entry}`).join("\n")}\nligne libre\n---\n\nLisible.`
     expect(await byScreen(read, `${parent}/lu`)).toMatchObject({ sourcesLaissees: 2 })
-    expect(await byScreen(unread, `${parent}/non_lu`)).toMatchObject({ sourcesLaissees: 1 })
+    expect(await byScreen(unread, `${parent}/non_lu`)).toMatchObject({ sourcesLaissees: 0, enTeteGarde: true })
     expect((await rowOf(`${parent}/non_lu`)).summary).toBe("Lisible.")
     expect((await bodyOf(`${parent}/non_lu`)).join("\n")).toContain("Lisible.")
 

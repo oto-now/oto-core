@@ -180,8 +180,14 @@ export function readSourceList(lines: readonly string[]): SourceList | null {
 /** Le refus de deux clés `sources:`, dans un en-tête ou dans deux opérations d'un même appel. */
 export const ONE_LIST = "Give one sources: key per write, with every source under it."
 
-/** Les sources d'un fichier importé : ses entrées lisibles, et le nombre de celles qui ne se lisent pas, laissées. */
-export type FileSources = { entries: SourceEntry[]; left: number }
+/**
+ * Les sources d'un fichier importé : ses entrées lisibles, et le nombre de celles qui ne se lisent pas, laissées. `unread` :
+ * l'en-tête entier ne se lit pas et reste dans le texte de la page ; rien n'en est laissé, rien ne se compte.
+ */
+export type FileSources = { entries: SourceEntry[]; left: number; unread?: true }
+
+/** Ce que `upload.link` et `node.import_tree` disent d'un en-tête `unread`, après le chemin de sa page. */
+export const UNREAD_IN_TEXT = "its front matter could not be read and stays in the text of the page"
 
 /** Où finit une valeur entre guillemets ouverte à `at`, échappements compris ; -1 si rien ne la ferme. */
 function quotedEnd(text: string, at: number): number {
@@ -249,11 +255,11 @@ function itemsOf(value: string, below: readonly string[]): string[][] {
 
 /**
  * La clé `sources:` d'un fichier importé, lue en mode tolérant : ce que `readSourceList` refuserait est laissé et compté (ce
- * qu'il lit se lit pareil), la clé d'un autre outil pouvant dire autre chose. Un en-tête qui ne se lit pas compte pour un. `null` sans la clé.
+ * qu'il lit se lit pareil), la clé d'un autre outil pouvant dire autre chose. `null` sans la clé.
  */
 export function readFileSources(lines: readonly string[]): FileSources | null {
   const front = splitFrontmatter(lines)
-  if (!front) return unreadHeaderEnd(lines) === null ? null : { entries: [], left: 1 }
+  if (!front) return unreadHeaderEnd(lines) === null ? null : { entries: [], left: 0, unread: true }
   const strict = readSourceList(lines)
   if (strict && "entries" in strict) return { entries: strict.entries, left: 0 }
   const lists = frontmatterRanges(lines, front, SOURCES_KEY).map(({ at, end }) => {
@@ -267,6 +273,14 @@ export function readFileSources(lines: readonly string[]): FileSources | null {
   const read = lists.length > 1 || lists[0].value !== "" ? [] : items.map((item) => (item.length === 1 && /^-[ \t]/.test(item[0]) ? readSource(unquoted(item[0].slice(1))) : UNREADABLE))
   const entries = read.flatMap((entry) => ("problem" in entry ? [] : [entry]))
   return { entries, left: items.length - entries.length }
+}
+
+/** Une source sans libellé ni date dont la cible se relit telle quelle, une fois écrite ; sinon `null`. */
+export function readTarget(target: SourceTarget): SourceTarget | null {
+  const read = readSource(renderSource({ target, label: null, date: null }))
+  if ("problem" in read || read.remove || read.label !== null || read.date !== null || read.target.kind !== target.kind) return null
+  const same = target.kind !== "page" || (read.target.kind === "page" && read.target.path === target.path && read.target.key === target.key)
+  return same ? read.target : null
 }
 
 /** Des sources en lignes d'un en-tête, celles que `readSourceList` relit. */

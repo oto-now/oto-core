@@ -152,9 +152,12 @@ describe("the sources: key of an imported file", () => {
     ["keys that hold addresses", "---\nsources:\n  web:\n  - https://example.com/a\n  - https://example.com/b\n---", 1],
     ["a text over several lines", "---\nsources: |\n  Voir\n  - https://example.com/a\n---", 1],
     ["the key twice", "---\nsources:\n  - https://example.com/a\nsources:\n  - https://example.com/b\n---", 2],
-    ["a header that cannot be read", "---\nsources:\n  - https://example.com/a\nCorps sans fin d'en-tête", 1],
   ])("should leave and count %s", (_what, text, left) => {
     expect(fileOf(text)).toEqual({ entries: [], left })
+  })
+
+  it("should count nothing for a header that cannot be read, and say so", () => {
+    expect(fileOf("---\nsources:\n  - https://example.com/a\nCorps sans fin d'en-tête")).toEqual({ entries: [], left: 0, unread: true })
   })
 
   it("should keep what a write would read, and skip a comment", () => {

@@ -11,7 +11,7 @@ import {
   type WriteOpBody,
 } from "../schemas"
 import { fileSizeText } from "../schemas/files"
-import { sourcesOp } from "../schemas/sources"
+import { sourcesOp, UNREAD_IN_TEXT } from "../schemas/sources"
 import { ACCESS_LEVELS, requireNodeLevel } from "./access"
 import type { PlatformDb } from "./db"
 import { inTransaction, isPlatformError, PlatformError } from "./errors"
@@ -247,7 +247,7 @@ async function writeMarkdown(db: PlatformDb, identity: Identity, ticket: UploadT
       : { path: ticket.path, base_revision: ticket.baseRevision, ops, ...publishOf(ticket) }
   const written = writtenOf(await write(db, identity, body, origin), ticket.path)
   const left = (page.sources?.left ?? 0) + (written.sources_left ?? 0)
-  return { ...written, ...(left > 0 ? { sources_left: left } : {}) }
+  return { ...written, ...(left > 0 ? { sources_left: left } : {}), ...(page.sources?.unread ? { front_matter_unread: true as const } : {}) }
 }
 
 /**
@@ -289,6 +289,7 @@ function resultText(done: UploadDone, kind: UploadKind): string {
     ...(done.file ? [`File ${done.file.name} (${fileSizeText(done.file.size)}) attached at the end of the page.`] : []),
     ...(done.kept_as_text ? [`${done.kept_as_text} ${done.kept_as_text === 1 ? "element" : "elements"} kept as text.`] : []),
     ...(done.sources_left ? [`${done.sources_left} ${done.sources_left === 1 ? "entry" : "entries"} of sources: left out.`] : []),
+    ...(done.front_matter_unread ? [`${done.path}: ${UNREAD_IN_TEXT}.`] : []),
     ...(rows ? [`${rows.created} row(s) created, ${rows.updated} updated, ${rows.unchanged} unchanged.`] : []),
   ].join("\n")
 }

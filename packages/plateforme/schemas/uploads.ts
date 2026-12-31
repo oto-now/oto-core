@@ -94,6 +94,8 @@ export type UploadDone = {
   kept_as_text?: number
   /** Les entrées de la clé `sources:` d'un `.md` laissées, un nombre ; absent sans elles. */
   sources_left?: number
+  /** L'en-tête d'un `.md` ne se lit pas : il reste dans le texte de la page ; absent sinon. */
+  front_matter_unread?: true
   file?: { id: string; name: string; size: number }
   rows?: { created: number; updated: number; unchanged: number }
 }

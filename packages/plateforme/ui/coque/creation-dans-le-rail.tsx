@@ -190,7 +190,7 @@ export function useMenuDeCreation(prefixe: string, pris: ReadonlySet<string>, mo
     setImportation(null)
     const adresse = `${prefixe}${fait.chemin}`
     const laissees = fait.sourcesLaissees ?? 0
-    const texte = [...(fait.conserves > 0 ? [IMPORT.conserves(fait.conserves)] : []), ...(laissees > 0 ? [IMPORT.sourcesLaissees(laissees)] : [])].join(", ")
+    const texte = [...(fait.conserves > 0 ? [IMPORT.conserves(fait.conserves)] : []), ...(laissees > 0 ? [IMPORT.sourcesLaissees(laissees)] : []), ...(fait.enTeteGarde ? [IMPORT.enTeteGarde] : [])].join(", ")
     setConserves(texte === "" ? null : { adresse, texte, vue: courante })
     naviguer(adresse)
     rafraichir()

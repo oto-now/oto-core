@@ -10,7 +10,7 @@
 // l'arrivée (un Contexte, un chemin pris ou réservé) fait placer le nœud au premier chemin libre, ses enfants le suivant.
 // Sans lui, une base de connaissances se recopierait page par page par l'assistant, et un tableau y perdrait son schéma et
 // ses preuves.
-import { sourcesOp } from "../../schemas/sources"
+import { sourcesOp, UNREAD_IN_TEXT } from "../../schemas/sources"
 import type { TableHeader } from "../../schemas/tables"
 import type { TreeCollision, TreeImportArgs } from "../../schemas/tree-transfer"
 import type { FunctionContext } from "../catalog/define"
@@ -135,6 +135,16 @@ async function reserve(run: Run, node: PlanNode): Promise<void> {
   }
 }
 
+/** Au-delà, le rapport ne nomme plus les pages qui gardent leur en-tête. */
+const UNREAD_MAX = 20
+const MORE_UNREAD = `More pages than the ${UNREAD_MAX} above: ${UNREAD_IN_TEXT}.`
+
+/** Une page dont l'en-tête ne se lit pas le garde dans son texte : dit au rapport. */
+function noteUnread({ report: { notes } }: Run, path: string): void {
+  if (notes.filter((note) => note.endsWith(`: ${UNREAD_IN_TEXT}.`)).length < UNREAD_MAX) notes.push(`${path}: ${UNREAD_IN_TEXT}.`)
+  else if (!notes.includes(MORE_UNREAD)) notes.push(MORE_UNREAD)
+}
+
 /** Les sources d'une page que l'import a laissées, comptées au rapport. */
 function leaveSources(run: Run, path: string, count: number): void {
   if (count > 0) run.report.sourcesLeft.push({ path, count })
@@ -170,6 +180,7 @@ async function writeBody(run: Run, node: PlanNode, destination: string, target: 
   const write = async (body: Record<string, unknown>) => {
     const { data } = await writeNodeLazily(db, identity, body, origin)
     leaveSources(run, destination, (sources?.left ?? 0) + Number(data?.sources_left ?? 0))
+    if (node.sources?.unread) noteUnread(run, destination)
   }
   try {
     await write(input)
