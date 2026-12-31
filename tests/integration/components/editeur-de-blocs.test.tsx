@@ -713,6 +713,47 @@ describe("EditeurDeBlocs, glisser-déposer (E05-S10, AC-a3)", () => {
       fireEvent.pointerUp(zone, { clientX: 300, clientY: 70, pointerId: 1 })
     })
 
+    it.each([
+      [
+        "⌥↓",
+        "Avant",
+        () => {
+          const avant = ouvrirLeChamp("Modifier ce texte — Avant")
+          return () => fireEvent.keyDown(avant, { key: "ArrowDown", altKey: true })
+        },
+      ],
+      ["« Descendre »", "Avant", () => () => choisir("Avant", /^Descendre/)],
+      [
+        "Retour arrière at the start of the heading after it",
+        "DedansSuite",
+        () => {
+          const suite = ouvrirLeChamp("Modifier ce titre — Suite")
+          suite.setSelectionRange(0, 0)
+          return () => fireEvent.keyDown(suite, { key: "Backspace" })
+        },
+      ],
+    ])("should open the folded section that %s leads into, then put the focus there", async (_, mots, preparer) => {
+      monter({ blocs: [AVANT, PARTIE, DEDANS, SUITE] })
+      fireEvent.click(bouton("Replier la section — Partie"))
+      const geste = preparer()
+      // jsdom laisse le focus à un champ caché, qu'un navigateur lui retire : on lit où il est posé, rangée montrée ou non.
+      const poses: { rangee: HTMLElement | null; montree: boolean }[] = []
+      const focus = HTMLElement.prototype.focus
+      vi.spyOn(HTMLElement.prototype, "focus").mockImplementation(function (this: HTMLElement) {
+        const rangee = this.closest<HTMLElement>("[data-cle]")
+        poses.push({ rangee, montree: rangee !== null && !rangee.hidden })
+        focus.call(this)
+      })
+      geste()
+      expect(bouton("Replier la section — Partie")).toHaveAttribute("aria-expanded", "true")
+      await unTour()
+      const derniere = poses.at(-1)
+      expect(derniere?.montree).toBe(true)
+      expect(derniere?.rangee).toBe(document.activeElement?.closest("[data-cle]"))
+      expect(derniere?.rangee?.querySelector("[data-champ]")).toHaveTextContent(mots)
+      window.localStorage.clear()
+    })
+
     it("should pass a folded section whole: a block dragged up over it lands before its heading", () => {
       Object.assign(window, { PointerEvent: PointerEventDeTest })
       monter({ blocs: [AVANT, PARTIE, DEDANS, SUITE] })

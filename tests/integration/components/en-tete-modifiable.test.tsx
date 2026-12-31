@@ -121,6 +121,27 @@ describe("titre et résumé en place (AC-a1 ; AC16 d'E05-S02)", () => {
     expect(api.envoyes[2]).toMatchObject({ draft_stamp: "2026-09-24T10:45:00.000000+00:00", title: "Titre commun" })
     expect(champTitre()).toHaveValue("Titre commun")
   })
+
+  // La relecture du titre parti avant n'arrive qu'après : elle ne doit pas écraser celui retapé depuis.
+  it.each([
+    ["before the refusal", true],
+    ["after the refusal", false],
+  ])("should send again a title put back to its former value and refused, the reread of the title sent before landing %s", async (_, avant) => {
+    const { relire } = monter()
+    const apres = { titre: "Titre B", tampon: "2026-09-24T10:30:00.000000+00:00" }
+    ecrire(champTitre(), "Titre B")
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
+    api.refuser("stale_revision", 409)
+    ecrire(champTitre(), "Modèle de relance")
+    if (avant) relire(apres)
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(2))
+    relire(avant ? { ...apres, tampon: "2026-09-24T10:45:00.000000+00:00" } : apres)
+
+    await waitFor(() => expect(api.envoyes).toHaveLength(3))
+    expect(api.envoyes[2]).toMatchObject({ title: "Modèle de relance" })
+    expect(champTitre()).toHaveValue("Modèle de relance")
+    expect(screen.queryByRole("alert")).toBeNull()
+  })
 })
 
 function LienDeTest({ children, ...props }: { href: string; className?: string; children: ReactNode }) {
