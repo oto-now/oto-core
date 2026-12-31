@@ -5,7 +5,7 @@
 // un tiroir, ouvert par l'adresse (`detail-du-connecteur.tsx`) ; « Ajouter un connecteur » (`ajout-d-un-connecteur.tsx`) ;
 // l'issue du retour d'un consentement ; les sièges des services payés par l'application (`sieges-du-connecteur.tsx`) ;
 // pour un administrateur, l'application OAuth des connecteurs privés où chacun connecte son compte
-// (`application-du-connecteur.tsx`).
+// (`application-du-connecteur.tsx`) et celle de l'organisation chez un tiers (`application-de-l-organisation.tsx`).
 // Sans connecteur, un état vide qui apprend à s'en servir : trois étapes, un mur de logos, le même pour un
 // administrateur. La gouvernance d'un administrateur est un geste sur l'outil, là où il apparaît : bloquer ou débloquer
 // un outil pour toute l'organisation, dans le catalogue de l'ajout et dans le détail. Server Component : il calcule les
@@ -16,7 +16,7 @@
 // § Écran Connecteurs). L'écran masque un geste, le service le décide.
 import type { ReactNode } from "react"
 import { Plug } from "@phosphor-icons/react/dist/ssr/Plug"
-import type { AccountOwnerChoices, AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector, OrgConnectorApplication, OrgConnectorSeats, OrgLimitsView, PrivateConnectorSummary, UnsharedAccountView } from "../../../schemas"
+import type { AccountOwnerChoices, AccountView, ConnectorAccountForm, DeactivationImpact, OrgConnector, OrgConnectorApplication, OrgConnectorSeats, OrgLimitsView, OrgOauthApplication, PrivateConnectorSummary, UnsharedAccountView } from "../../../schemas"
 import type { Resultat } from "../../api/resultat"
 import { ErreurDeLecture } from "../../components/erreur-de-lecture"
 import { Island, IslandBody } from "../../ds/react/island"
@@ -25,7 +25,7 @@ import { Skeleton } from "../../ds/react/skeleton"
 import type { SujetsDeRegle } from "../../equipes/types"
 import { EnTeteDAdministration } from "../en-tete"
 import type { FilDeLEcran, LienDeLAdministration } from "../types"
-import { ApplicationDuConnecteur } from "./application-du-connecteur"
+import { Applications } from "./applications-oauth"
 import { AjoutDUnConnecteur } from "./ajout-d-un-connecteur"
 import { outilsAAjouter, type CompteExistant, type MonConnecteur } from "./catalogue-des-connecteurs"
 import { ComptesJamaisPartages } from "./comptes-jamais-partages"
@@ -74,6 +74,11 @@ export type DonneesDesConnecteurs = {
    * non : vide pour qui n'administre pas. Absente : aucun îlot, et personne ne peut l'enregistrer.
    */
   applications?: OrgConnectorApplication[]
+  /**
+   * L'application OAuth de l'organisation chez chaque tiers où elle en a une, ou où un connecteur lui est ouvert par la
+   * sienne (`orgOauthApplications`) : vide pour qui n'administre pas. Absente : aucun îlot.
+   */
+  applicationsDeLOrganisation?: OrgOauthApplication[]
   /**
    * Pour qui administre : les comptes des autres pour les connecteurs dont les comptes ne se partagent jamais
    * (`listUnsharedAccounts`), qu'il voit et débranche. Absents, ou vides : pas de bloc.
@@ -339,11 +344,6 @@ function Sieges({ donnees, moi }: { donnees: DonneesDesConnecteurs; moi: string 
     .map((sieges) => <SiegesDuConnecteur key={sieges.connecteur} {...sieges} />)
 }
 
-/** L'application OAuth de chaque connecteur privé où chacun connecte son compte, même sans aucun compte encore. */
-function Applications({ donnees }: { donnees: DonneesDesConnecteurs }) {
-  return (donnees.applications ?? []).map((application) => <ApplicationDuConnecteur key={application.connector} application={application} />)
-}
-
 /** Les comptes jamais partagés des autres, pour qui administre ; rien sans aucun. */
 function JamaisPartages({ donnees }: { donnees: DonneesDesConnecteurs }) {
   const comptes = (donnees.jamaisPartages ?? []).map((compte) => ({ ...compte, outil: donnees.connectors.find((candidat) => candidat.connector === compte.connector)?.label ?? compte.connector }))
@@ -378,7 +378,7 @@ export function EcranConnecteurs({ resultat, moi, vue, Lien, ici, consentement }
           <Liste donnees={lu} moi={moi} vue={vue} ici={ici} />
           <Sieges donnees={lu} moi={moi} />
           <JamaisPartages donnees={lu} />
-          <Applications donnees={lu} />
+          <Applications organisation={lu.applicationsDeLOrganisation} privees={lu.applications} formulaires={lu.formulaires} />
           {(lu.personnalises ?? []).length > 0 && <ConnecteursPersonnalises connecteurs={lu.personnalises ?? []} />}
           <Detail donnees={lu} moi={moi} vue={vue} ici={ici} />
         </div>

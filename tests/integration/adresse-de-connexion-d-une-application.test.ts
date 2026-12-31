@@ -5,13 +5,14 @@
 // l'organisation du tiers retenue au premier compte ; ce qu'exige un changement d'adresse. Le tiers est simulé derrière le
 // vrai transport gardé, sans réseau.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
+import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import { orgOauthApplications, removeOrgOauthApplication } from "@otomata_tech/oto_platform/server"
 import { connectorForms } from "../../packages/plateforme/server/connectors/account-secret"
 import { declaredConnector } from "../../packages/plateforme/server/catalog/connector-source"
 import { openConnector } from "../../packages/plateforme/server/connectors/opening-changes"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { runJobs } from "../../packages/plateforme/server/jobs/runner"
-import { ACME, ADDRESSED, addressedSetup, clientOf, hostOf, pathOf, SANDBOX, type AddressedOrganisation, type AddressedSetup } from "../helpers/application-adressee"
+import { ACME, ADDRESSED, ADDRESSED_BOUND_TO, addressedSetup, clientOf, hostOf, pathOf, SANDBOX, type AddressedOrganisation, type AddressedSetup } from "../helpers/application-adressee"
 import type { Client } from "../helpers/application-d-une-organisation"
 import { ACCEPTED_ADDRESSES, REFUSED_ADDRESSES } from "../helpers/login-host-cases"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
@@ -73,6 +74,40 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
 
   const paths = () => net.wire.requests.map(pathOf)
   const hosts = () => [...new Set(net.wire.requests.map(hostOf))]
+
+  it("should register and remove it by the route of the screen, the journal keeping the third party alone, and refuse a member", async () => {
+    const path = `admin/oauth-applications/${ADDRESSED}`
+    const send = async (person: typeof here.ada, method: string, body?: unknown) => {
+      const request = new Request(`https://${person.host}/api/platform/${path}`, {
+        method,
+        headers: { origin: `https://${person.host}`, "x-forwarded-proto": "https", "content-type": "application/json" },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      })
+      const response = await handlePlateforme(request, { accessToken: person.token, host: person.host, verifyToken: my.verifyToken, defer: (task) => void deferred.push(task()) })
+      return { status: response.status, text: await response.text() }
+    }
+    const deferred: Promise<void>[] = []
+    const next = clientOf("200")
+    const body = { client_id: next.clientId, client_secret: next.clientSecret, bound_to: ADDRESSED_BOUND_TO, address: SANDBOX }
+
+    for (const [method, given] of [["POST", body], ["DELETE", undefined]] as const) {
+      const refused = await send(here.lea, method, given)
+      expect([refused.status, refused.text.includes(next.clientSecret)]).toEqual([403, false])
+    }
+    const posted = await send(here.ada, "POST", body)
+    expect([posted.status, JSON.parse(posted.text).data.application]).toEqual([200, expect.objectContaining({ provider: ADDRESSED, state: "ready", clientId: next.clientId, sentTo: [new URL(SANDBOX).host] })])
+    expect(posted.text).not.toContain(next.clientSecret)
+    const removed = await send(here.ada, "DELETE")
+    expect([removed.status, JSON.parse(removed.text).data.application]).toEqual([200, expect.objectContaining({ state: "missing", clientId: null })])
+
+    await Promise.all(deferred)
+    const lines = JSON.stringify(await my.admin`select to_jsonb(j) as line from platform.journal j where org_id = ${here.ada.identity.org.id} and tool like '%oauth-applications%'`)
+    expect(lines).toContain(ADDRESSED)
+    for (const value of [next.clientId, next.clientSecret, SANDBOX]) {
+      expect(lines).not.toContain(value)
+      expect(spied.logged()).not.toContain(value)
+    }
+  })
 
   it("should send the client, the code and the tokens to the application's host only, by the guarded transport", async () => {
     const { url } = await my.start(here.lea)

@@ -92,7 +92,10 @@ export const REFUS_DES_SIEGES: MessagesDuGeste = {
   forbidden: "Seul un administrateur de l'organisation attribue ou retire un siège.",
 }
 
-/** Le titre de l'îlot où un administrateur enregistre l'application OAuth d'un connecteur privé. */
+/** L'état d'une application OAuth, privée ou de l'organisation, en un mot. */
+export const MOT_DE_L_ETAT: Readonly<Record<"missing" | "stale" | "ready" | "unused", string>> = { missing: "À enregistrer", stale: "À ressaisir", ready: "Enregistrée", unused: "Inutilisée" }
+
+/** Le titre de l'îlot où un administrateur enregistre une application OAuth, d'un connecteur privé ou chez un tiers. */
 export const titreDeLApplication = (outil: string) => `Application OAuth de ${outil}`
 
 /**
@@ -127,6 +130,48 @@ export const REFUS_DU_RETRAIT_DE_L_APPLICATION: MessagesDuGeste = {
   forbidden: RESERVE_DE_L_APPLICATION,
   not_found: "Cette application est déjà retirée.",
   invalid_arguments: "Cet outil ne se connecte plus de cette façon. Rechargez la page.",
+}
+
+const RESERVE_DE_L_ORGANISATION = "Seul un administrateur de l'organisation, hors de l'équipe plateforme, enregistre ou retire cette application."
+const APPLICATION_TENUE =
+  "Rien n'a changé : des comptes dépendent encore de cette application ({nombre} comptes ou autorisations). Chaque personne concernée déconnecte le sien sur cet écran, puis recommencez. Une ancienne autorisation que le service n'a pas confirmé avoir retirée compte aussi, sept jours au plus."
+
+/**
+ * Ce que l'enregistrement et le retrait de l'application OAuth de l'organisation chez un tiers disent de leurs refus
+ * (`setOrgOauthApplication`, `removeOrgOauthApplication`).
+ */
+const REFUS_DE_L_APPLICATION_D_ORGANISATION: MessagesDuGeste = {
+  organisation_administrator_required: RESERVE_DE_L_ORGANISATION,
+  client_id: "Cet identifiant n'a pas la forme d'un identifiant d'application de ce service. Copiez-le depuis l'application créée chez lui.",
+  host_application: "Cet identifiant est celui de l'application de la plateforme. Créez une application dans un projet de votre organisation, et saisissez la sienne.",
+  application_in_use: APPLICATION_TENUE,
+  not_enabled: "Aucun connecteur n'est ouvert à votre organisation par sa propre application. Demandez-le à qui gère la plateforme.",
+  not_found: "Ce service n'est plus proposé sur cette plateforme. Rechargez la page.",
+  invalid_arguments: "L'identifiant ou le secret n'est pas valide. Vérifiez-les.",
+}
+export const REFUS_DU_RETRAIT_DE_L_APPLICATION_D_ORGANISATION: MessagesDuGeste = {
+  organisation_administrator_required: RESERVE_DE_L_ORGANISATION,
+  application_in_use: APPLICATION_TENUE,
+  not_found: "Cette application est déjà retirée.",
+}
+
+/** La règle d'une adresse de connexion, dite quand le service la refuse, sans répéter la valeur saisie. */
+const ADRESSE_REFUSEE = "Cette adresse n'est pas admise. Elle commence par https://, puis le nom d'hôte propre à votre organisation chez ce service, sans rien après."
+
+/** Le refus d'une saisie, et le champ sous lequel le dire. */
+export function refusDeLApplicationDOrganisation(erreur: ErreurPlateforme): { champ?: "address"; message: string } {
+  if (erreur.raison === "address") return { champ: "address", message: ADRESSE_REFUSEE }
+  const message = messageDErreur(erreur, REFUS_DE_L_APPLICATION_D_ORGANISATION)
+  const noms = erreur.raison === "organisation_administrator_required" ? administrateurs(erreur.details) : ""
+  return { message: noms ? `${message} Demandez-le à l'un d'eux${noms}.` : message }
+}
+
+/** « La connexion n'est pas prête », avec les administrateurs à qui le demander quand le refus les nomme. */
+export function applicationARenseigner(erreur: ErreurPlateforme): string | null {
+  if (erreur.raison !== "application_missing" && erreur.raison !== "application_stale") return null
+  const noms = administrateurs(erreur.details)
+  const phrase = connexionEnAttente(erreur.raison === "application_missing" ? "missing" : "stale")
+  return noms ? `${phrase} Demandez-le à l'un d'eux${noms}.` : phrase
 }
 
 /** Un nom déjà porté par un connecteur du même propriétaire. */

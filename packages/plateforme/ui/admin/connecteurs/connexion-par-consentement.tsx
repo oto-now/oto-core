@@ -13,7 +13,7 @@ import type { AgreementAcceptance } from "../../../schemas"
 import { messageDErreur, type MessagesDuGeste } from "../../api/messages"
 import { Icon } from "../../ds/react/icon"
 import { Alert, Button } from "../../ds/react/primitives"
-import { APPLICATION_EN_ATTENTE, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, pageDuTexte, refusDuConnecteur, SANS_SIEGE, SERVICE_NON_OUVERT, siegeAPrendre, siegeRequis } from "./refus-des-connecteurs"
+import { APPLICATION_EN_ATTENTE, applicationARenseigner, CONNEXION_NON_CONFIGUREE, ECHEC_DU_TIERS, pageDuTexte, refusDuConnecteur, SANS_SIEGE, SERVICE_NON_OUVERT, siegeAPrendre, siegeRequis } from "./refus-des-connecteurs"
 
 /**
  * Ce que le départ dit de ses refus nommés (`startConnectorConsent`, `startHostedLink`) : l'hôte qui ne donne pas sa clé
@@ -32,12 +32,12 @@ const PROPRES_DU_DEPART: MessagesDuGeste = {
 
 /**
  * La phrase d'un refus du départ : l'outil bloqué par un administrateur se dit comme ailleurs dans l'écran Connecteurs ;
- * le siège manquant nomme les administrateurs du refus.
+ * le siège manquant et l'application OAuth absente nomment les administrateurs du refus.
  */
 function refusDuDepart(erreur: ErreurPlateforme, siegesIci: string | undefined): string {
   if (erreur.code === "not_enabled" && erreur.raison === "closed") return refusDuConnecteur(erreur)
   if (erreur.code === "forbidden" && erreur.raison === "seat_required") return siegesIci ? siegeAPrendre(siegesIci) : siegeRequis(erreur.details)
-  return messageDErreur(erreur, PROPRES_DU_DEPART)
+  return applicationARenseigner(erreur) ?? messageDErreur(erreur, PROPRES_DU_DEPART)
 }
 
 type ConnexionProps = {

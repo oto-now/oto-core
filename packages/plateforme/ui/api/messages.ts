@@ -47,7 +47,7 @@ const INTERBLOCAGE = "Une autre modification a eu lieu au même moment. Rien n'a
 /**
  * Les phrases propres à un geste, par raison ou par code : elles nomment ce que la table ne connaît
  * pas (l'organisation, la personne) et l'emportent sur elle. `{objets}` y est remplacé par ce que le
- * refus dit bloquer (AC14).
+ * refus dit bloquer (AC14), `{nombre}` par le compte qu'il porte (`details.count`).
  */
 export type MessagesDuGeste = Readonly<Record<string, string>>
 
@@ -92,5 +92,6 @@ export function messageDErreur(erreur: ErreurPlateforme, propres?: MessagesDuGes
     PAR_RAISON.get(`${erreur.code}/${erreur.raison ?? ""}`) ??
     PAR_CODE.get(erreur.code) ??
     "Une erreur est survenue. Réessayez."
-  return texte.replaceAll("{objets}", ceQuiBloque(erreur.details))
+  const nombre = erreur.details?.count
+  return texte.replaceAll("{objets}", ceQuiBloque(erreur.details)).replaceAll("{nombre}", typeof nombre === "number" ? String(nombre) : "plusieurs")
 }

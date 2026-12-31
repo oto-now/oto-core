@@ -11,6 +11,8 @@ type EtapesDeLApplicationProps = {
   adresse: string | null
   /** Où se saisissent l'identifiant et le secret : juste au-dessous, par le bouton de la fenêtre, ou plus tard sur l'écran. */
   ou: "ici" | "bouton" | "ecran"
+  /** Ce qui se saisit ici avec l'identifiant et le secret : l'adresse de connexion de l'organisation. */
+  avec?: string
 }
 
 const SUITE: Readonly<Record<EtapesDeLApplicationProps["ou"], string>> = {
@@ -19,7 +21,7 @@ const SUITE: Readonly<Record<EtapesDeLApplicationProps["ou"], string>> = {
   ecran: " Un administrateur de l'organisation le fait, dans le cadre « Application OAuth » de cet outil.",
 }
 
-export function EtapesDeLApplication({ outil, adresse, ou }: EtapesDeLApplicationProps) {
+export function EtapesDeLApplication({ outil, adresse, ou, avec }: EtapesDeLApplicationProps) {
   return (
     <ol aria-label={`Connecter ${outil}, dans l'ordre`} className="flex list-decimal flex-col gap-3 pl-5 text-sm text-ink">
       <li>
@@ -35,7 +37,7 @@ export function EtapesDeLApplication({ outil, adresse, ou }: EtapesDeLApplicatio
         </div>
       </li>
       <li>
-        <strong>{ou === "ici" ? "Ici, saisissez son identifiant et son secret." : "Sur l'écran Connecteurs, saisissez son identifiant et son secret."}</strong>
+        <strong>{ou === "ici" ? `Ici, saisissez ${avec ? `${avec}, ` : ""}son identifiant et son secret.` : "Sur l'écran Connecteurs, saisissez son identifiant et son secret."}</strong>
         {` ${outil} vous les donne une fois l'application créée.${SUITE[ou]}`}
       </li>
       <li>

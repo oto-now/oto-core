@@ -46,6 +46,10 @@ Chaque connecteur d'une famille a un seul accès `oauth2_user`, déclare `revoke
 - Le groupe de révocation n'est jamais saisi. Un identifiant qui n'a pas la forme du tiers est refusé, un identifiant du projet de l'hôte aussi : l'identifiant d'un client est public, et les deux groupes se confondraient.
 - Le secret seul se remplace à tout moment. Un autre client, ou le retrait, est refusé tant qu'un compte ou une autorisation à révoquer en dépend ; le refus donne leur nombre, sans les nommer. Un verrou partagé avec le rangement des comptes tient ce nombre juste.
 
+### L'écran
+
+L'écran Connecteurs porte, pour un administrateur, un îlot par tiers : l'état (à enregistrer, à ressaisir, enregistrée), les connecteurs concernés, les hôtes où part le secret, l'adresse de retour à copier, puis la saisie (`POST` et `DELETE admin/oauth-applications/<tiers>`). Chez un tiers où chaque organisation a son hôte, l'adresse de connexion se saisit avec l'identifiant et le secret. Un refus parce que des comptes en dépendent dit leur nombre et quoi faire. Un membre ne lit ni l'îlot ni l'adresse de retour ; au refus de sa connexion, il lit les administrateurs à qui demander. La forme de l'îlot et de la saisie est celle de l'application d'un connecteur privé (`ilot-d-application.tsx`).
+
 ### L'adresse de connexion
 
 Chez certains tiers, chaque organisation a son propre hôte (Salesforce : son My Domain). L'adresse de connexion appartient alors à l'application, pas au compte : un administrateur la saisit avec l'identifiant et le secret (`address`). Une seule par organisation : sa production ou un bac à sable, pas les deux. L'agent ne la donne ni ne la voit.
@@ -116,9 +120,9 @@ Lu le 28/12/2026 dans la documentation de Google (OAuth 2.0 ; aide de Google Clo
 
 ## Écart avec le code
 
-- Aucun écran : l'application se saisit par les services exportés de `/server` (`orgOauthApplications`, `setOrgOauthApplication`, `removeOrgOauthApplication`).
+- L'équipe plateforme, administratrice d'une organisation cliente, voit la saisie : le service la refuse à l'enregistrement, l'écran ne la masque pas.
 - Prévenir la personne d'une révocation abandonnée demande l'écran : le service et la ligne de journal existent, rien ne l'affiche.
-- L'écran de l'hôte qui saisit l'application dit lui-même qu'une adresse vaut pour toute l'organisation : `orgOauthApplications` en rend le libellé, le motif et la valeur (`login`).
+- Un hôte qui a son propre écran y dit lui-même qu'une adresse vaut pour toute l'organisation : `orgOauthApplications` en rend le libellé, le motif et la valeur (`login`).
 - Le nouvel essai passe par `runJobs`. Un hôte qui ne l'appelle pas (`backgroundRunner`) fait le premier essai, à la reconnexion, et aucun autre : l'autorisation reste inscrite, et retient l'application.
 
 ## Revenir à une version antérieure
@@ -135,4 +139,5 @@ La version d'avant ne connaît pas l'application d'une organisation : elle renou
 - 2026-12-28 : première rédaction, avec l'ouverture, l'application d'une organisation et la règle de prêt (migration `20261231090000`).
 - 2026-12-28 : une reconnexion par une autre application révoque l'ancienne autorisation, aussitôt ou plus tard ; refermer un connecteur peut révoquer ses comptes.
 - 2026-12-30 : pas de révocation par l'équipe plateforme pour un connecteur qui lui est fermé ; pas de sélecteur de fichiers pour un compte de l'application de l'organisation ; l'application saisie par un administrateur hors de l'équipe plateforme.
+- 2026-12-31 : la saisie à l'écran Connecteurs.
 - 2026-12-31 : l'adresse de connexion saisie avec l'application, chez un tiers où chaque organisation a son hôte (migration `20261231125000`).

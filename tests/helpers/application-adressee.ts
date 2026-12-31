@@ -108,6 +108,7 @@ export async function addressedSetup(wire: () => Wire) {
   return {
     NAME,
     admin,
+    verifyToken: fx.verifyToken,
     organisation,
     setApplication,
     start,
