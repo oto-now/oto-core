@@ -962,9 +962,10 @@ registerConnectors(definitions, {
   exports d'arborescence échus, ce qui demande à la clé de stockage le droit de lister. Un objet que le stockage
   refuse est nommé (code 1) et repris à la passe suivante ; sans la commande, il reste. Sans elle, un fichier échu ne quitte le stockage qu'à l'entrée en
   transit suivante de son organisation : un fichier jamais consommé y reste au plus 24 h plus la période de la tâche.
-  **Bucket versionné** : la migration `20261229101500` prépare un préfixe propre aux fichiers en transit, `transit/`, où
-  une règle d'expiration de 2 jours, anciennes versions comprises, les fera partir sans toucher aux autres fichiers.
-  Cette version le lit et n'y écrit pas encore : posez la règle avant celle qui y écrira.
+  **Bucket versionné** : les fichiers en transit s'écrivent sous un préfixe à eux, `transit/`. Posez-y une règle
+  d'expiration limitée à ce préfixe, **avant** cette version : objets courants à 2 jours, jamais 1, anciennes versions à
+  1 jour. Ils partent sans toucher aux autres fichiers. Après cette version, ne revenez pas à une version antérieure
+  à la migration `20261229101500` (paquet 3.6.0) : elle ne lit pas `transit/`.
 - **Email groupé des commentaires** : de votre tâche planifiée, chaque heure, sur la connexion du serveur :
   `pnpm exec oto-platform comments notify`, avec `PLATFORM_DATABASE_URL`, `PLATFORM_SMTP_URL` et
   `PLATFORM_MAIL_FROM` dans son environnement (rôle et compatibilité comme pour « Rétention »), dans les deux modes (Supabase et OIDC). Une personne reçoit au plus un
