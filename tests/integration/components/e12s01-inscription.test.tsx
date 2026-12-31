@@ -166,12 +166,39 @@ describe("FormulaireDInscription (AC-12)", () => {
     render(<FormulaireDInscription />)
     nomme("Atelier")
     expect(await screen.findByText("Votre organisation sera servie à atelier-2.oto.test.")).toBeInTheDocument()
+    expect(screen.getByText("L'adresse atelier.oto.test est déjà prise.")).toBeInTheDocument()
+    // Le préfixe change aussi ici : il se dit avec la valeur adoptée, sans champ.
+    expect(screen.getByText("Le préfixe des outils « atelier » est déjà pris : vos outils porteront « atelier2 ».")).toBeInTheDocument()
     expect(screen.getAllByRole("textbox")).toHaveLength(1)
     expect(screen.queryByRole("alert")).toBeNull()
 
     fireEvent.click(creer())
     await waitFor(() => expect(assign).toHaveBeenCalledWith("https://atelier-2.oto.test/"))
     expect(recus.at(-1)).toEqual({ name: "Atelier", org: "atelier-2", prefix: "atelier2", confirm: true })
+  })
+
+  it("should show the tool prefix adopted by the preview, and what it replaces", async () => {
+    const apercus = [pris({ field: "prefix", suggestion: { org: "atelier", prefix: "atelier2", host: "atelier.oto.test" } })]
+    api({ apercu: () => (apercus.shift() ?? apercuDe("atelier.oto.test"))() })
+    render(<FormulaireDInscription />)
+    nomme("Atelier")
+    expect(await screen.findByText("Le préfixe des outils « atelier » est déjà pris : vos outils porteront « atelier2 ».")).toBeInTheDocument()
+    expect(screen.queryByText(/L'adresse .* est déjà prise/)).toBeNull()
+    expect(screen.getAllByRole("textbox")).toHaveLength(1)
+  })
+
+  it("should give the focus back to the button after a refused creation", async () => {
+    api({ creations: [conflit] })
+    render(<FormulaireDInscription />)
+    nomme("Atelier")
+    creer().focus()
+    fireEvent.click(creer())
+    // Ce que fait le navigateur, et pas jsdom, d'un bouton devenu inerte : le focus tombe sur `<body>`.
+    const relais = document.body.appendChild(document.createElement("button"))
+    relais.focus()
+    relais.remove()
+    await screen.findByRole("alert")
+    await waitFor(() => expect(creer()).toHaveFocus())
   })
 
   it("should say what is taken at creation and the variant proposed, wait for another click, and drop the variant with the name", async () => {
@@ -201,11 +228,14 @@ describe("FormulaireDInscription (AC-12)", () => {
     // L'adresse refusée ne se promet plus.
     expect(screen.queryByText(/sera servie/)).toBeNull()
     expect(screen.getByLabelText("Adresse")).toHaveValue("atelier")
+    expect(screen.getByLabelText("Adresse")).toBeInvalid()
+    expect(screen.getByLabelText("Adresse")).toHaveAccessibleDescription("Déjà prise.")
     expect(screen.queryByLabelText("Préfixe des outils")).toBeNull()
 
     api({ apercu: apercuDe("atelier-nord.oto.test") })
     fireEvent.change(screen.getByLabelText("Adresse"), { target: { value: "atelier-nord" } })
     await screen.findByText("Votre organisation sera servie à atelier-nord.oto.test.")
+    expect(screen.getByLabelText("Adresse")).toBeValid()
     // Le préfixe, non touché, suit l'adresse saisie : un préfixe pris se libère du même geste.
     expect(recus.at(-1)).toEqual({ name: "Atelier", org: "atelier-nord", prefix: "ateliernord", confirm: false })
 
@@ -225,7 +255,8 @@ describe("FormulaireDInscription (AC-12)", () => {
     expect(screen.queryByLabelText("Adresse")).toBeNull()
     const prefixe = screen.getByLabelText("Préfixe des outils")
     expect(prefixe).toHaveValue("atelier")
-    expect(prefixe).toHaveAccessibleDescription("Le nom sous lequel vos assistants IA voient vos outils. Il ne changera plus.")
+    expect(prefixe).toBeInvalid()
+    expect(prefixe).toHaveAccessibleDescription("Déjà pris.")
     const repli = screen.getByText("Options avancées").closest("details")
     expect(repli).toContainElement(prefixe)
     expect(repli).toHaveAttribute("open")

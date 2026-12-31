@@ -20,6 +20,7 @@ import { appelerPlateforme, type ErreurPlateforme } from "../api/client"
 import { messageDErreur } from "../api/messages"
 import { IlotDAuthentification } from "../authentification/ilot-d-authentification"
 import { LIEN } from "../components/classes"
+import { useFocusRendu } from "../components/focus-rendu"
 import { RepliDiscret } from "../components/repli-discret"
 import { Checkbox } from "../ds/react/checkbox"
 import { Field, Input } from "../ds/react/forms"
@@ -94,6 +95,27 @@ function phraseDuConflit({ field, host }: SignupConflict, prefixe: string, varia
   return `${host ? `L'adresse ${host}` : "Cette adresse"} est déjà prise : ${variante ? "une adresse libre est proposée" : "choisissez-en une autre"}.`
 }
 
+/** La variante reprise, et ce qu'elle remplace : dit à l'aperçu, rien à l'envoi, dont le refus le dit déjà. */
+type Variante = NonNullable<SignupConflict["suggestion"]> & { dit?: { org?: string; prefix?: string } }
+
+/** Ce que l'aperçu remplace : l'adresse, le préfixe des outils, ou les deux, avec la valeur adoptée. */
+function varianteDite(saisi: SignupInput, libre: NonNullable<SignupConflict["suggestion"]>, host: string | undefined): Variante {
+  const org = libre.org === saisi.org ? undefined : `${host ? `L'adresse ${host}` : "Cette adresse"} est déjà prise.`
+  const prefix = libre.prefix === saisi.prefix ? undefined : `Le préfixe des outils « ${saisi.prefix} » est déjà pris : vos outils porteront « ${libre.prefix} ».`
+  return { ...libre, dit: { org, prefix } }
+}
+
+/** Ce qui est pris et remplacé, puis l'adresse servie ; une valeur reprise à la main ne s'annonce plus. */
+function AdresseServie({ variante, saisis, adresse }: { variante: Variante | null; saisis: { org: boolean; prefix: boolean }; adresse: string | null }) {
+  return (
+    <p aria-live="polite" className="text-sm text-ink">
+      {!saisis.org && variante?.dit?.org && <span>{variante.dit.org} </span>}
+      {adresse && <span>Votre organisation sera servie à {adresse}.</span>}
+      {!saisis.prefix && variante?.dit?.prefix && <span> {variante.dit.prefix}</span>}
+    </p>
+  )
+}
+
 /** Un refus dit en français ; le texte du contrôle d'abus de l'hôte, dans sa langue, tel quel. */
 function refusDit(erreur: ErreurPlateforme): string {
   const texteDeLHote = erreur.details?.text
@@ -101,24 +123,45 @@ function refusDit(erreur: ErreurPlateforme): string {
   return messageDErreur(erreur, MESSAGES)
 }
 
-type ChampProps = { valeur: string; onSaisie: (valeur: string) => void }
+type ChampProps = { valeur: string; erreur?: string; onSaisie: (valeur: string) => void }
 
-function ChampAdresse({ valeur, onSaisie, onSortie }: ChampProps & { onSortie: () => void }) {
+function ChampAdresse({ valeur, erreur, onSaisie, onSortie }: ChampProps & { onSortie: () => void }) {
   return (
-    <Field label="Adresse" hint="Lettres minuscules, chiffres et tirets.">
+    <Field label="Adresse" hint="Lettres minuscules, chiffres et tirets." error={erreur}>
       <Input type="text" autoComplete="off" value={valeur} maxLength={40} onChange={(e) => onSaisie(e.target.value.toLowerCase())} onBlur={onSortie} />
     </Field>
   )
 }
 
 /** Le préfixe, terme technique, sous un repli ; ouvert, puisqu'il ne se montre que s'il faut le choisir. */
-function ChampPrefixe({ valeur, onSaisie }: ChampProps) {
+function ChampPrefixe({ valeur, erreur, onSaisie }: ChampProps) {
   return (
     <RepliDiscret resume="Options avancées" ouvert>
-      <Field label="Préfixe des outils" hint="Le nom sous lequel vos assistants IA voient vos outils. Il ne changera plus.">
+      <Field label="Préfixe des outils" hint="Le nom sous lequel vos assistants IA voient vos outils. Il ne changera plus." error={erreur}>
         <Input type="text" autoComplete="off" value={valeur} maxLength={12} onChange={(e) => onSaisie(e.target.value.toLowerCase())} />
       </Field>
     </RepliDiscret>
+  )
+}
+
+type CaseDesConditionsProps = { conditions: NonNullable<FormulaireDInscriptionProps["conditions"]>; cochee: boolean; onChange: (cochee: boolean) => void }
+
+/** La case obligatoire des conditions de l'hôte, avec leur lien. */
+function CaseDesConditions({ conditions, cochee, onChange }: CaseDesConditionsProps) {
+  return (
+    <Checkbox
+      required
+      checked={cochee}
+      onChange={(e) => onChange(e.target.checked)}
+      label={
+        <>
+          {"J'accepte les "}
+          <a href={conditions.url} target="_blank" rel="noreferrer" className={LIEN}>
+            {conditions.libelle}
+          </a>
+        </>
+      }
+    />
   )
 }
 
@@ -137,11 +180,13 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
   const [erreur, setErreur] = useState<string | null>(null)
   const [envoi, setEnvoi] = useState(false)
   // La variante libre reprise à la place de ce que le nom donne ; elle part avec lui.
-  const [variante, setVariante] = useState<SignupConflict["suggestion"] | null>(null)
+  const [variante, setVariante] = useState<Variante | null>(null)
   const [rouvert, setRouvert] = useState<SignupConflict["field"] | null>(null)
   const [verdict, setVerdict] = useState<Verdict>(null)
-  // Un conflit dit par l'aperçu pendant que le nom se tape : le champ pris ne vient qu'à la sortie du nom.
-  const [conflitVu, setConflitVu] = useState<SignupConflict["field"] | null>(null)
+  // Le champ pris, sans variante : en erreur jusqu'à la prochaine saisie. Vu par l'aperçu pendant que le nom se tape, il
+  // ne vient qu'à la sortie du nom.
+  const [enCause, setEnCause] = useState<SignupConflict["field"] | null>(null)
+  const retenirLeFocus = useFocusRendu(envoi)
   const [creee, setCreee] = useState<string | null>(null)
   const nomActif = useRef(false)
   const minuterie = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
@@ -178,10 +223,10 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
           if (!conflit) return
           const libre = varianteARetenir(conflit, { org: slugSaisi, prefix: prefixeSaisi })
           setAdresse(libre?.host ?? null)
-          if (libre) return void setVariante(libre)
+          if (libre) return void setVariante(varianteDite(saisi, libre, conflit.host))
           setErreur(phraseDuConflit(conflit, saisi.prefix, null))
-          if (nomActif.current) setConflitVu(conflit.field)
-          else setRouvert(conflit.field)
+          setEnCause(conflit.field)
+          if (!nomActif.current) setRouvert(conflit.field)
           return
         }
         if (!reponse.data.created) setAdresse(reponse.data.addresses.hosts[0] ?? null)
@@ -200,13 +245,13 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
     setVariante(gardee)
     setAdresse(null)
     setErreur(null)
-    setConflitVu(null)
+    setEnCause(null)
   }
 
   function quitterLeNom() {
     nomActif.current = false
     setVerdict(verdictDuNom(nom))
-    if (conflitVu) setRouvert(conflitVu)
+    if (enCause) setRouvert(enCause)
   }
 
   /** Une adresse valide dont on ne tire aucun préfixe (toute en chiffres) : sans le demander, le bouton resterait bloqué. */
@@ -220,6 +265,7 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
     // L'envoi dépasse tout aperçu en attente ou en route.
     clearTimeout(minuterie.current)
     const rang = ++demande.current
+    retenirLeFocus()
     setEnvoi(true)
     setErreur(null)
     const reponse = await appelerPlateforme<Apercu | Creee>({ methode: "POST", ressource: "signup", corps: { ...saisie, confirm: true } })
@@ -232,7 +278,9 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
       const libre = varianteARetenir(conflit, { org: slugSaisi, prefix: prefixeSaisi })
       setAdresse(libre?.host ?? null)
       setErreur(phraseDuConflit(conflit, saisie.prefix, libre))
-      return void (libre ? setVariante(libre) : setRouvert(conflit.field))
+      if (libre) return void setVariante(libre)
+      setEnCause(conflit.field)
+      return void setRouvert(conflit.field)
     }
     const hote = reponse.data.created ? reponse.data.hosts[0] : undefined
     if (hote) setCreee(`${window.location.protocol}//${hote}/`)
@@ -268,29 +316,19 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
         </Field>
         {tropCourt && <p className="text-sm text-ink">{TROP_COURT}</p>}
         {inexploitable && !rouvert && <p className="text-sm text-ink">{A_CHOISIR}</p>}
-        {adresseMontree && <ChampAdresse valeur={slugVu} onSaisie={(valeur) => changer(() => setSlug(valeur))} onSortie={quitterLAdresse} />}
-        {prefixeMontre && <ChampPrefixe valeur={prefixeVu} onSaisie={(valeur) => changer(() => setPrefixe(valeur), variante)} />}
+        {adresseMontree && <ChampAdresse valeur={slugVu} erreur={enCause === "org" ? "Déjà prise." : undefined} onSaisie={(valeur) => changer(() => setSlug(valeur))} onSortie={quitterLAdresse} />}
+        {prefixeMontre && <ChampPrefixe valeur={prefixeVu} erreur={enCause === "prefix" ? "Déjà pris." : undefined} onSaisie={(valeur) => changer(() => setPrefixe(valeur), variante)} />}
         {conditions && (
-          <Checkbox
-            required
-            checked={acceptees}
-            onChange={(e) => {
-              setAcceptees(e.target.checked)
+          <CaseDesConditions
+            conditions={conditions}
+            cochee={acceptees}
+            onChange={(cochee) => {
+              setAcceptees(cochee)
               setErreur(null)
             }}
-            label={
-              <>
-                {"J'accepte les "}
-                <a href={conditions.url} target="_blank" rel="noreferrer" className={LIEN}>
-                  {conditions.libelle}
-                </a>
-              </>
-            }
           />
         )}
-        <p aria-live="polite" className="text-sm text-ink">
-          {adresse ? `Votre organisation sera servie à ${adresse}.` : ""}
-        </p>
+        <AdresseServie variante={variante} saisis={{ org: slugSaisi, prefix: prefixeSaisi }} adresse={adresse} />
         {erreur && (
           <p role="alert" className="text-sm text-ink">
             {erreur}
