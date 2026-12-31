@@ -213,7 +213,9 @@ async function addedByStaff(
   identity: Identity,
   context: { grants: GrantRow[]; directory: DirectoryEntry[]; people: Map<string, Person> },
 ): Promise<StaffAddedMemberView[]> {
-  const staff = new Set(context.grants.flatMap((grant) => (grant.granted_by ? [grant.user_id, grant.granted_by] : [grant.user_id])))
+  // L'équipe se reconnaît à ses accès et, pour qui a une place sans en avoir jamais tenu, à `staff_among_members`.
+  const seated = await sql<{ user_id: string }[]>`select s.user_id from platform.staff_among_members(${identity.org.id}) s(user_id)`
+  const staff = new Set([...seated.map((row) => row.user_id), ...context.grants.flatMap((grant) => (grant.granted_by ? [grant.user_id, grant.granted_by] : [grant.user_id]))])
   if (staff.size === 0) return []
   // La date d'entrée comme PostgREST l'écrivait (`to_json`) : les écrans la lisent en texte.
   const rows = await sql<{ invited_by: string | null; accepted_by: string | null; accepted_at: string | null }[]>`

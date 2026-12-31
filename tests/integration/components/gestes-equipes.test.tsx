@@ -842,7 +842,7 @@ describe("focus after a gesture that takes its trigger away (AC20, accessibility
   })
 })
 
-// E05-S13 (AC-5) : l'onglet est retiré de l'écran ; le panneau reste exporté (HN-E05S13-4), monté seul ici.
+// Le panneau exporté (HN-E05S13-4), monté seul ici ; dans l'écran, `ecran-equipes.test.tsx`.
 describe("platform access gesture (AC18)", () => {
   it("should revoke after a confirmation that names the person and the organisation, the focus then on the title of the accesses", async () => {
     fetchMock.mockResolvedValue(reponse(200, { data: { access: { alreadyRevoked: false } } }))
@@ -861,11 +861,11 @@ describe("platform access gesture (AC18)", () => {
     )
 
     fireEvent.click(screen.getByRole("button", { name: "Révoquer l'accès (Paul Staff)" }))
-    expect(screen.getByText("Révoquer l'accès de Paul Staff à Démo ? Il ne pourra plus agir sur Démo.")).toBeInTheDocument()
+    expect(screen.getByText("Révoquer l'accès de Paul Staff à Démo ? Cette personne n'y entrera plus par cet accès.")).toBeInTheDocument()
     fireEvent.click(screen.getByRole("button", { name: "Révoquer l'accès" }))
 
     await waitFor(() => expect(rafraichir).toHaveBeenCalledTimes(1))
     expect(envoi()).toEqual({ url: "/api/platform/platform-access/a1/revoke", methode: "POST", corps: {} })
-    expect(screen.getByRole("heading", { name: "Accès de l'équipe plateforme à Démo" })).toHaveFocus()
+    expect(screen.getByRole("heading", { name: "Accès de l'équipe Oto à Démo" })).toHaveFocus()
   })
 })
