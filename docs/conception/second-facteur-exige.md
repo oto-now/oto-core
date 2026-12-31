@@ -101,6 +101,8 @@ est réservée au rôle du serveur, qui seul a lu la preuve. Le changement et sa
 - Un retour au paquet précédent, même sur une seule instance, rouvre les organisations qui l'exigent. Avant : les relever
   (`platform.second_factor_orgs`) et prévenir leurs administrateurs ; ne pas dérouler le retour de la migration, qui les oublierait. De
   retour sur ce paquet partout, l'exigence s'applique de nouveau seule.
+- Une sauvegarde restaurée oublie l'exigence posée depuis : `erasures replay` nomme l'organisation, et le geste à faire avant de
+  rouvrir ([base et portabilité](base-et-portabilite.md), § Effacements gardés hors de la base).
 - Sans le claim, plus personne n'entre dans une organisation qui l'exige : fermé, jamais ouvert.
 - Le seul administrateur qui perd son second facteur le retrouve chez l'émetteur, jamais en levant l'exigence.
 

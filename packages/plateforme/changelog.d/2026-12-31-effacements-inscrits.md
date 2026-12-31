@@ -1,0 +1,4 @@
+### Hosts
+- Database: `20261231190000_platform_effacements.sql`, to apply before the new code, adds `platform.erasures`, where triggers record each erasure and access withdrawal (kind, technical ids, date), and `platform.empty_journal(org, before)`.
+- CLI: `oto-platform erasures send`, to schedule every few minutes with `PLATFORM_ERASURES_*` (a separate versioned bucket, a write-only key, a signing secret), stores that list outside the database. It is optional: without it the application does not change, and nothing can be redone after a restoration.
+- CLI: `journal purge` also drops every line of that list older than 120 days, stored or not, and tells apart how many were never stored. It needs the migration: on a database without it, it names what to do and exits 1, the earlier steps done.
