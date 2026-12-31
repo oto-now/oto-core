@@ -21,9 +21,9 @@ import { pathToFileURL } from "node:url"
 import { CHANGELOG, FRAGMENTS, lignesSousUnreleased } from "../changelog-version.mjs"
 
 const MANIFESTE = "packages/plateforme/package.json"
-const MIGRATIONS = "packages/plateforme/migrations"
+export const MIGRATIONS = "packages/plateforme/migrations"
 
-const git = (depot, args) => execFileSync("git", ["-C", depot, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
+export const git = (depot, args) => execFileSync("git", ["-C", depot, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim()
 
 const versionA = (depot, commit) => JSON.parse(git(depot, ["show", `${commit}:${MANIFESTE}`])).version
 

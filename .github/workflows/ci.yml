@@ -39,6 +39,13 @@ jobs:
       - name: Check migrations
         run: pnpm check:migrations
 
+      # La base se choisit par le nom de l'événement : `synchronize` d'une pull request porte aussi un `before`, l'ancienne
+      # tête de la branche.
+      - name: Added migrations come after the last one
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && format('{0}^1', github.sha) || github.event.before }}
+        run: node scripts/ci/migrations-posterieures.mjs --ref "$GITHUB_SHA" --base "$BASE"
+
       - name: Build
         run: pnpm build
 
