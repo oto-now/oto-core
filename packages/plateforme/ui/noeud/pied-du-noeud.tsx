@@ -1,5 +1,5 @@
 // Le pied d'un contenu (refonte #217, maquette validée) : sous un filet, trois colonnes sans repli, « Sous-pages · N »,
-// « Cité dans N contenus » et « Cite N contenus » (décision de JB du 27/11) ; chaque ligne est un lien précédé du glyphe de son genre (celui du rail), son nom
+// « Cité dans N contenus » et « Cite N contenus » (décision de JB du 27/11), et « Cité comme source par N contenus » entre elles quand il y en a ; chaque ligne est un lien précédé du glyphe de son genre (celui du rail), son nom
 // sur une ligne coupé par « … » et entier au survol ; cinq lignes, puis « Voir les N autres ». Une colonne vide n'est
 // pas rendue, un pied sans colonne n'a pas de filet. Un Contexte pose après elles « Ce que reçoit votre assistant »
 // (`apres`, décision de JB du 03/12/2026). Les colonnes s'empilent sur un téléphone. Server Component : « Sous-pages » est connu avec le nœud, les
@@ -23,22 +23,22 @@ export type LigneLiee = { chemin: string; nom: string; nature: NatureDeNoeud; hr
 type Navigation = { Lien: LienDeLHote; hrefDuChemin: (chemin: string) => string }
 
 /**
- * Les lignes de « Cité dans » et de « Cite » : un contenu rangé ailleurs mène à sa nouvelle place, comme un lien ordinaire,
+ * Les lignes de « Cité dans », de « Cité comme source par » et de « Cite » : un contenu rangé ailleurs mène à sa nouvelle place, comme un lien ordinaire,
  * sans mention (décision de JB du 03/12/2026) ; un Contexte sous son nom montré ; un contenu introuvable, par son chemin.
  */
 export function lignesDesLiens(liens: LiensDuNoeud, natures: ReadonlyMap<string, NatureDeNoeud>, contextes: NomsDesContextes, hrefDuChemin: (chemin: string) => string) {
-  const citeDans: LigneLiee[] = liens.citant.map((source) => ({
+  const ligneDuCitant = (source: LiensDuNoeud["citant"][number]): LigneLiee => ({
     chemin: source.chemin,
     nom: contextes.get(source.chemin) ?? source.titre,
     nature: natures.get(source.chemin) ?? "page",
     href: hrefDuChemin(source.chemin),
-  }))
+  })
   const cite: LigneLiee[] = liens.cites.map((lien) => {
     if (lien.etat === "missing") return { chemin: lien.chemin, nom: lien.chemin, nature: "page", href: null, note: ENCARTS.introuvable }
     const ici = lien.etat === "moved" && lien.vers ? lien.vers : lien.chemin
     return { chemin: lien.chemin, nom: contextes.get(ici) ?? lien.titre ?? lien.chemin, nature: natures.get(ici) ?? "page", href: hrefDuChemin(ici) }
   })
-  return { citeDans, cite }
+  return { citeDans: liens.citant.map(ligneDuCitant), citeCommeSource: liens.citantCommeSource.map(ligneDuCitant), cite }
 }
 
 /** Le nom d'une ligne : sur une ligne, coupé par « … », entier au survol et pour un lecteur d'écran. */
@@ -106,7 +106,7 @@ function Colonne({ titre, intitule, total, lignes, Lien }: ColonneProps) {
 
 type LiensDuPiedProps = Navigation & { lecture: Promise<Resultat<Record<string, unknown>>>; natures: ReadonlyMap<string, NatureDeNoeud>; contextes: NomsDesContextes; ici: string }
 
-/** « Cité dans » puis « Cite », lus après la page ; leur lecture en échec se dit à leur place, avec « Réessayer ». */
+/** « Cité dans », « Cité comme source par » puis « Cite », lus après la page ; leur lecture en échec se dit à leur place, avec « Réessayer ». */
 function LiensDuPied({ lecture, natures, contextes, Lien, hrefDuChemin, ici }: LiensDuPiedProps) {
   const lu = use(lecture)
   if (lu.error !== undefined) {
@@ -117,10 +117,17 @@ function LiensDuPied({ lecture, natures, contextes, Lien, hrefDuChemin, ici }: L
     )
   }
   const liens = liensDeLaLecture(lu.data)
-  const { citeDans, cite } = lignesDesLiens(liens, natures, contextes, hrefDuChemin)
+  const { citeDans, citeCommeSource, cite } = lignesDesLiens(liens, natures, contextes, hrefDuChemin)
   return (
     <>
       <Colonne titre={ENCARTS.citeDans} intitule={PIED.citeDansN(liens.totalCitant)} total={liens.totalCitant} lignes={citeDans} Lien={Lien} />
+      <Colonne
+        titre={ENCARTS.citeCommeSource}
+        intitule={PIED.citeCommeSourceN(liens.totalCitantCommeSource)}
+        total={liens.totalCitantCommeSource}
+        lignes={citeCommeSource}
+        Lien={Lien}
+      />
       <Colonne titre={ENCARTS.cite} intitule={PIED.citeN(liens.totalCites)} total={liens.totalCites} lignes={cite} Lien={Lien} />
     </>
   )

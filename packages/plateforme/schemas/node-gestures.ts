@@ -220,13 +220,23 @@ export type PublicNodeView = {
   language: Language
 }
 
+/** Une source d'une page en champs : sa cible, son nom (le libellé, sinon le nom du jour) et sa date, quand elle en a. */
+export type SourceView = { name?: string; date?: string } & ({ kind: "page"; path: string; key?: string } | { kind: "file"; file: string } | { kind: "url"; url: string })
+
 /**
  * Les liens d'un nœud pour ses encarts « Cite » et « Cité dans » (E11-S05, AC-e1) : champs de `read` (`links_out`, `links_in`,
  * leurs totaux), et pour l'écran seul l'identifiant stable et le genre du nœud lié (`null` pour une cible absente ou invisible).
+ * Ses sources publiées, avec le nombre de celles que la personne ne lit pas, et les pages qui le citent comme source
+ * (`docs/conception/sources-d-une-page.md` § Lire) : absentes quand il n'y en a pas.
  */
 export type NodeLinksView = {
   links_out: { path: string; key?: string; title?: string; status: "ok" | "missing" | "moved"; moved_to?: string; key_found?: boolean; id: string | null; kind: NodeKind | null }[]
   links_in: { path: string; title: string; id: string; kind: NodeKind }[]
   links_out_total: number
   links_in_total: number
+  sources?: SourceView[]
+  sources_total?: number
+  sources_hidden?: number
+  cited_as_source_by?: { path: string; title: string; id: string; kind: NodeKind }[]
+  cited_as_source_by_total?: number
 }

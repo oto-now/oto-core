@@ -30,6 +30,7 @@ import { cut } from "../journal"
 import { diffBlocks } from "./diff"
 import { blockMarkdown, type DocBlock } from "./document"
 import { findTarget, type NodeRow } from "./lookup"
+import { citedByPage } from "./sources"
 import { loadBlocks, snapshotBlocks } from "./store"
 import { kindOf, memberNames } from "./view"
 
@@ -237,10 +238,17 @@ async function listedRevisions(
   return { listed: after.slice(0, HISTORY_PAGE_SIZE), previous, more: after.length > HISTORY_PAGE_SIZE, deleted }
 }
 
+/** Le contenu publié a au moins une source, celles que l'appelant ne lit pas comprises. */
+async function hasSources(db: PlatformDb, node: NodeRow): Promise<boolean> {
+  const { sources, hidden } = await inTransaction(db, "history: sources", (sql) => citedByPage(sql, node, { state: "published", links: false }))
+  return sources.length + hidden > 0
+}
+
 /**
  * `GET nodes/history` : les versions publiées d'un contenu, de la plus récente à la plus ancienne, 20 par page ;
  * `block` : celles où ce bloc a changé (créé, modifié, retiré), et, s'il est supprimé depuis, où le retour de chacune le
  * remet (`block_place`, lu sur les blocs publiés comme le retour les lit) ; `cursor` : la page sous cette révision.
+ * `has_sources` : la question du retour dit que les sources restent.
  */
 export async function nodeHistory(db: PlatformDb, identity: Identity, input: unknown): Promise<NodeHistoryView> {
   const parsed = nodeHistoryQuerySchema.safeParse(input)
@@ -249,8 +257,12 @@ export async function nodeHistory(db: PlatformDb, identity: Identity, input: unk
   checkBlockScope(node, parsed.data.block)
   const { listed, previous, more, deleted } = await listedRevisions(db, node, parsed.data)
   const wanted = [...new Set(listed.flatMap((revision) => [revision, previous.get(revision) ?? null]).filter((revision) => revision !== null))]
-  const [snapshots, names] = await Promise.all([loadSnapshots(db, node.id, wanted), memberNames(db, identity.org.id)])
   const block = parsed.data.block
+  const [snapshots, names, sourced] = await Promise.all([
+    loadSnapshots(db, node.id, wanted),
+    memberNames(db, identity.org.id),
+    block === undefined && parsed.data.cursor === undefined ? hasSources(db, node) : false,
+  ])
   const places = deleted === true && block !== undefined ? await placesOf(db, node.id, block, snapshots) : new Map<number, HistoryBlockPlace>()
   const entries = listed.flatMap((revision): HistoryEntry[] => {
     const after = snapshots.get(revision)
@@ -260,7 +272,7 @@ export async function nodeHistory(db: PlatformDb, identity: Identity, input: unk
     const place = places.get(revision)
     return [{ revision, at: after.at, author: name === undefined ? null : { name }, summary: summaryOf(before, after), ...(place ? { block_place: place } : {}) }]
   })
-  return { path: node.path, kind: kindOf(node.kind), revision: node.revision, writable: level >= ACCESS_LEVELS.write, entries, next: more ? (listed.at(-1) ?? null) : null, ...(deleted === undefined ? {} : { block_deleted: deleted }) }
+  return { path: node.path, kind: kindOf(node.kind), revision: node.revision, writable: level >= ACCESS_LEVELS.write, entries, next: more ? (listed.at(-1) ?? null) : null, ...(deleted === undefined ? {} : { block_deleted: deleted }), ...(sourced ? { has_sources: true } : {}) }
 }
 
 /** Les champs de l'en-tête qui ont changé, avant et après. */

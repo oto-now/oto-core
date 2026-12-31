@@ -89,10 +89,10 @@ export type CitedSources = { sources: (Cited & { label: string | null })[]; hidd
 type PageFacts = { rows: CitedRow[]; hidden: number; links: { target_path: string; target_key: string | null }[] }
 
 /**
- * Ce qu'une page cite : ses sources dans l'état donné (aucune pour `null`) et, demandés, ses liens publiés. Une seule
+ * Ce qu'une page cite : ses sources dans l'état donné et, demandés, ses liens publiés. Une seule
  * instruction : `read` d'une page sans source ne coûte aucune requête de plus.
  */
-export async function citedByPage(sql: Tx, node: { id: string; org_id: string }, of: { state: "published" | "draft" | null; links: boolean }): Promise<CitedSources & Pick<PageFacts, "links">> {
+export async function citedByPage(sql: Tx, node: { id: string; org_id: string }, of: { state: "published" | "draft"; links: boolean }): Promise<CitedSources & Pick<PageFacts, "links">> {
   const [facts] = await sql<PageFacts[]>`
     select (select coalesce(json_agg(json_build_object(
                      'node_id', c.target_node_id, 'key', c.target_key, 'file_id', c.target_file_id, 'url', c.target_url, 'label', c.label,

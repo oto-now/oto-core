@@ -314,6 +314,27 @@ describe("SectionsDuRail — the notice of a .md imported from the rail (AC-a2, 
     expect(screen.getByRole("note")).toHaveTextContent(`${IMPORT.conserves(2)}, ${IMPORT.sourcesLaissees(2)}`)
   })
 
+  it("should show and announce it outside the rail when it is a drawer, and let the person dismiss it", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    simulerLesEnvois({}, 1)
+    const { rerender, container } = render(rail("/n/conseil"))
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter dans Conseil" }))
+    fireEvent.click(within(screen.getByRole("menu")).getByRole("menuitem", { name: IMPORT.entree }))
+    await screen.findByLabelText(new RegExp(IMPORT.zone))
+    await choisirLeFichier("Corps", "Compte rendu.md")
+    await act(async () => {
+      fireEvent.click(bouton(IMPORT.importer))
+    })
+    await waitFor(() => expect(naviguer).toHaveBeenCalledWith("/n/conseil/compte_rendu"))
+    rerender(rail("/n/conseil/compte_rendu"))
+    const note = screen.getByRole("note")
+    expect(note).toHaveTextContent(`${IMPORT.conserves(2)}, ${IMPORT.sourcesLaissees(1)}`)
+    expect(container).not.toContainElement(note)
+    expect(annonces()).toContain(`${IMPORT.conserves(2)}, ${IMPORT.sourcesLaissees(1)}`)
+    fireEvent.click(within(note).getByRole("button", { name: "Fermer" }))
+    expect(screen.queryByRole("note")).toBeNull()
+  })
+
   it("should say that a header it cannot read stays in the text, without counting a source", async () => {
     simulerLesEnvois()
     const { rerender } = render(rail("/n/conseil"))

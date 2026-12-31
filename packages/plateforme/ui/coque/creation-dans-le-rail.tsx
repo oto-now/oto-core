@@ -24,6 +24,7 @@ import { appelerPlateforme, estUnInterblocage, type ErreurPlateforme } from "../
 import { messageDErreur } from "../api/messages"
 import { RACINE } from "../arbre/depuis-l-arbre"
 import { Dialog } from "../ds/react/dialog"
+import { useBreakpoint } from "../ds/react/hooks"
 import { AnimatedIcon, type Glyphe } from "../ds/react/icon"
 import type { MenuItem } from "../ds/react/overlays"
 import { Alert } from "../ds/react/primitives"
@@ -32,6 +33,7 @@ import { useRafraichir } from "../hote/rafraichir"
 import { GLYPHES } from "./arbre-du-rail"
 import { aplatir } from "./freres"
 import { CREATION, IMPORT } from "./libelles"
+import { FermerLeMessage, HorsDuTiroir, placeDuMessage } from "./message-du-rail"
 import type { ImportFait } from "./import-de-fichier"
 import { useAdresseCourante } from "./noeud-ouvert"
 
@@ -88,15 +90,23 @@ async function creerLeNoeud({ parent, genre }: Demande, pris: ReadonlySet<string
   return { erreur: CREATION.aucuneAdresse }
 }
 
-/** Ce que dit une création : « Création… » ou les éléments d'un import gardés en texte à l'annonceur, puis le refus, en alerte, sous les sections. */
-function RetourDeCreation({ annonce, erreur }: { annonce: string; erreur: string | null }) {
+/** Ce que dit une création : « Création… » ou ce qu'un import a laissé, à l'annonceur ; le second se voit aussi, hors du rail quand il est un tiroir. */
+function RetourDeCreation({ enCours, annonce, fermer }: { enCours: boolean; annonce: string; fermer: () => void }) {
+  const tiroir = useBreakpoint("lg")
   return (
-    <>
+    <HorsDuTiroir tiroir={tiroir}>
       <p role="status" className="oto-sr-only">
-        {annonce}
+        {enCours ? CREATION.enCours : annonce}
       </p>
-      {erreur && <Alert tone="fail">{erreur}</Alert>}
-    </>
+      {/* L'encart se voit, l'annonceur le dit : `note`, pas une seconde région de statut montée pleine. */}
+      {annonce !== "" && (
+        <div className={placeDuMessage(tiroir)}>
+          <Alert tone="review" role="note" actions={tiroir && <FermerLeMessage fermer={fermer} />}>
+            {annonce}
+          </Alert>
+        </div>
+      )}
+    </HorsDuTiroir>
   )
 }
 
@@ -211,13 +221,8 @@ export function useMenuDeCreation(prefixe: string, pris: ReadonlySet<string>, mo
     ],
     retour: (
       <>
-        <RetourDeCreation annonce={etat.enCours ? CREATION.enCours : annonceDeLImport} erreur={etat.erreur} />
-        {/* L'encart se voit, l'annonceur le dit : `note`, pas une seconde région de statut montée pleine. */}
-        {annonceDeLImport !== "" && (
-          <Alert tone="review" role="note">
-            {annonceDeLImport}
-          </Alert>
-        )}
+        <RetourDeCreation enCours={etat.enCours} annonce={annonceDeLImport} fermer={() => setConserves(null)} />
+        {etat.erreur && <Alert tone="fail">{etat.erreur}</Alert>}
         {importation && (
           <Suspense
             fallback={

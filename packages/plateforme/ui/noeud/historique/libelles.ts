@@ -36,6 +36,8 @@ export const HISTORIQUE = {
   version: (quand: string) => `Version du ${quand}`,
   revenir: "Revenir à cette version",
   question: "Publier de nouveau cette version ? La version actuelle reste dans l'historique.",
+  /** Ajouté à la question quand le contenu a des sources : une version ne les garde pas. */
+  sourcesRestent: "Les sources actuelles de la page restent.",
   confirmer: "Revenir",
   revenu: (quand: string) => `La version du ${quand} est publiée de nouveau.`,
   /** Portée « Ce bloc » : la question du retour du seul bloc, puis son succès (décision de JB du 03/12/2026). */

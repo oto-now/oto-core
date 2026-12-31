@@ -1,16 +1,18 @@
 // @vitest-environment node
 // Les sources d'une page lues (`docs/conception/sources-d-une-page.md` § Lire), sur une vraie base : les lignes et les champs de
 // `read`, ce qu'il tait à qui ne lit pas une cible, une ligne recopiée qui ne change rien, `citation.cited_by`, le coût d'une
-// page sans source, une page publique, une copie et un export. L'écriture est essayée par `sources-ecrites.test.ts`, la règle
+// page sans source, l'écran (`nodeLinks`, `nodeHistory`), une page publique, une copie et un export. L'écriture est essayée par `sources-ecrites.test.ts`, la règle
 // en base par `sources-d-une-page.test.ts`. Portable : O de `seedReferenceOrg`.
 import { AsyncLocalStorage } from "node:async_hooks"
 import { randomUUID } from "node:crypto"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { runCall, runRead } from "../../packages/plateforme/server/calls"
-import { readPublicNode, shareNode } from "../../packages/plateforme/server/index"
+import { loadNode, nodeLinks, readPublicNode, shareNode } from "../../packages/plateforme/server/index"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { duplicateNode } from "../../packages/plateforme/server/nodes/duplicate"
+import { nodeHistory } from "../../packages/plateforme/server/nodes/history"
 import { readNode } from "../../packages/plateforme/server/nodes/read"
+import { restoreRevision } from "../../packages/plateforme/server/nodes/restore"
 import { writeNode } from "../../packages/plateforme/server/nodes/write"
 import { MAX_DATA_CHARS, MAX_RESULT_CHARS } from "../../packages/plateforme/server/tool-output"
 import type { Person } from "../helpers/reference-org"
@@ -258,6 +260,62 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(await costOf(8)).toBe(one)
     // Des droits à lire, et les pages à nommer : jamais une lecture par page.
     expect(one - bare.length).toBeLessThanOrEqual(3)
+  })
+
+  it("should give the screen the published sources and the citing pages the person reads, the others by their number alone", async () => {
+    const [node, cited, citing] = [await page(), await page("Comité"), await page("Citante")]
+    const notes = await file(cited.id)
+    await plant(node.id, [{ page: hidden.id, label: "Nom caché", date: "2026-01-02" }, { page: cited.id, key: "objet", date: "2026-12-10" }, { file: notes }, { url: url("a") }, { file: await file(hidden.id, "caché.txt") }])
+    await plant(node.id, [{ url: url("brouillon") }], "draft")
+    for (const one of [citing, hidden]) await plant(one.id, [{ page: node.id }])
+    const seen = await nodeLinks(dbOf("lea"), ref.identityOf("lea"), { path: node.path })
+    expect(seen.sources).toEqual([
+      { kind: "page", path: cited.path, key: "objet", name: "Comité", date: "2026-12-10" },
+      { kind: "file", file: notes, name: "notes.txt" },
+      { kind: "url", url: url("a") },
+    ])
+    expect([seen.sources_total, seen.sources_hidden]).toEqual([5, 2])
+    expect(seen.cited_as_source_by).toEqual([{ id: citing.id, kind: "page", path: citing.path, title: "Citante" }])
+    expect(seen.cited_as_source_by_total).toBe(1)
+    expect(JSON.stringify(seen)).not.toMatch(/caché|support\/faq|2026-01-02|brouillon|position/)
+    const bare = await nodeLinks(dbOf("lea"), ref.identityOf("lea"), { path: (await page()).path })
+    expect(Object.keys(bare).sort()).toEqual(["links_in", "links_in_total", "links_out", "links_out_total"])
+    await seed.admin`delete from platform.citations where node_id = ${hidden.id}`
+  })
+
+  it("should read the screen of a page without source in 15 queries, as before its sources, and never one per source or citing page", async () => {
+    const queries = async (target: Target) => {
+      const spied = spyDb(dbOf("lea"))
+      await loadNode(spied.db, ref.identityOf("lea"), { path: target.path })
+      await nodeLinks(spied.db, ref.identityOf("lea"), { path: target.path })
+      return spied.sent.length
+    }
+    const costOf = async (each: number) => {
+      const node = await page()
+      const cites: Cited[] = []
+      for (let at = 0; at < each; at++) {
+        cites.push({ page: (await page()).id })
+        await plant((await page()).id, [{ page: node.id }])
+      }
+      await plant(node.id, cites)
+      return queries(node)
+    }
+    expect(await queries(await page())).toBe(15)
+    expect(await costOf(8)).toBe(await costOf(1))
+  })
+
+  it("should tell the history that a page has sources, hidden ones included, and keep them when a version is restored", async () => {
+    const path = `ventes/devis/l${String(++count).padStart(3, "0")}`
+    const write = (input: Record<string, unknown>) => writeNode(dbOf("lea"), ref.identityOf("lea"), { path, ...input }, { kind: "human" })
+    await write({ title: "Versions", summary: "Deux versions.", ops: [{ op: "add_section", section: "A", text: "a1" }] })
+    await write({ base_revision: 1, ops: [{ op: "replace_text", section: "A", find: "a1", text: "a2" }] })
+    const history = (more: Record<string, unknown> = {}) => nodeHistory(dbOf("lea"), ref.identityOf("lea"), { path, ...more })
+    expect(await history()).not.toHaveProperty("has_sources")
+    const [node] = await seed.admin<{ id: string }[]>`select id from platform.nodes where org_id = ${ref.org.id} and path = ${path}`
+    await plant(node.id, [{ page: hidden.id }])
+    expect((await history()).has_sources).toBe(true)
+    await restoreRevision(dbOf("lea"), ref.identityOf("lea"), { path, revision: 1, base_revision: 2 })
+    expect(await rowsOf(node.id)).toHaveLength(1)
   })
 
   it("should keep the fields under their ceiling with 20 long sources and 20 long citing pages", async () => {

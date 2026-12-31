@@ -1,6 +1,6 @@
 // Les liens d'un nœud pour « Contenus liés » (E05-S10, AC-b6) : ses liens sortants relus pour la personne
 // et ses liens entrants lisibles, avec leurs totaux, les champs de `read` (`linkHeader`, E03-S07) sans le
-// reste de sa lecture, et l'identifiant et le genre de chaque nœud lié (`screenLinks`). Une cible à la corbeille,
+// reste de sa lecture, l'identifiant et le genre de chaque nœud lié, ses sources et les pages qui le citent comme source (`screenLinks`). Une cible à la corbeille,
 // comme une cible invisible, est « sans cible » : l'écran la rend en texte. Sans lui, la page d'un nœud appelle
 // `readNode` pour ces seuls champs (HN-E05S10b-6).
 import type { NodeLinksView } from "../../schemas"

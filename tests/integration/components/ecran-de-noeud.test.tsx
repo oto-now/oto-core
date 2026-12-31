@@ -248,6 +248,59 @@ describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e
     expect(popover.getByRole("link", { name: "Guide du conseil" })).toHaveAttribute("href", "/n/conseil/guide")
   })
 
+  it("should show « Sources » under the title, each opening its page, file or address with its date, the hidden ones by their number alone, and « Cité comme source par » beside « Cité dans »", async () => {
+    const donnees = {
+      ...LIENS,
+      sources: [
+        { kind: "page", path: "ventes/modele_relance/exemple", key: "objet", name: "Transcription", date: "2026-12-10" },
+        { kind: "page", path: "ventes/contexte", name: "Contexte" },
+        { kind: "file", file: ID.titre, name: "notes.txt" },
+        { kind: "url", url: "https://drive.example.com/d/abc", name: "Dossier" },
+        { kind: "url", url: "https://drive.example.com/d/def" },
+      ],
+      sources_hidden: 2,
+      cited_as_source_by: [{ path: "conseil/budget", title: "Budget" }],
+      cited_as_source_by_total: 1,
+    }
+    await act(async () => {
+      rendre({ liens: Promise.resolve({ data: donnees }) })
+    })
+    const rangee = within(await screen.findByRole("region", { name: "Sources" }))
+    expect(rangee.getAllByRole("link").map((lien) => [lien.textContent, lien.getAttribute("href")])).toEqual([
+      ["Transcription", "/n/ventes/modele_relance/exemple#objet"],
+      ["Contexte · Ventes", "/n/ventes/contexte"],
+      ["notes.txt", `/f/${ID.titre}?disposition=inline`],
+      ["Dossier", "https://drive.example.com/d/abc"],
+      ["https://drive.example.com/d/def", "https://drive.example.com/d/def"],
+    ])
+    expect(rangee.getByText("10 décembre 2026")).toHaveAttribute("datetime", "2026-12-10")
+    const adresse = rangee.getByRole("link", { name: "Dossier" })
+    expect([adresse.getAttribute("target"), adresse.getAttribute("rel")]).toEqual(["_blank", "noopener noreferrer nofollow"])
+    expect(rangee.getByText("2 sources non accessibles").closest("a")).toBeNull()
+    // Entre le titre et le document, dans la même colonne que lui.
+    const document_ = screen.getByRole("region", { name: "Modèle de relance" })
+    const section = screen.getByRole("region", { name: "Sources" })
+    expect(section.compareDocumentPosition(document_) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(section.parentElement).toBe(document_.parentElement)
+    expect(colonnes()).toEqual(["Cité dans 1 contenu", "Cité comme source par 1 contenu", "Cite 3 contenus"])
+    expect(liens(colonne("Cité comme source par"))).toEqual([["Budget", "/n/conseil/budget"]])
+    cleanup()
+
+    // Une seule source, cachée : la mention seule, sans lien. Aucune : pas de rangée.
+    await act(async () => {
+      rendre({ liens: Promise.resolve({ data: { ...LIENS, sources: [], sources_hidden: 1 } }) })
+    })
+    const seule = within(await screen.findByRole("region", { name: "Sources" }))
+    expect(seule.getByText("1 source non accessible")).toBeInTheDocument()
+    expect(seule.queryByRole("link")).toBeNull()
+    cleanup()
+    await act(async () => {
+      rendre({ liens: Promise.resolve({ data: LIENS }) })
+    })
+    await waitFor(() => expect(colonnes()).toEqual(["Cité dans 1 contenu", "Cite 3 contenus"]))
+    expect(screen.queryByRole("region", { name: "Sources" })).toBeNull()
+  })
+
   it("should move Historique and Liens into « ⋯ » under 640 px, « Liens » opening its popover and « Historique des versions » the history", async () => {
     // La fenêtre d'un téléphone : toute rupture répond (maquette « Mobile », la rangée tient sur une ligne).
     simulerLesDialogues()

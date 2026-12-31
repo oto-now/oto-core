@@ -1041,6 +1041,40 @@ describe("RailApplication, duplicating and deleting (E05-S10, b2, AC-b10, AC-b11
     expect(lien("Conseil (copie)")).toHaveAttribute("aria-current", "page")
   })
 
+  it("should say how many sources of the copy the person does not read, until the next gesture, and nothing without one", async () => {
+    simulerLAPI({ data: { path: "conseil_copie", from: "conseil", count: 1, sources_hidden: 2 } }, { data: { path: "conseil_copie_2", from: "conseil", count: 1 } })
+    render(railA("/"))
+    const dupliquer = () => {
+      fireEvent.click(screen.getByRole("button", { name: "Autres actions sur Conseil" }))
+      fireEvent.click(menu().getByRole("menuitem", { name: "Dupliquer" }))
+    }
+    dupliquer()
+    const phrase = await screen.findByText("La copie reprend 2 sources que vous ne lisez pas.")
+    // Dans la région de statut déjà montée, visible et annoncée une fois.
+    expect(phrase.closest('[role="status"]')).toHaveClass("sticky")
+    dupliquer()
+    await waitFor(() => expect(hote.naviguer).toHaveBeenCalledWith("/n/conseil_copie_2"))
+    expect(screen.queryByText(/La copie reprend/)).toBeNull()
+  })
+
+  it("should still say it once the copy is open, when the rail is a drawer that the navigation closes, and give the focus to « Menu » when it is dismissed", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    simulerLAPI({ data: { path: "conseil_copie", from: "conseil", count: 1, sources_hidden: 2 } })
+    const { rerender } = render(railA("/n/conseil"))
+    fireEvent.click(screen.getByRole("button", { name: "Menu" }))
+    fireEvent.click(screen.getByRole("button", { name: "Autres actions sur Conseil" }))
+    fireEvent.click(menu().getByRole("menuitem", { name: "Dupliquer" }))
+    await waitFor(() => expect(hote.naviguer).toHaveBeenCalledWith("/n/conseil_copie"))
+    rerender(railA("/n/conseil_copie"))
+    expect(screen.getByRole("navigation", { hidden: true })).toHaveAttribute("inert")
+    const phrase = screen.getByText("La copie reprend 2 sources que vous ne lisez pas.")
+    expect(phrase.closest("[inert], [aria-hidden]")).toBeNull()
+    expect(phrase.closest('[role="status"]')).not.toBeNull()
+    fireEvent.click(screen.getByRole("button", { name: "Fermer" }))
+    expect(screen.queryByText(/La copie reprend/)).toBeNull()
+    expect(screen.getByRole("button", { name: "Menu" })).toHaveFocus()
+  })
+
   it("should say a refused duplication in the rail and open nothing", async () => {
     simulerLAPI(REFUS)
     render(railA("/"))
