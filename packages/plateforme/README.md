@@ -177,7 +177,8 @@ Pour une application Next 15 (App Router) sur Supabase.
    - `POST nodes/favorite` `{ path, favorite }` : garde le nœud dans les favoris de l'appelant, ou l'en retire (100 au plus,
      `conflict` au-delà). Privé : aucune ligne de journal. En processus : `setNodeFavorite`.
    - `POST nodes/duplicate` `{ path }` : copie le nœud et son sous-arbre, juste après lui, et rend l'`id` de la copie ; les fichiers joints
-     que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket).
+     que ses blocs publiés citent sont copiés sous des identifiants neufs (objets copiés dans le bucket). `sources_hidden` : le nombre
+     de sources reprises que la personne ne lit pas, absent sans elles.
    - `POST nodes/access` `{ path, access, level? }` : accès général, `organisation` (niveau `read`,
      `write` ou `manage`, `read` par défaut ; `manage` à l'administrateur) ou `restricted`.
    - `GET nodes/rules/impact?path=|id=&rules=<JSON>&align=<id>,<id>` : l'aperçu d'un « pour qui » sur le nœud et ceux à

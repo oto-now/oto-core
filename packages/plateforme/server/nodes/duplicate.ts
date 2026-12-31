@@ -26,6 +26,7 @@ import { findNode, notAvailable, parentPath, ROOT_PATH, unknownNode, type NodeRo
 import { structureOf } from "./move"
 import { positionAfter } from "./order"
 import { freePath, lastSegment, titleSegment } from "./segments"
+import { hiddenSources } from "./sources"
 import { ownerOf, teamOf } from "./view"
 
 const TITLE_MAX = 200
@@ -89,9 +90,10 @@ async function copyPlace(db: PlatformDb, identity: Identity, node: NodeRow & { p
 /**
  * Duplique un nœud et son sous-arbre (AC-b10) : le nœud lu par `findNode` (lecture) ; ce que l'arbre garde
  * en place refusé ; l'écriture exigée sous son parent ; puis, dans une transaction, sa position juste après
- * l'original (dans le Privé de qui copie, en fin de liste, comme une création) et `duplicate_subtree`. Rend l'identifiant et le chemin de la copie et le nombre de nœuds copiés.
+ * l'original (dans le Privé de qui copie, en fin de liste, comme une création) et `duplicate_subtree`. Rend l'identifiant et le chemin de la copie, le nombre de nœuds copiés et,
+ * quand il y en a, celui des sources reprises que la personne ne lit pas (`sources_hidden`).
  */
-export async function duplicateNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ id: string; path: string; from: string; count: number }>> {
+export async function duplicateNode(db: PlatformDb, identity: Identity, input: unknown): Promise<Mutation<{ id: string; path: string; from: string; count: number; sources_hidden?: number }>> {
   const parsed = nodePathBodySchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
   const found = await findNode(db, identity, parsed.data.path)
@@ -109,7 +111,7 @@ export async function duplicateNode(db: PlatformDb, identity: Identity, input: u
   const path = await freePath(db, identity, { parent: parentAt, segment: titleSegment(title) })
   // Lu chez l'hôte avant la transaction (E12-S02) : la copie ne sait qu'après l'insertion si elle porte des fichiers.
   const quota = await orgStorageQuota(identity.org)
-  const { id, count, files } = await inTransaction(db, "duplicate: copy", async (sql) => {
+  const { id, count, files, hidden } = await inTransaction(db, "duplicate: copy", async (sql) => {
     // Dans le Privé de qui copie, la copie prend la fin de la liste, comme une création : la base la pose à une copie
     // sans position (`nodes_position_at_end`). Ses descendants gardent la position de leur original.
     const position = foreign ? null : await positionAfter(sql, identity.org.id, { parentId, afterId: node.id, movingId: null })
@@ -122,7 +124,7 @@ export async function duplicateNode(db: PlatformDb, identity: Identity, input: u
     // L'identifiant de la copie du nœud lui-même, que la fonction rend avec celui de sa source.
     const copy = copies.find((row) => row.source_id === node.id)
     if (!copy) throw new PlatformError("internal", `The copy of ${node.path} was not returned.`)
-    return { id: copy.copy_id, count: copies.length, files: pairs }
+    return { id: copy.copy_id, count: copies.length, files: pairs, hidden: await hiddenSources(db, identity, copies.map((row) => row.copy_id)) }
   }).catch((error: unknown) => {
     // Le chemin pris entre la lecture et la copie (la fonction revérifie sous le verrou de l'arbre) ; un interblocage
     // reste une course à rejouer.
@@ -132,5 +134,5 @@ export async function duplicateNode(db: PlatformDb, identity: Identity, input: u
   await copyFileObjects(db, identity, files)
   // La copie garde l'espace de sa source : l'équipe du journal est celle de la source (aucune pour la copie du
   // contenu d'une autre personne, qui va au Privé de qui copie).
-  return { data: { id, path, from: node.path, count }, target: path, teamId: teamOf(await ownerOf(db, node.id)) }
+  return { data: { id, path, from: node.path, count, ...(hidden > 0 ? { sources_hidden: hidden } : {}) }, target: path, teamId: teamOf(await ownerOf(db, node.id)) }
 }

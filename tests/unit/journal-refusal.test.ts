@@ -204,7 +204,7 @@ describe("a line read by someone else than its author", () => {
 })
 
 describe("the calls whose content is what they write in a page", () => {
-  const CONTENT = ["comment", "file", "node", "table", "upload"]
+  const CONTENT = ["citation", "comment", "file", "node", "table", "upload"]
   it("should name every one of them: a new function counts as writing until it is said not to", () => {
     const writing = catalogFunctions().filter((fn) => fn.origin === "paquet" && CONTENT.includes(fn.connector) && writesInPage({ tool: "call", target: fn.name, is_error: false }))
     expect(writing.map((fn) => fn.name).sort()).toEqual(["file.keep", "node.import_tree", "node.write_many", "table.claim", "table.delete_rows", "table.import", "table.release", "table.write", "upload.link"])

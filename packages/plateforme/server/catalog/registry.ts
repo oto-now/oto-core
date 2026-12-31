@@ -15,6 +15,7 @@ import { jobRead } from "../jobs/read-function"
 import { memberFunctions } from "../member-functions"
 import { teamFromFolderFunction } from "../team-from-folder-function"
 import { teamFromFolderOpen } from "../team-from-folder-setting"
+import { citationCitedBy } from "../nodes/cited-by"
 import { nodeDescribe } from "../nodes/describe"
 import { nodeDiscardDraft } from "../nodes/discard"
 import { nodeMove } from "../nodes/move-function"
@@ -51,7 +52,7 @@ export const NATIVE_CONNECTOR = "table"
  * Catalogue de la V1 (H80) : lecture des tableaux (E07-S01), écriture et file
  * de travail (E07-S02), import d'un CSV (E10-S01), suppression de lignes, abandon d'un brouillon et
  * corbeille (E11-S02, connecteur natif `node`) ; ERP (E08-S05) s'y ajoute ; le dépôt par lien (E10-S02 lot f, connecteur
- * `upload`, ADR-018) ; déplacement et écriture par lot (E11-S18, connecteur `node`) ; l'état d'un lot de nœuds par identifiant (`node.describe`, connecteur `node`) ; export et import d'une arborescence d'un MCP Oto à un autre (connecteur `node`) ; partage d'un nœud et lien public (1.4.13, connecteur `node`) ; garder un fichier sur une page (étape 3 du chantier « fichier », connecteur `file`) ; relever un travail en tâche de fond (fonctions longues, connecteur `job`) ; les commentaires d'une page (connecteur `comment`) ; les membres et les équipes (connecteurs `member` et `team`) ; l'adresse de la connexion d'un connecteur (`connector.connect`) ; les fonctions des connecteurs
+ * `upload`, ADR-018) ; déplacement et écriture par lot (E11-S18, connecteur `node`) ; l'état d'un lot de nœuds par identifiant (`node.describe`, connecteur `node`) ; export et import d'une arborescence d'un MCP Oto à un autre (connecteur `node`) ; partage d'un nœud et lien public (1.4.13, connecteur `node`) ; garder un fichier sur une page (étape 3 du chantier « fichier », connecteur `file`) ; relever un travail en tâche de fond (fonctions longues, connecteur `job`) ; les commentaires d'une page (connecteur `comment`) ; les pages qui citent une source (connecteur `citation`) ; les membres et les équipes (connecteurs `member` et `team`) ; l'adresse de la connexion d'un connecteur (`connector.connect`) ; les fonctions des connecteurs
  * décrits que l'hôte déclare (`registerConnectors`).
  */
 export function catalogFunctions(): CatalogFunction[] {
@@ -100,6 +101,7 @@ export function packageFunctions(): CatalogFunction[] {
     commentDelete,
     commentResolve,
     commentMarkRead,
+    citationCitedBy,
     teamSharesFunction,
     // Les membres et les équipes d'une organisation, sous le jeton de la personne qui agit.
     ...memberFunctions,
@@ -172,6 +174,7 @@ export function servedName(fn: { name: string; act: boolean }): string {
  * Une fonction native ajoutée n'y entre que nommée ici.
  */
 export const NATIVE_READ_RUNS: ReadonlySet<string> = new Set([
+  "citation.cited_by",
   "comment.list",
   "connector.connect",
   "member.list",

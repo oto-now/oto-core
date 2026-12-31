@@ -33,9 +33,13 @@ function section(title: string, items: readonly string[]): string[] {
   return items.length === 0 ? [] : [`${title} (${items.length}):`, ...reportLines(items).map((item) => `- ${item}`)]
 }
 
+/** Dite à chaque export, sans nombre : elle ne montre pas si une page exportée en cite. */
+const SOURCES_LEFT = "The sources that pages cite do not travel yet."
+
 function exportText(url: string, nodes: number, format: string, report: ExportReport): string {
   return [
     `Exported ${nodes} node(s) as ${format}. Give this address to node.import_tree on the other platform (it downloads it itself; valid 1 hour, readable several times): ${url}`,
+    SOURCES_LEFT,
     ...(report.unreadable > 0 ? [`Incomplete: ${report.unreadable} content(s) under these roots were left out, because you cannot read them. Tell the user; someone who reads them can export them.`] : []),
     ...section("Links outside the export, left as they are", report.orphans.map((orphan) => `${orphan.from} → ${orphan.to}`)),
     ...section("Left out", report.skipped.map((skipped) => `${skipped.path}: ${skipped.reason}`)),

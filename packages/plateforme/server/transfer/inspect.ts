@@ -25,7 +25,7 @@ import { citedPaths, readableSubtree } from "./collect"
 import { fileLinkTargets } from "./file-links"
 import { toolPrefixesIn } from "./links"
 
-/** Nœuds par page de `node.tree`, au plus. */
+/** Contenus par page de `node.tree` et de `citation.cited_by`, au plus. */
 const TREE_PAGE = 200
 
 /** Le temps d'un contrôle avant de rendre la main : la route MCP a 60 s, et l'import le lance après 20 s au plus. */
@@ -61,16 +61,16 @@ async function treeOf(db: PlatformDb, identity: Identity, path: string): Promise
 const treeEntry = (node: NodeRow) => ({ id: node.id, path: node.path, kind: node.kind, title: node.title, revision: node.revision })
 
 /**
- * Une page de l'inventaire à partir de `from` : 200 nœuds au plus, et ce que les données d'une réponse transmettent. Au-delà
- * de `MAX_DATA_CHARS`, la porte les omet toutes, et les identifiants avec elles.
+ * Une page d'une liste de contenus (`node.tree`, `citation.cited_by`) à partir de `from` : 200 au plus, et ce que les données
+ * d'une réponse transmettent. Au-delà de `MAX_DATA_CHARS`, la porte les omet toutes, et les identifiants avec elles.
  */
-function pageOf(nodes: readonly NodeRow[], from: number): NodeRow[] {
-  const page: NodeRow[] = []
+export function pageOf<T>(items: readonly T[], from: number, entryOf: (item: T) => unknown): T[] {
+  const page: T[] = []
   let left = MAX_DATA_CHARS - 1_000
-  for (const node of nodes.slice(from, from + TREE_PAGE)) {
-    left -= JSON.stringify(treeEntry(node)).length + 1
+  for (const item of items.slice(from, from + TREE_PAGE)) {
+    left -= JSON.stringify(entryOf(item)).length + 1
     if (left < 0 && page.length > 0) break
-    page.push(node)
+    page.push(item)
   }
   return page
 }
@@ -78,7 +78,7 @@ function pageOf(nodes: readonly NodeRow[], from: number): NodeRow[] {
 async function runTree(context: FunctionContext, args: z.infer<typeof treeArgsSchema>): Promise<FunctionOutput> {
   const nodes = await treeOf(context.db, context.identity, args.path)
   const from = args.continue_from ?? 0
-  const page = pageOf(nodes, from)
+  const page = pageOf(nodes, from, treeEntry)
   const next = from + page.length < nodes.length ? from + page.length : null
   const lines = page.map((node) => `- ${node.path} (${node.kind}, ${node.revision === 0 ? "never published" : `revision ${node.revision}`}): ${node.title}`)
   const head = `${nodes.length} node(s) under ${args.path} that you can read${next === null ? "" : `, ${from + 1} to ${from + page.length} here`}:`

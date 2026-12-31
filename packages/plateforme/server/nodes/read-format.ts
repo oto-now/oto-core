@@ -53,7 +53,7 @@ export type HeaderInput = {
   moved: string | null
   /** La ligne `origin:` d'un contenu repris d'une autre plateforme (`originLine`) ; `null` ailleurs. */
   origin: string | null
-  /** `links in` et `links out`, après les enfants (E03-S07 AC4). */
+  /** `links in` et `links out`, après les enfants (E03-S07 AC4), puis `sources` et `cited as source by`, quand il y en a. */
   links: string[]
 }
 
@@ -211,7 +211,7 @@ export function diffLines(
   const { changes, deleted } = diffBlocks(before, to.version.blocks)
   const header = headerChanges(from.version, to.version)
   if (changes.length === 0 && deleted.length === 0 && header.length === 0) {
-    return [to.label === "the draft" ? `Revision ${from.revision} and the draft have the same content.` : `Revisions ${from.revision} and ${to.label} have the same content.`]
+    return [to.label === "the draft" ? `Revision ${from.revision} and the draft have the same text.` : `Revisions ${from.revision} and ${to.label} have the same text.`]
   }
   const count = (kind: string) => changes.filter((change) => change.kind === kind).length
   const lines = [

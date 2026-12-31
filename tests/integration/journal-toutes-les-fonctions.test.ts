@@ -27,7 +27,7 @@ vi.mock("../../packages/plateforme/server/files/store", async (importOriginal) =
 const SETUP = 180_000
 const MARK = "MOTPRIVE"
 const ABSENT = "00000000-0000-4000-8000-000000000000"
-const CONTENT_CONNECTORS: readonly string[] = ["comment", "file", "node", "table", "upload"]
+const CONTENT_CONNECTORS: readonly string[] = ["citation", "comment", "file", "node", "table", "upload"]
 /** Où est la page : dans le Privé de Claire, partagée puis déplacée dans son Privé, privée sous le dossier Ventes, partagée. */
 type Kind = "private" | "old path" | "private in a team folder" | "shared"
 const KINDS: Kind[] = ["private", "old path", "private in a team folder", "shared"]
@@ -97,6 +97,10 @@ describe("every built-in function that touches a page, read by another administr
     "comment.edit": [{ by: "id", args: ({ comment }) => ({ comment, text: MARK }) }],
     "comment.delete": [{ by: "id", args: ({ comment }) => ({ comment }) }],
     "comment.mark_read": [{ by: "id", args: ({ thread }) => ({ threads: [{ thread, up_to: "2999-01-01T00:00:00Z" }] }) }],
+    "citation.cited_by": [
+      { by: "path", args: ({ page }) => ({ path: page }) },
+      { by: "id", args: ({ id }) => ({ url: `https://exemple.test/${MARK}/${id}` }) },
+    ],
     "comment.resolve": [{ by: "id", args: ({ thread }) => ({ thread }) }],
   }
 

@@ -4,6 +4,7 @@
 // que le texte d'où il vient. Le sujet coupé est un nœud, ou un fichier en transit lu par `file` seul, sans chemin, auquel
 // le curseur se lie de même. Fichier à part de `read.ts` pour la borne de 300 lignes.
 import { filePath, type ReadNodeInput } from "../../schemas"
+import { OUTSIDE_PAGE } from "../comments/served"
 import { PlatformError } from "../errors"
 import { MAX_DATA_CHARS, MAX_RESULT_CHARS, serializedLength, type ToolOutput } from "../tool-output"
 import type { NodeRow } from "./lookup"
@@ -13,6 +14,12 @@ import { cutPages, decodeCursor, encodeCursor, fingerprint } from "./read-format
 /** Marge sous le plafond : les nombres d'une partie (`part`, `parts`) ne sont connus qu'après la coupe. */
 const MARGIN = 200
 
+/** Ce que l'en-tête laisse au moins au texte dans la première partie d'une page qui a des sources ou des pages citantes. */
+const FIRST_MIN = 5_000
+
+/** À la place de ces lignes dans l'en-tête, quand elles suivent le texte. */
+const CITED_BELOW = "sources and pages citing this one: at the end of the text"
+
 /** Ce que `read` coupe : un nœud, ou un fichier en transit (`path` nul, titre : son nom), désigné par `file`. */
 export type PageSubject = Pick<NodeRow, "id" | "title"> & { path: string | null }
 
@@ -21,20 +28,24 @@ export type PageRequest = {
   node: PageSubject
   prefix: string
   header: string
+  /** Les lignes des sources et des pages citantes, que `header` porte, et le même en-tête avec d'autres à leur place ; sans elles, absent. */
+  cited?: { lines: string[]; headerWith: (lines: string[]) => string }
   served: Served
   data: Record<string, unknown>
   nextActions: string[]
   teamId: string | null
 }
 
+const LISTS = ["outline", "children", "references", "links_out", "links_in"]
+const CITED_LISTS = ["sources", "cited_as_source_by"]
+
 /**
- * Les données en champs sous `MAX_DATA_CHARS` : le plan, les enfants, puis les blocs `reference` et
- * les liens (E03-S07) raccourcis au besoin (N2).
+ * Les données en champs sous `MAX_DATA_CHARS`, ou sous `room` : le plan, les enfants, puis les blocs `reference` et
+ * les liens (E03-S07), les sources et les pages qui citent la page, raccourcis au besoin (N2).
  */
-function fitted(data: Record<string, unknown>): Record<string, unknown> {
-  const room = MAX_DATA_CHARS - MARGIN
+function fitted(data: Record<string, unknown>, room = MAX_DATA_CHARS - MARGIN, fields = [...LISTS, ...CITED_LISTS]): Record<string, unknown> {
   const fit = { ...data }
-  for (const field of ["outline", "children", "references", "links_out", "links_in"]) {
+  for (const field of fields) {
     const value = fit[field]
     let list: unknown[] = Array.isArray(value) ? value : []
     while (JSON.stringify(fit).length > room && list.length > 0) {
@@ -86,6 +97,17 @@ export function paginate(request: PageRequest): ToolOutput {
   return pageOf(request).output
 }
 
+/**
+ * La même page quand son en-tête, avec ses sources et les pages qui la citent, ne laisse pas `FIRST_MIN` au texte (`first`) :
+ * ces lignes suivent le texte, entières, chacune dite hors du contenu (une partie peut commencer par elle), coupées en parties avec lui, et les champs se raccourcissent, les leurs d'abord.
+ */
+function withCitedBelow(request: PageRequest, cited: NonNullable<PageRequest["cited"]>, data: Record<string, unknown>, first: number): PageRequest {
+  const header = cited.headerWith([CITED_BELOW])
+  const missing = FIRST_MIN - first - serializedLength(request.header) + serializedLength(header)
+  const body = [request.served.body, cited.lines.map((line) => `(${OUTSIDE_PAGE}) ${line}`).join("\n")].filter((part) => part !== "").join("\n\n")
+  return { ...request, header, cited: undefined, served: { ...request.served, body }, data: missing > 0 ? fitted(data, JSON.stringify(data).length - missing, [...CITED_LISTS, ...LISTS]) : data }
+}
+
 /** Le même résultat, et les parties du corps qui restent à lire après celle-ci ; aucune quand il est servi entier. */
 export function pageOf(request: PageRequest): { output: ToolOutput; rest: string[] } {
   const { input, node, prefix, served } = request
@@ -108,6 +130,7 @@ export function pageOf(request: PageRequest): { output: ToolOutput; rest: string
   const room = MAX_RESULT_CHARS - frame - MARGIN
   const tail = Math.max(serializedLength(`\n\n${continued(999, 999)}`), serializedLength(footer === "" ? "" : `\n\n${footer}`))
   const first = room - serializedLength(`${request.header}\n\n`) - tail
+  if (request.cited && first < FIRST_MIN) return pageOf(withCitedBelow(request, request.cited, data, first))
   const next = room - serializedLength(`${shortHeader(999, 999)}\n\n`) - tail
   const parts = cutPages(served.body, first, next)
 
