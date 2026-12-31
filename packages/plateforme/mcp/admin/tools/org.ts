@@ -128,7 +128,7 @@ async function create(call: OpCall): Promise<AdminOutput> {
       summaryAddresses(host, result.addresses),
       firstAdminSummary(result.firstAdmin),
       // E05-S13 (AC-7, HN-E05S13-5) : l'écran client ne montre plus les accès ; le texte dit quel journal garde quels appels.
-      "You get a platform access to it for 7 days, with your reason. Its journal, which its administrators read, records the changes you make in the web app and your calls to its MCP server; your calls to this admin server are in the admin journal, which the platform team reads.",
+      "You get a platform access to it for 7 days, with your reason. Its administrators read this reason, and its journal, which records the changes you make in the web app and your calls to its MCP server; your calls to this admin server are in the admin journal, which the platform team reads.",
       nothingWas("created"),
     ].join("\n")
     return { text, data: { summary: { ...result.org, ...withHosts, first_admin: firstAdminData(result.firstAdmin) } }, nextActions: [] }
@@ -248,7 +248,7 @@ export const ORG_OPS: OpTable = {
     org: "new",
     twoStep: true,
     summary:
-      "Creates an organisation with its root page, context page, personal spaces, your platform access (7 days, with the required reason), its first address and, optional, its first administrator (admin_email): someone of the client, invited with the admin role by the invitation email of the web app (Équipes); never you nor a colleague.",
+      "Creates an organisation with its root page, context page, personal spaces, your platform access (7 days, with the required reason, which its administrators read), its first address and, optional, its first administrator (admin_email): someone of the client, invited with the admin role by the invitation email of the web app (Équipes); never you nor a colleague.",
     example: { org: "acme2", name: "Acme Deux", prefix: "acmedeux", host: "acme2.localhost", admin_email: "alice@example.com", reason: "Set-up requested by the client" },
     refusals: [
       "invalid_arguments: Inviting <admin_email> needs an address of <org> to sign in at: pass host, or leave admin_email out and name the administrator later with add_admin.",
@@ -293,7 +293,7 @@ export const ORG_OPS: OpTable = {
     schema: grantAccessSchema,
     org: "target",
     twoStep: false,
-    summary: "Opens or renews a platform access for 7 days, yours or a colleague's, with a required reason: they act as an administrator of the organisation, personal spaces and closed connector accounts (Google) excepted. An access that has ended is reopened by a colleague who still has one, or by the host's command.",
+    summary: "Opens or renews a platform access for 7 days, yours or a colleague's, with a required reason, which the administrators of the organisation read: write it for them, without naming another client. They act as an administrator of the organisation, personal spaces and closed connector accounts (Google) excepted. An access that has ended is reopened by a colleague who still has one, or by the host's command.",
     example: { org: "acme", email: "colleague@oto.example", reason: "Pilot support" },
     refusals: [
       "not_found: No member of the platform team has the email <email>.",

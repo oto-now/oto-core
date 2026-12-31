@@ -253,7 +253,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
 
   access open|date|leave|own-org|count
     L'accès de l'équipe plateforme aux organisations (platform_grants). open : rouvre ou renouvelle pour 7 jours l'accès
-    d'un membre de l'équipe (--email), avec son motif (--reason : la demande du client). date : donne 7 jours aux accès
+    d'un membre de l'équipe (--email), avec son motif (--reason : la demande du client, qui lit ce motif). date : donne 7 jours aux accès
     ouverts sans échéance. leave : retire quelqu'un de l'équipe, clôt ses accès et liste les places qu'il garde
     chez des clients et dans les organisations de l'équipe. own-org : marque une organisation comme celle de l'équipe elle-même. count : l'inventaire, en
     nombres et en dates, sans aucun nom.
