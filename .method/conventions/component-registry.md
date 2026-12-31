@@ -393,7 +393,6 @@ Scripts à clé service, jamais importés par le paquet ni par l'hôte (garde `t
 | pnpm platform:staff add\|remove\|list | `scripts/platform-staff.mjs` | Seule porte d'écriture de `platform_staff` (clé de service) (E08-S02) ; `add` écrit l'email (minuscules) et le nom (E01-S09) ; connexion d'administration ; le compte par l'API d'administration d'Auth (E01-S10 f1) ; `list` lit l'email copié dans la ligne, sans appel à Auth (M23) |
 
 ## Types partages
-
 | Type | Path | Usage |
 |------|------|-------|
 | ActionResult<T> | `src/types/index.ts` | Retour standard des Server Actions (`api-patterns.md § Type de retour standard`) |
