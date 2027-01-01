@@ -447,7 +447,7 @@ describe("TableauDuNoeud, rows set aside by the queue", () => {
 
   it("should say in the key cell how many times the row was served, in place of a lease, and nothing for a row still held", () => {
     rendre({ lignes: lignes([P003, P004, P005]), resume: resume(1) })
-    expect(cellule("P-004", "ref")).toHaveTextContent(/^P-004mise de côté · servie 4 fois sans écriture$/)
+    expect(cellule("P-004", "ref")).toHaveTextContent(/^P-004mise de côté · prise 4 fois sans rien y écrire$/)
     expect(cellule("P-004", "entreprise")).toHaveTextContent(/^—$/)
     expect(cellule("P-005", "ref")).toHaveTextContent(/^P-005en cours · claude-claire jusqu'à 14:05$/)
     expect(cellule("P-003", "ref")).toHaveTextContent(/^P-003$/)

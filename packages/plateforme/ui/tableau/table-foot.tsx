@@ -27,7 +27,7 @@ type Navigation = { reglages: Reglages; Lien: LienDeLHote; hrefDuTableau: (regla
 function MisesDeCote({ nombre, reglages, Lien, hrefDuTableau }: Navigation & { nombre: number }) {
   const pose = reglages.misesDeCote === true
   return (
-    <p>
+    <p className="pt-1.5">
       <Lien href={hrefDuTableau(basculerMisesDeCote(reglages))} className="oto-tag focus-visible:ring-2 focus-visible:ring-ink" data-interactive="" data-selected={pose ? "" : undefined}>
         <span className="oto-tag-label">{GRILLE.misesDeCote(nombre)}</span>
         {pose && <span className="oto-sr-only">{GRILLE.filtreActif}</span>}
