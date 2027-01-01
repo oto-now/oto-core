@@ -13,6 +13,7 @@ import { registerConnectors, type ConnectorOptions } from "../../packages/platef
 import { declarationProblem } from "../../packages/plateforme/server/connectors/declaration-check"
 import type { ConnectorDefinition, ConnectorFunctionDefinition, ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import { HOST_SESSION_MAX, type ConnectorRunner } from "../../packages/plateforme/server/connectors/host-runner"
+import { TOKEN_EXCHANGE_TIMEOUT_MS } from "../../packages/plateforme/server/connectors/token-endpoint"
 import { PlatformError } from "../../packages/plateforme/server/errors"
 import { memoryMark } from "../factories/described-connector"
 import { sessionTokens } from "../factories/session-connector"
@@ -140,6 +141,20 @@ describe("the declaration", () => {
 })
 
 describe("a call", () => {
+  it("should give a sign-in the time of an exchange, not the longer one of the reads", async () => {
+    vi.useFakeTimers()
+    let stopped: AbortSignal | null = null
+    const signIn: ConnectorRunner["signIn"] = ({ signal }) => {
+      stopped = signal
+      return new Promise(() => {})
+    }
+    registerConnectors([diary({ timeoutMs: 60_000 })], { runners: { diary: { ...host([]), signIn } } })
+    const refused = refusal(call(account()))
+    await vi.advanceTimersByTimeAsync(TOKEN_EXCHANGE_TIMEOUT_MS + 1)
+    await expect(refused).resolves.toMatchObject({ code: "upstream_error" })
+    expect(stopped).toMatchObject({ aborted: true })
+  })
+
   it("should sign in once, keep the session and send no request of the package", async () => {
     const session = secret()
     const runner = host([{ session, expiresIn: 3_000 }], [{ answer: { visit: { id: "v1" } } }, { answer: { visit: { id: "v2" } } }])

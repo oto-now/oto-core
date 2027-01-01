@@ -18,7 +18,7 @@ import { usableToken } from "./oauth-user"
 import { DOTTED_PATH } from "./probe-declaration"
 import { countSignIn, endPause, forgetRefusal, pauseSignIns, rememberedRefusal, rememberRefusal } from "./sign-in-pauses"
 import { bodyProblem } from "./signal-declaration"
-import { exchangeBoundMs, tokenEndpointApi } from "./token-endpoint"
+import { exchangeBoundMs, exchangeTimeoutMs, tokenEndpointApi } from "./token-endpoint"
 import { valueAt } from "./value-at"
 
 /** La sorte d'authentification, telle que la description la nomme. */
@@ -272,7 +272,8 @@ async function signIn(signer: Signer & { auth: SessionAuth | HostSessionAuth }, 
 /** La connexion par le code de l'hôte : il ne reçoit que les deux champs ; la session se range et se borne comme un cookie. */
 async function openedByRunner({ auth, credential, definition }: Signer & { auth: HostSessionAuth }, base: NonNullable<Signer["base"]>): Promise<StoredToken | "refused"> {
   const fields = { [auth.login]: credential.fields[auth.login], [auth.password]: credential.fields[auth.password] }
-  const opened = await openedByHost(auth.runner, definition.label, fields, definition.timeoutMs)
+  // Sous le verrou du compte : le délai d'un échange, pas celui des lectures, que le verrou n'attendrait pas.
+  const opened = await openedByHost(auth.runner, definition.label, fields, exchangeTimeoutMs(definition.timeoutMs))
   if (opened === "refused") return opened
   return { token: `${base.url} ${opened.session}`, expiresAt: new Date(Date.now() + sessionLife(opened.expiresIn, SESSION_LIFE_MIN_S) * 1000) }
 }

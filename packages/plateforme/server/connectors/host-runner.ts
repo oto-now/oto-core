@@ -24,7 +24,7 @@ export type ConnectorRunner = {
    * Ouvre une session avec les deux champs du compte, chacun sous son nom. Rend la session (ASCII visible, sans espace, 16 384
    * caractères au plus), que le paquet range chiffrée, et sa durée en secondes, tenue de 5 minutes à une heure ; `refused` :
    * le service refuse l'identifiant ou le mot de passe, et lui seul (le compte est marqué, rien ne repart avant une nouvelle
-   * saisie). Toute autre panne lève.
+   * saisie). Toute autre panne lève. `signal` : le délai d'un échange, 12 s au plus, quel que soit celui des fonctions.
    */
   readonly signIn: (account: { readonly fields: Readonly<Record<string, string>>; readonly signal: AbortSignal }) => Promise<{ readonly session: string; readonly expiresIn: number } | "refused">
   /**
