@@ -162,7 +162,7 @@ async function update(call: OpCall): Promise<AdminOutput> {
 
 async function hostAdded(call: OpCall): Promise<AdminOutput> {
   const identity = targetOf(call)
-  const { host } = await addHost(call.deps.db, identity, call.input)
+  const { host } = await addHost(call.deps.db, identity, call.input, { orgCreation: call.deps.orgCreation })
   const text = `Address ${host} now opens ${identity.org.slug}. Its DNS record and its domain on the hosting side are set outside the platform.`
   return { text, data: { host }, nextActions: AFTER_WRITE }
 }
@@ -205,14 +205,14 @@ async function revoked(call: OpCall): Promise<AdminOutput> {
 const orgOnly = z.object({ org: orgSlugSchema })
 const staffAdmin = "forbidden: op <op> of admin_org is reserved to platform team members who administer <org>."
 
-/** L'aide de `create` quand l'hôte branche un point de création (E09-S02, AC7) ; sans lui, celle d'E08-S02. */
+/** L'aide de `create` et d'`add_host` quand l'hôte branche un point de création (E09-S02, AC7) ; sans lui, celle d'E08-S02. */
 const APPLICATION_ADDRESSES =
   "The application may add its own addresses, for example a sub-domain of this cell: the summary lists them before anything is created."
 
 function helpOf(call: OpCall): string {
   if (!call.deps.orgCreation) return renderHelp("admin_org", ORG_OPS)
-  const create = { ...ORG_OPS.create, summary: `${ORG_OPS.create.summary} ${APPLICATION_ADDRESSES}` }
-  return renderHelp("admin_org", { ...ORG_OPS, create })
+  const add_host = { ...ORG_OPS.add_host, summary: `${ORG_OPS.add_host.summary} The application checks the address first, as in create: if it refuses, nothing is added.` }
+  return renderHelp("admin_org", { ...ORG_OPS, add_host, create: { ...ORG_OPS.create, summary: `${ORG_OPS.create.summary} ${APPLICATION_ADDRESSES}` } })
 }
 
 export const ORG_OPS: OpTable = {

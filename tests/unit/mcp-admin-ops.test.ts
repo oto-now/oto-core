@@ -263,7 +263,7 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       expect(text).toContain("Op get\nReads an organisation")
     })
 
-    it("should add the addresses of the application to the help of create when the host plugs a creation hook, the rest unchanged (E09-S02, AC7)", async () => {
+    it("should say what the application does in the help of create and add_host when the host plugs a creation hook, the rest unchanged (E09-S02, AC7)", async () => {
       const deps = await admin.deps("sam")
       const help = async (session: Awaited<ReturnType<typeof connectAdminMcp>>) => {
         const { code } = await session.openAdmin()
@@ -273,8 +273,11 @@ describe.skipIf(!sqlConfigured)(portable("admin MCP on a real database"), { time
       const hooked = await help(await connectAdminMcp({ ...deps, orgCreation: { addresses: () => [], created: async () => [] } }))
       const summary = CREATE_SUMMARY
       const added = "The application may add its own addresses, for example a sub-domain of this cell: the summary lists them before anything is created."
+      const addHost = "Adds an address (host) that opens the organisation, for its web app and its assistants."
+      const checked = "The application checks the address first, as in create: if it refuses, nothing is added."
       expect(without).not.toContain(added)
-      expect(hooked).toBe(without.replace(summary, `${summary} ${added}`))
+      expect(without).not.toContain(checked)
+      expect(hooked).toBe(without.replace(summary, `${summary} ${added}`).replace(addHost, `${addHost} ${checked}`))
     })
   })
 

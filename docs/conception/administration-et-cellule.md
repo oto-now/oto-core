@@ -1,7 +1,7 @@
 # Administration et cellule
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-30
+- **Dernière révision** : 2027-01-01
 
 ## Résumé
 
@@ -105,6 +105,7 @@ Décision du 2026-12-25 : le premier administrateur d'une organisation est quelq
 - D24 : les sous-domaines et l'appel à l'hébergeur sont hors du paquet, qui n'expose qu'un point d'extension à la création d'une organisation ; le domaine de base est une variable de l'hôte.
 - H111 : l'hôte pose le sous-domaine `<slug>.<domaine de base>` à la création d'une organisation, désactivé sans `CELL_BASE_DOMAIN`, `VERCEL_TOKEN`, `VERCEL_PROJECT_ID` ; les étiquettes réservées sont refusées. HN-E09S02-1 : le domaine de base se lit dans `CELL_BASE_DOMAIN` (une valeur que `hostSchema` refuse vaut absente) ; `VERCEL_TEAM_ID` est facultatif. HN-E09S02-2 : sous-domaines jamais servis à une organisation : `app`, `www`, `api`, `mcp`, `manage`, `admin`, `docs`, `status`, `auth`, `mail`, `oto`, `share`, `dashboard` ; un seul niveau sous la base ; une étiquette avec `--` est refusée.
 - HN-E09S02-3 : la base d'abord (`create_org`), l'hébergeur ensuite : un échec chez Vercel laisse l'organisation et son adresse en place, à finir à la main dans Vercel par JB ; aucune opération de reprise. HN-E09S02-9 : une exception du point de création de l'hôte n'est jamais servie : `internal` sans message avant la création, ligne constante après ; ni son message ni sa pile ne vont au log.
+- `admin_org add_host` soumet l'adresse au même point (`OrgCreationHook.addresses`, avec le slug de l'organisation visée et cette seule adresse), pour qu'une adresse réservée par l'application le soit aussi au rattachement. Ordre : forme de l'adresse, droit de la personne, application, adresse déjà prise. Même refus et même panne qu'à la création, avant toute écriture ; les adresses rendues ne sont pas ajoutées et `created` n'est pas appelé, la mise en service restant hors du paquet.
 - H-cellule-saas : le test des sous-domaines de la cellule (oto-saas : `tests/unit/cellule-sous-domaines.test.ts`) passe par la porte publique `handleAdminMcp`, avec un vérificateur injecté et une graine en ligne par le pilote `postgres`, sans `tests/helpers/` : il se résout contre le paquet publié dans le dépôt du SaaS, qui garde `postgres` en `devDependencies`.
 
 ### Outils d'administration de l'hôte
@@ -225,3 +226,4 @@ Aucune à ce jour.
 - 2026-12-29 : export complet d'une organisation dans une archive chiffrée, lisible sans oto, et import de ce seul format, par le paquet (`org export`, `org import`) ; les scripts `org:export` et `org:import` et leur format sont retirés (source : rendre à une organisation ses données en fin de contrat).
 - 2026-12-31 : l'archive d'une personne porte aussi les fils de commentaires qu'elle a marqués lus ou non lus (source : ces lignes sont ses données).
 - 2026-12-30 : l'archive d'une personne porte ses favoris et ce que son assistant a lu des commentaires, pour les contenus qu'elle lit encore ; celle de l'organisation ne change pas (source : ces lignes sont ses données).
+- 2027-01-01 : `admin_org add_host` passe par le contrôle d'adresses de l'application, comme la création (source : une adresse réservée par l'application doit l'être aussi au rattachement).

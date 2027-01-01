@@ -5,10 +5,9 @@
 // l'organisation créée ; `createOrg` (`orgs.ts`) l'appelle. À part d'`orgs.ts`, qui passerait sinon
 // la borne de lignes d'ESLint. Sans point branché, la création reste celle d'E08-S02.
 import * as z from "zod/v4"
-import { hostSchema } from "../../schemas"
 import type { PlatformDb } from "../db"
-import { isPlatformError, PlatformError } from "../errors"
-import { addressTaken, orgOfHost } from "./hosts"
+import type { PlatformError } from "../errors"
+import { addressTaken, askApplication, orgOfHost } from "./hosts"
 
 /** Une ligne de statut que rend l'application pour une adresse, après la création (AC4). */
 export type AddressSetup = { host: string; status: string; line: string }
@@ -19,6 +18,10 @@ export type OrgCreationHook = {
    * Les adresses que l'application ajoute à la nouvelle organisation, demandées aux deux temps, après
    * les contrôles du service ; lever `PlatformError("invalid_arguments", …)` refuse la création avec
    * ce texte, toute autre exception devient une panne sans son message.
+   *
+   * Aussi appelé quand une adresse se rattache à une organisation existante (`admin_org add_host`), avec le
+   * slug de celle-ci et cette seule adresse, avant toute écriture : mêmes refus, mais les adresses rendues ne
+   * sont pas ajoutées, et `created` n'est pas appelé.
    */
   addresses(input: { slug: string; hosts: string[] }): string[] | Promise<string[]>
   /** Appelé une fois `create_org` réussi, avec toutes les adresses créées : une ligne de statut par adresse. */
@@ -34,15 +37,6 @@ export async function takenAddress(db: PlatformDb, hosts: readonly string[]): Pr
   return null
 }
 
-/** Une exception de l'application, servie comme une panne sans son message (H04, AC3). */
-function hookFailure(step: string): PlatformError {
-  // Ni son message ni sa pile : ils peuvent porter ce que l'application seule doit voir (HN-E09S02-9).
-  console.error(`[platform] createOrg: the organisation creation hook failed (${step})`)
-  return new PlatformError("internal", "Internal error.")
-}
-
-const HOST_LIST = z.array(hostSchema)
-
 /**
  * Les adresses que l'application ajoute (AC2, AC3, AC6), demandées une fois les contrôles du service
  * passés : son refus `invalid_arguments` passe tel quel ; chaque adresse rendue repasse `hostSchema`,
@@ -54,16 +48,8 @@ export async function applicationAddresses(
   slug: string,
   passed: readonly string[],
 ): Promise<CreationAddresses> {
-  let returned: unknown
-  try {
-    returned = await hook.addresses({ slug, hosts: [...passed] })
-  } catch (failure) {
-    if (isPlatformError(failure) && failure.code === "invalid_arguments") throw failure
-    throw hookFailure("addresses")
-  }
-  const parsed = HOST_LIST.safeParse(returned)
-  if (!parsed.success) throw hookFailure("addresses")
-  const added = [...new Set(parsed.data)].filter((address) => !passed.includes(address))
+  const returned = await askApplication(hook, slug, passed, "createOrg")
+  const added = [...new Set(returned)].filter((address) => !passed.includes(address))
   const taken = await takenAddress(db, added)
   if (taken) throw taken
   return { hosts: [...passed, ...added], added }
