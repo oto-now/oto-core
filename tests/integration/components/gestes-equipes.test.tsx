@@ -363,7 +363,8 @@ describe("member gestures (AC6 to AC9)", () => {
 
       rendreLaReponse(FAIT)
       const issue = await screen.findByRole("dialog", { name: "Compte rouvert" })
-      expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true)
+      // La réponse se peint avant la fin de l'envoi, qui retient encore Échap.
+      await waitFor(() => expect(fireEvent.keyDown(document.body, { key: "Escape" })).toBe(true))
       expect(screen.getAllByRole("dialog")).toHaveLength(1)
       expect(within(issue).getByRole("status")).toHaveTextContent("Les sessions de Claire Morel sont fermées.")
       expect(executer.mock.calls).toEqual([[CLAIRE]])
@@ -692,7 +693,10 @@ describe("team gestures (AC11 to AC14)", () => {
     expect(envoi()).toEqual({ url: `/api/platform/teams/${VENTES}/members`, methode: "POST", corps: { userId: ADA } })
 
     fetchMock.mockResolvedValueOnce(reponse(200, { data: { membership: {} } }))
-    fireEvent.click(personnes.getByRole("button", { name: "Retirer Claire Morel de cette équipe" }))
+    const retirer = personnes.getByRole("button", { name: "Retirer Claire Morel de cette équipe" })
+    // La relecture est demandée avant la fin de l'envoi, qui tient encore les boutons inertes.
+    await waitFor(() => expect(retirer).toBeEnabled())
+    fireEvent.click(retirer)
     // M36 (fiche D94 B) : rien ne part avant la confirmation.
     const question = dialogue("Retirer Claire Morel de l'équipe Ventes ?")
     expect(question.getByText("Claire Morel perd les accès que lui donnait l'équipe Ventes. « Ajouter » l'y remet à tout moment.")).toBeInTheDocument()

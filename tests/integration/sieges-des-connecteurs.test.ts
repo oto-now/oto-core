@@ -1066,7 +1066,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     const designation = await underLimitsLock(async () => {
       const waiting = refusal(assign(second))
       // Le plafond de 2, lu hors de la transaction avant d'attendre le verrou : la baisse ne le change plus pour elle.
-      await new Promise((resolve) => setTimeout(resolve, 300))
+      await vi.waitFor(() => expect(reads).toHaveLength(2), { timeout: 10_000 })
       ceiling = 1
       return { waiting }
     })
