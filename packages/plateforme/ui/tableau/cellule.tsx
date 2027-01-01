@@ -18,6 +18,7 @@
 import type { ReactNode } from "react"
 import { Info } from "@phosphor-icons/react/dist/ssr/Info"
 import type { CellValue, TableColumn, TableRowRead } from "../../schemas"
+import { instantOf, isValidDate } from "../../schemas/tables"
 import { LIEN } from "../components/classes"
 import { Icon } from "../ds/react/icon"
 import { Popover, PopoverBody } from "../ds/react/popover"
@@ -37,8 +38,12 @@ const EXTERNE = /^https?:\/\//i
 function valeurLisible(colonne: TableColumn, valeur: CellValue): string {
   if (colonne.type === "number" && typeof valeur === "number") return nombreLisible(valeur)
   if (colonne.type === "bool" && typeof valeur === "boolean") return valeur ? TEXTES_DE_CELLULE.oui : TEXTES_DE_CELLULE.non
-  if (colonne.type === "date" && typeof valeur === "string") return dateLisible(valeur) ?? valeur
-  if (colonne.type === "datetime" && typeof valeur === "string") return dateEtHeureLisibles(valeur) ?? valeur
+  // `new Date` lirait `04/09/2026` le 9 avril : seule une valeur du type de la colonne passe au format.
+  if (colonne.type === "date" && typeof valeur === "string") return isValidDate(valeur) ? (dateLisible(valeur) ?? valeur) : valeur
+  if (colonne.type === "datetime" && typeof valeur === "string") {
+    const instant = instantOf(valeur)
+    return instant === null ? valeur : (dateEtHeureLisibles(new Date(instant).toISOString()) ?? valeur)
+  }
   return String(valeur)
 }
 

@@ -15,11 +15,13 @@ import {
   NODE_HEAD_MAX,
   parseCsv,
   segmentOf,
+  type CheckedImport,
   type ColumnType,
   type CsvSeparator,
   type ImportProblem,
   type TableHeader,
 } from "../../schemas"
+import { dayFirstOf } from "../../schemas/csv-cells"
 import { COLUMN_TYPES, KEY_COLUMN_TYPES } from "../../schemas/tables"
 import { messageDErreur } from "../api/messages"
 import { Field } from "../ds/react/forms"
@@ -27,6 +29,7 @@ import { Alert, Button } from "../ds/react/primitives"
 import { Progress } from "../ds/react/progress"
 import { Select } from "../ds/react/select"
 import { Table, type Column } from "../ds/react/table"
+import { dateEtHeureLisibles, dateLisible } from "../format/dates"
 import { nombreLisible } from "../format/nombres"
 import { colonnesEnvoyees, decoder, encodageDe, envoyerLesLots, planDuCsv, type Choix, type Encodage, type PlanDuCsv, type Refus } from "./envoi-d-import"
 import { IMPORT } from "./libelles"
@@ -58,6 +61,14 @@ function Problemes({ problemes }: { problemes: readonly ImportProblem[] }) {
       {reste > 0 ? ` ${IMPORT.etAutres(reste)}.` : ""}
     </Alert>
   )
+}
+
+/** Ce que l'import lit jour d'abord, dit avant l'envoi ; le mois en lettres, que personne ne lit à l'envers. */
+function JourDAbord({ controle }: { controle: CheckedImport }) {
+  const lues = controle.problems.length === 0 ? dayFirstOf(controle.dates) : null
+  if (!lues) return null
+  const lue = (lues.value.includes("T") ? dateEtHeureLisibles(lues.value) : dateLisible(lues.value)) ?? lues.value
+  return <p className="text-sm text-mute">{IMPORT.jourDAbord(lues.count, nombreLisible(lues.count), lues.text, lue)}</p>
 }
 
 const optionsDesTypes = COLUMN_TYPES.map((type) => ({ value: type, label: IMPORT.types[type] }))
@@ -185,6 +196,7 @@ export function ReglagesDuCsv(proprietes: Proprietes) {
       {plan && plan.ignorees.length > 0 && <p className="text-sm text-mute">{IMPORT.ignorees(plan.ignorees.join(", "))}</p>}
       {controle?.tooLarge && <Alert tone="fail">{IMPORT.tropGrand}</Alert>}
       {controle && <Problemes problemes={controle.problems} />}
+      {controle && <JourDAbord controle={controle} />}
       {plan && <Apercu plan={plan} />}
       {/* La progression de l'envoi (AC-b3). */}
       {envoi.progression && <Progress label={IMPORT.progression} value={envoi.progression.faites} max={envoi.progression.total} />}

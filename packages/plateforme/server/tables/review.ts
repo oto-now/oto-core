@@ -94,7 +94,7 @@ export async function decideReview(db: PlatformDb, identity: Identity, input: un
   const done = (outcome: ReviewOutcome): ReviewResult => ({ outcome, target: path, teamId })
   const gone = () => new PlatformError("not_found", `Row ${key} no longer exists in ${path}.`)
   const row = await rowByKey(db, table.node.id, key)
-  if (!row) throw gone()
+  if (!row) throw keyed.unlessStored === undefined ? gone() : new PlatformError("invalid_arguments", keyed.unlessStored)
   if (row.revision !== args.revision || stateOf(row, lifecycle.column) !== review.state) return done(skipped(key, row, lifecycle.column))
   const state = args.decision === "approve" ? review.approve : review.reject
   const decision = { column: lifecycle.column, expected: review.state, state, revision: args.revision, userId: identity.user.id, reason: args.reason }

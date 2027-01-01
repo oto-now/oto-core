@@ -122,6 +122,16 @@ describe("ImportDeFichier — a CSV (AC-b1 to AC-b4)", () => {
     expect(envoyes).toEqual([])
   })
 
+  it("should say before sending which dates it reads day first, and nothing once the column is a text", async () => {
+    const envoyes = simulerLesEnvois()
+    ouvrir(SOUS)
+    await choisirLeFichier(csv(["Nom;Jour", "Atelier;04/09/2026", "Forge;05/09/2026"]), "dates.csv")
+    expect(screen.getByText("Jour lu d'abord : 2 dates, par exemple 04/09/2026 → 4 septembre 2026.")).toBeInTheDocument()
+    expect(envoyes).toEqual([])
+    choisirDansLaListe(liste(IMPORT.type("jour")), IMPORT.types.text)
+    expect(screen.queryByText(/Jour lu d'abord/)).toBeNull()
+  })
+
   it("should list the first ten problems then « et N autres », and send nothing", async () => {
     const envoyes = simulerLesEnvois()
     ouvrir(TABLEAU)

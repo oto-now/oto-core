@@ -38,12 +38,19 @@ function numberKey(raw: string | number): { key: string } | { problem: string } 
 }
 
 /**
+ * Une clé bien formée. `unlessStored` : le refus d'un texte qui n'est pas du type de la colonne, dû seulement si aucune
+ * ligne ne le porte déjà ; seule la lecture des lignes le dit (`docs/conception/tableaux.md § Dates et instants`).
+ */
+export type KeyedRow = { key: string; unlessStored?: string }
+
+/**
  * La clé qui désigne une ligne (AC7, N19) : espaces de bord retirés avant tout ; vide ou porteuse d'un
  * caractère de contrôle, refusée ; pour une colonne clé `number`, un nombre fini ou son écriture
  * décimale, rangé en texte canonique (`12000`, `"12000"` et `"12000.0"` désignent la même ligne) ;
- * puis 200 caractères au plus, `valueProblem` de la colonne clé et `blockKeySchema` (E01-S06).
+ * puis 200 caractères au plus, `valueProblem` de la colonne clé et `blockKeySchema` (E01-S06). Une clé `date` hors type
+ * reste une clé, avec son refus à rendre si aucune ligne ne la porte.
  */
-export function rowKey(header: TableHeader, raw: string | number): { key: string } | { problem: string } {
+export function rowKey(header: TableHeader, raw: string | number): KeyedRow | { problem: string } {
   const text = typeof raw === "string" ? trimSpaces(raw) : raw
   if (text === "") return { problem: EMPTY_KEY }
   if (typeof text === "string" && /\p{Cc}/u.test(text)) return { problem: CONTROL_KEY }
@@ -54,9 +61,9 @@ export function rowKey(header: TableHeader, raw: string | number): { key: string
   const length = charCount(typed.key)
   if (length > ROW_KEY_MAX) return { problem: `key: a key holds ${ROW_KEY_MAX} characters at most (not ${formatCount(length)} characters).` }
   const problem = column.type === "number" ? null : valueProblem(column, typed.key)
-  if (problem !== null) return { problem: `key: ${problem}.` }
+  if (problem !== null && column.type !== "date") return { problem: `key: ${problem}.` }
   const checked = blockKeySchema.safeParse(typed.key)
-  return checked.success ? { key: checked.data } : { problem: `key: ${checked.error.issues[0]?.message ?? "invalid key."}` }
+  return checked.success ? { key: checked.data, ...(problem === null ? {} : { unlessStored: `key: ${problem}.` }) } : { problem: `key: ${checked.error.issues[0]?.message ?? "invalid key."}` }
 }
 
 /** Pourquoi un état ne se pose pas par une écriture ou une libération (H98, P10). */

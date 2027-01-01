@@ -22,7 +22,7 @@ import { formatCount } from "../nodes/document"
 import { checkAggregateArgs } from "./check"
 import { matchesRow, parseFilter, unknownColumns, unknownColumnsMessage } from "./filters"
 import { columnOf } from "./header"
-import { loadTable, rowCells, type LoadedTable } from "./meta"
+import { loadTable, normalizeValue, rowCells, type LoadedTable } from "./meta"
 import { tableOutput } from "./output"
 import { NATURAL } from "./paging"
 import { countRows, FILTERED_ROWS_MAX, loadRows, tooManyRows } from "./rows"
@@ -80,7 +80,9 @@ type Bucket = { value?: CellValue; members: ReadonlyMap<string, CellValue>[] }
 function buckets(entries: readonly ReadonlyMap<string, CellValue>[], groupBy: TableColumn | null): Bucket[] {
   const byValue = new Map<string, Bucket>()
   for (const cells of entries) {
-    const value = groupBy ? cells.get(groupBy.name) : undefined
+    const cell = groupBy ? cells.get(groupBy.name) : undefined
+    // Deux formes d'un même instant ne font qu'un groupe ; un texte hors type forme le sien.
+    const value = groupBy && cell !== undefined ? normalizeValue(groupBy, cell) : cell
     const id = value === undefined ? "" : JSON.stringify(value)
     const bucket = byValue.get(id) ?? { ...(value === undefined ? {} : { value }), members: [] }
     bucket.members.push(cells)

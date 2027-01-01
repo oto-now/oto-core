@@ -31,14 +31,21 @@ type Refused = { key: string; reason: string }
  */
 type Judged = { rows: StoredRow[]; missing: string[]; invalid: Refused[]; claimed: StoredRow[]; changed: StoredRow[]; review: string[] }
 
+/** Les clés demandées, et leurs refus ; `unless` : celui d'une clé hors type, qui tombe si une ligne la porte. */
+type Requested = { keys: string[]; refused: (Refused & { unless?: string })[] }
+
 /** Les clés de l'appel, normalisées comme celles de `table.write` (N19), sans doublon ; une clé mal formée est refusée. */
-function keysOf(table: LoadedTable, raw: TableDeleteRowsArgs["keys"]): { keys: string[]; refused: Refused[] } {
+function keysOf(table: LoadedTable, raw: TableDeleteRowsArgs["keys"]): Requested {
   const keys = new Set<string>()
-  const refused: Refused[] = []
+  const refused: Requested["refused"] = []
   for (const key of raw) {
     const keyed = rowKey(table.header, key)
-    if ("key" in keyed) keys.add(keyed.key)
-    else refused.push({ key: String(key), reason: keyed.problem })
+    if ("problem" in keyed) {
+      refused.push({ key: String(key), reason: keyed.problem })
+      continue
+    }
+    keys.add(keyed.key)
+    if (keyed.unlessStored !== undefined) refused.push({ key: String(key), reason: keyed.unlessStored, unless: keyed.key })
   }
   return { keys: [...keys], refused }
 }
@@ -54,7 +61,7 @@ function claimedReason(row: StoredRow, names: ReadonlyMap<string, string>): stri
 }
 
 /** Les lignes des clés, lues en une fois et jugées : absente, réservée par une autre personne (bail actif), sinon à supprimer. */
-async function judge(context: FunctionContext, table: LoadedTable, requested: { keys: string[]; refused: Refused[] }): Promise<Judged> {
+async function judge(context: FunctionContext, table: LoadedTable, requested: Requested): Promise<Judged> {
   const { db, identity } = context
   const stored = await rowsByKey(db, table.node.id, requested.keys)
   const now = Date.now()
@@ -66,10 +73,11 @@ async function judge(context: FunctionContext, table: LoadedTable, requested: { 
     const row = stored.get(key)
     return row && !claimed.includes(row) ? [row] : []
   })
+  const invalid = requested.refused.filter(({ unless }) => unless === undefined || !stored.has(unless))
   return {
     rows,
-    missing: requested.keys.filter((key) => !stored.has(key)),
-    invalid: requested.refused,
+    missing: requested.keys.filter((key) => !stored.has(key) && !invalid.some(({ unless }) => unless === key)),
+    invalid: invalid.map(({ key, reason }) => ({ key, reason })),
     claimed,
     changed: [],
     review: rows.filter((row) => inReview(row, table.header)).map((row) => row.key),
@@ -109,7 +117,7 @@ function rowsText(count: number): string {
 }
 
 /** Le tableau chargé et l'écriture décidée, avant toute lecture de lignes (AC-f6). */
-async function writableTable(context: FunctionContext, args: TableDeleteRowsArgs): Promise<{ table: LoadedTable; requested: { keys: string[]; refused: Refused[] } }> {
+async function writableTable(context: FunctionContext, args: TableDeleteRowsArgs): Promise<{ table: LoadedTable; requested: Requested }> {
   const table = await loadTable(context, args.table)
   await requireWrite(context, table)
   return { table, requested: keysOf(table, args.keys) }
@@ -140,7 +148,7 @@ async function summarizeDeletion(context: FunctionContext, validated: TableDelet
  * par son id et la révision relue ; une ligne changée entre-temps n'est pas supprimée, refusée et
  * journalisée d'abord (`security-patterns.md § Idempotence et mutations concurrentes`).
  */
-async function deleteJudged(context: FunctionContext, table: LoadedTable, requested: { keys: string[]; refused: Refused[] }): Promise<Judged> {
+async function deleteJudged(context: FunctionContext, table: LoadedTable, requested: Requested): Promise<Judged> {
   const { db } = context
   return inTransaction(db, "tables: delete rows", async (sql) => {
     const judged = await judge(context, table, requested)

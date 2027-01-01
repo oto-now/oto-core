@@ -173,6 +173,13 @@ describe("TableauDuNoeud, columns and cells (AC2, AC18)", () => {
 })
 
 describe("TableauDuNoeud, provenance (AC3)", () => {
+  it("should show a text that is not of the type of its date column as it is stored, and format the others", () => {
+    const dates = (key: string, dernier_contact: string, relance_le: string): TableRowRead => ({ key, revision: 1, set: { ref: key, dernier_contact, relance_le, statut: "fait" }, provenance: {} })
+    rendre({ lignes: lignes([dates("A", "04/09/2026", "2026-09-24"), dates("B", "2026-09", "04/09/2026 14:30"), dates("C", "2026-09-04", "2026-09-24T14:30:00+02:00")]) })
+    for (const texte of ["04/09/2026", "2026-09-24", "2026-09", "04/09/2026 14:30", "4 septembre 2026", "24 septembre 2026 à 14:30"]) expect(screen.getByText(texte), texte).toBeInTheDocument()
+    expect(screen.queryByText(/avril|1 septembre/)).toBeNull()
+  })
+
   // 1.4.11 : une icône « info » après la valeur ouvre le détail dans un panneau posé par-dessus le tableau, au lieu du repli.
   it("should open the provenance of a cell from its info button, over the table: who, when, comment, proof, imported value", () => {
     rendre()
