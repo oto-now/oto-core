@@ -64,7 +64,7 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 
 ### Dates et instants
 
-Les lots 1 et 2 sont dans le code, les lots 3 et 4 sont conçus (« Lots », plus bas). **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. L'écran montre « septembre 2026 », sans jour inventé.
+Les lots 1 et 2 sont dans le code, les lots 3 et 4 sont conçus (« Lots », plus bas). **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. Le rangement est en ISO, l'affichage à part : l'écran montre « septembre 2026 », sans jour inventé.
 
 **Formes lues**, liste fermée. **Une date à barres ne se lit que dans un CSV** (`table.import`, l'écran, un ZIP) : la personne y apporte son fichier tel quel. `table.write`, une clé donnée à une fonction et un filtre ne lisent que les formes ISO ; l'assistant, qui voit la source, sait si elle met le jour ou le mois d'abord, le service non.
 
@@ -131,7 +131,7 @@ Face à une heure, un jour, un mois ou une année se lit en UTC, côté cellule 
 3. Formes nouvelles lues (mois, année, jour seul en `datetime`) : filtres et lignes incertaines, tri, groupes, affichage.
 4. Une version servie plus tard, ces formes écrites.
 
-Les lots 1 et 2 ne rangent aucune forme nouvelle. Les lots 3 et 4 changent ce qu'une cellule peut contenir : ils attendent l'accord du responsable du dépôt.
+Les lots 1 et 2 ne rangent aucune forme nouvelle. Les lots 3 et 4 changent ce qu'une cellule peut contenir : décidés par le responsable du dépôt, ils restent à faire.
 
 Peut attendre : `time_zone` dans un filtre ; `2026/09/24`, `24.09.2026`, jusqu'à un fichier réel. Ne se fait pas : un nombre, un mois en lettres, un groupe par mois, un geste qui normalise une colonne (un texte hors type demande un jugement par ligne), un ordre jour et mois qui suit la langue de l'organisation (un fichier ne change pas de sens avec un réglage).
 
@@ -265,7 +265,7 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
   - Ranger dans `data` ou `provenance` : ni ordre par index ni type contrôlé, et des données de service mêlées à celles de la ligne.
   - Une mise de côté rangée (colonne ou état du cycle) : il faudrait une tâche pour la poser à l'expiration et la recalculer à chaque changement de plafond ; un état toucherait aux données. Le prix du calcul : aucune date de mise de côté, et relever le plafond remet des lignes dans la file.
   - Un trigger qui tient le compteur : il servirait aussi le paquet précédent, mais devrait deviner en base ce qui est une écriture ; le service le sait.
-- **Dates et instants** (2027-01-01, proposé). Écartés, avec leur prix :
+- **Dates et instants** (2027-01-01, décidé par le responsable du dépôt). Écartés, avec leur prix :
   - Une date à barres lue aussi par `table.write` : un assistant qui recopie une date américaine l'écrirait à l'envers, et la ligne resterait fausse. Le prix du refus : un second appel, et deux listes de formes.
   - UTC supposé : « 14:30 » écrit à Paris se lirait 16:30, sans que rien ne le montre. Le prix du refus : un second appel.
   - Un fuseau par colonne, tableau ou organisation : un réglage de plus, appliqué sans se voir. Le paquet n'en a aucun : écrans à l'heure de Paris, base en UTC.
@@ -292,7 +292,7 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 
 ## Questions ouvertes
 
-- Ranger un mois ou une année, et un jour seul dans une colonne `datetime` (lots 3 et 4) ? Recommandé : oui, sans quoi un assistant invente le jour ou l'heure. À décider par le responsable du dépôt.
+Aucune à ce jour.
 
 ## Historique
 
@@ -314,3 +314,4 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - 2027-01-01 : dates et instants, conception seule, revue : dates à barres en CSV seulement, heures sans fuseau d'un fichier lues à l'heure de Paris à l'écran, lignes incertaines comptées ; lots 1 et 2 acceptés, lots 3 et 4 à décider. Ce document se découpe ensuite : la file de travail et les dates, chacune dans le sien (source : ticket du chantier).
 - 2027-01-01 : dates et instants, le lot 1 est dans le code ; restent les lots 2 à 4 (source : ticket du chantier).
 - 2027-01-01 : dates et instants, le lot 2 est dans le code (`time_zone`, changement d'heure, annonce à l'écran) ; restent les lots 3 et 4 (source : ticket du chantier).
+- 2027-01-01 : dates et instants, lots 3 et 4 acceptés : une valeur se range en ISO à sa précision (année, mois, jour, instant), et l'affichage en est distinct ; pas d'instant pour un jour seul, qui changerait de jour avec le fuseau — décidé par le responsable du dépôt (source : ticket du chantier).
