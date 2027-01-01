@@ -20,6 +20,7 @@ import { checkedProviders } from "./provider-notice"
 import type { ServerOnlyOption } from "./server-only"
 import type { SharingNotice } from "./sharing-notice"
 import type { TranslatedDescription } from "./translated-description"
+import type { ConnectorRunner } from "./host-runner"
 import type { HostSendLimits } from "./send-declaration"
 import { addressProblem, citesIdentity, type AddressSpec } from "./settings"
 
@@ -90,6 +91,11 @@ export type HostOptions = {
    * avec sa clé. Sans lui, « Connecter mon compte » est refusé nommément.
    */
   hostedLinks?: Readonly<Record<string, HostedLinkProvider>>
+  /**
+   * Le code de l'hôte derrière chaque connecteur `host_session`, par nom de connecteur : il ouvre la session d'un compte et lit
+   * le service, que le paquet ne sait pas joindre lui-même. Des lectures seulement. Sans lui, la déclaration est refusée.
+   */
+  runners?: Readonly<Record<string, ConnectorRunner>>
   /**
    * Le texte que chaque personne accepte avant de brancher un connecteur, par une clé, un consentement ou un compte rattaché :
    * un seul, écrit par l'hôte en français et en anglais, le nom du service et l'adresse de ses conditions à leurs repères
@@ -173,8 +179,8 @@ export function consentReturnOriginProblem(value: unknown): string | null {
     : "consentReturnOrigin must be an origin, such as https://app.example.com: a scheme https (http on the local machine only), a host, an optional port, nothing else."
 }
 
-/** Ce que l'hôte fournit à un connecteur : son application OAuth, le lecteur de ses champs, le port de son branchement. */
-export type HostGiven = { application: OAuthApplication | null; hostCredentials: HostCredentialReader | null; hostedLinks: HostedLinkProvider | null }
+/** Ce que l'hôte fournit à un connecteur : son application OAuth, le lecteur de ses champs, le port de son branchement, le code qui le court. */
+export type HostGiven = { application: OAuthApplication | null; hostCredentials: HostCredentialReader | null; hostedLinks: HostedLinkProvider | null; runner?: ConnectorRunner | null }
 
 /** Ce que l'hôte donne pour le texte à accepter, contrôlé ; composé par connecteur une fois les définitions contrôlées (`withAgreements`). */
 export type GivenAgreement = { agreement: Agreement | null; details: Map<string, AgreementDetails>; sharesKeep: Map<string, readonly string[]> }

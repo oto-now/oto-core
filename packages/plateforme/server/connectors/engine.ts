@@ -9,19 +9,19 @@
 // (`multipart.ts`), consommé après un appel réussi ; fichier rendu par la fonction (`output.file`, `file-output.ts`), rangé
 // en transit de l'appelant. Sans lui, chaque connecteur s'écrirait à la main. Le secret ne va que dans
 // l'authentification de la requête (`auth.ts`) : jamais dans un argument, un texte, une erreur ni un log.
-import type { AccountMarkReason } from "../../schemas"
 import type { FunctionOutput, FunctionSummary } from "../catalog/define"
 import { servedName } from "../catalog/registry"
 import { PlatformError, type PlatformErrorCode } from "../errors"
 import { asText, isJsonObject } from "../json"
 import { guardedFetch } from "./address-guard"
-import { renewsOnUnauthorized, resign as resignature, sign, type AccountCredential, type AccountMarker, type PreparedAuth, type Signature, type Signer } from "./auth"
+import { renewsOnUnauthorized, resign as resignature, sign, type AccountCredential, type PreparedAuth, type Signature, type Signer } from "./auth"
 import { bodyArgument, bodyTable } from "./body-argument"
 import { listedBody } from "./body-list"
 import { bodyEntries, tableBody } from "./body-table"
 import type { ConnectorView, ConnectorFunctionDefinition, ConnectorPagination } from "./definition"
 import { sameId } from "./expectations"
 import { runFileOutput } from "./file-output"
+import { ranByHost } from "./host-call"
 import { lostAnswer, requestJson, type ApiRequest, type ConnectorApi, type Fetch, type Resign } from "./http"
 import { declaredLevels, refuseUnserved } from "./levels"
 import { metered, type RequestMeter } from "./request-meter"
@@ -33,6 +33,7 @@ import { consumeSent, uploadOf, type TransitFiles, type Upload } from "./multipa
 import { shaped } from "./output"
 import { serviceAccountLevel } from "./service-account"
 import { watchSession } from "./session-transport"
+import { markedRefusal, settleMark } from "./settle-mark"
 import { connectorHeaders, querySettingPairs, resolveAddress, type AddressSpec } from "./settings"
 import { valueAt } from "./value-at"
 import { withDoubt } from "./write-doubt"
@@ -312,6 +313,7 @@ export async function executeDescribed(
   const fromSettings = { headers: connectorHeaders(connector, credential.settings), querySettings: querySettingPairs(connector, fn, credential.settings) }
   const api: ConnectorApi = { ...prepared.api, baseUrl: address.url }
   const signer: Signer = { auth: prepared.auth, definition: connector, credential, accountId: call.accountId, fetcherFor, base: address }
+  if (prepared.auth.kind === "session" && prepared.auth.runner) return ranByHost({ prepared, runner: prepared.auth.runner, call, signer }, args, (answer) => runExpectations(fn, args, answer, false))
   const pagination = fn.pagination
   const pages = pageCount(fn, args)
   const answers: unknown[] = []
@@ -348,44 +350,6 @@ export async function executeDescribed(
   if (mark && !call.settlesMark) await settleMark(mark, null, `connector ${connector.name}: account ${call.accountId}`)
   call.answered?.(answers)
   return { answers, next, ...(message?.forwarded ? { forwarded: message.forwarded } : {}) }
-}
-
-/**
- * Pose (une raison) ou lève (`null`) la marque d'un compte après une réponse du tiers : une écriture qui échoue ne change
- * jamais l'issue que le tiers a rendue (`markWriteFailed`).
- */
-export async function settleMark(mark: AccountMarker, reason: AccountMarkReason | null, where: string): Promise<void> {
-  await mark.set(reason).catch((error: unknown) => markWriteFailed(mark, reason === null ? "lift_failed" : "mark_failed", where, error))
-}
-
-const isMarkReason = (code: PlatformErrorCode): code is AccountMarkReason => code === "credential_rejected" || code === "quota_exhausted"
-
-/**
- * Un refus du tiers qui marque le compte (`marksAccount` : `credential_rejected`, `quota_exhausted`) pose la marque,
- * puis devient le refus que la marque dit (`AccountMarker.refusal`) ; tout autre refus passe tel quel. Sans marque ouverte (l'identité
- * lue au consentement, avant le compte), le refus passe tel quel. Une pose qui échoue rend le refus du tiers tel quel,
- * sans la phrase de la marque, qui n'est pas posée.
- */
-async function markedRefusal(mark: AccountMarker | undefined, error: unknown, where: string): Promise<unknown> {
-  if (!mark || !(error instanceof PlatformError) || !isMarkReason(error.code)) return error
-  try {
-    await mark.set(error.code)
-  } catch (failure) {
-    markWriteFailed(mark, "mark_failed", where, failure)
-    return error
-  }
-  return mark.refusal(error)
-}
-
-/**
- * L'écriture de la marque a échoué après la réponse du tiers : l'appel garde l'issue que le tiers a rendue (un succès
- * reste un succès : rejoué, un envoi partirait deux fois). L'échec se voit au log serveur (nom de l'erreur et compte,
- * sans secret) et à la ligne de journal de l'appel (`effect`, lu par `runCall`).
- */
-function markWriteFailed(mark: AccountMarker, effect: "mark_failed" | "lift_failed", where: string, failure: unknown): void {
-  const name = failure instanceof PlatformError ? failure.code : failure instanceof Error ? failure.name : typeof failure
-  console.error(`[platform] ${where}: mark ${effect === "lift_failed" ? "not lifted" : "not set"} (${name})`)
-  mark.effect = effect
 }
 
 /** Les éléments de la liste de chaque page (`output.items`) ; une page sans liste est une réponse inattendue. */

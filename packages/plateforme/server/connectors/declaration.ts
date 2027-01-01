@@ -17,7 +17,8 @@ import { isJsonObject } from "../json"
 import type { Tx } from "../sql"
 import { accessesProblem, accessProblem, accessViews, type AccessView } from "./accesses"
 import { modesProblem, neverSharedProblem } from "./account-owners"
-import { authHeader, prepareAuth, RUN_AUTH_KINDS, type PreparedAuth } from "./auth"
+import { authHeader, prepareAuth, type PreparedAuth } from "./auth"
+import { RUN_AUTH_KINDS } from "./auth-keys"
 import { keylessAccessesProblem } from "./keyless"
 import { bodyArgumentProblem } from "./body-argument"
 import { bodyListProblem } from "./body-list"
@@ -38,6 +39,7 @@ import { asyncProblem, costProblem, functionKeysProblem } from "./cost-declarati
 import { fileOutputProblem } from "./file-output"
 import { withFilePickers } from "./file-picker"
 import { accountIdentityProblem, baseAddressProblem, checkedApplications, checkedHostGifts, checkedPrivateApplications, consentReturnOriginProblem, FIELD_NAME, functionHostProblem, holderProblem, type HostGiven, type HostOptions } from "./host-declaration"
+import { checkedRunners, runnerFunctionProblem, type ConnectorRunner } from "./host-runner"
 import { filesProblem } from "./multipart"
 import { declaredLevels, functionScopesProblem, type AccessLevels } from "./levels"
 import { shapingProblem } from "./output"
@@ -232,13 +234,13 @@ const levelsOf = (auth: PreparedAuth): AccessLevels | null => (auth.kind === "us
  * les réglages, leurs titulaires, l'identité d'un compte rattaché. Puis son authentification préparée. Un refus nomme
  * l'accès. Les niveaux d'accès d'un connecteur à plusieurs accès se jugent ensemble (`levelsProblem`).
  */
-function preparedAccess(access: AccessView): PreparedAuth {
+function preparedAccess(access: AccessView, runner: ConnectorRunner | null): PreparedAuth {
   const { view } = access
-  const kindProblem = RUN_AUTH_KINDS.includes(String(view.auth?.kind)) ? null : prepareAuth(view)
+  const kindProblem = RUN_AUTH_KINDS.includes(String(view.auth?.kind)) ? null : prepareAuth(view, runner)
   const problem =
     modesProblem(view) ?? (typeof kindProblem === "string" ? kindProblem : null) ?? accountProblem(view) ?? holderProblem(view) ?? accountIdentityProblem(view)
   if (problem) throw new CatalogRegistrationError(accessProblem(access, problem) ?? problem)
-  const auth = prepareAuth(view)
+  const auth = prepareAuth(view, runner)
   if (typeof auth === "string") throw new CatalogRegistrationError(accessProblem(access, auth) ?? auth)
   return auth
 }
@@ -283,7 +285,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   const shape = connectorProblem(definition, reserved, seen) ?? presentationProblem(definition) ?? accessesProblem(definition)
   if (shape) throw new CatalogRegistrationError(shape)
   const views = accessViews(definition)
-  const prepared: PreparedAccess[] = views.map((access) => ({ access, auth: preparedAccess(access), probe: null, identity: null }))
+  const prepared: PreparedAccess[] = views.map((access) => ({ access, auth: preparedAccess(access, given.runner ?? null), probe: null, identity: null }))
   const kinds = prepared.map(({ auth }) => auth.kind)
   const together = keylessAccessesProblem(definition.name, kinds) ?? ownSessionProblem(definition.name, kinds, given.guarded === true) ?? levelsProblem(definition, prepared) ?? firstAccessProblem(prepared, ({ access }) => neverSharedProblem(access.view)) ?? sendLimitsProblem(definition)
   if (together) throw new CatalogRegistrationError(together)
@@ -298,6 +300,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
     const cursor = cursorArgument(fn)
     const later =
       functionKeysProblem(fn) ??
+      firstAccessProblem(prepared, ({ access }) => runnerFunctionProblem(access.view, fn)) ??
       firstAccessProblem(prepared, ({ access, auth }) => requestProblem(access.view, fn, auth) ?? querySettingsProblem(access.view, fn, auth.kind === "query" ? auth.param : null)) ??
       (typeof cursor === "object" && cursor !== null ? cursor.problem : null) ??
       controlsProblem(fn) ?? confirmReadsProblem(definition, fn) ??
@@ -363,7 +366,7 @@ export type ConnectorOptions = HostOptions & OpeningOptions & {
  * connecteur (celui de `platform.connectors`), espace de noms libre, doublon, libellé, description et domaine (`presentation-declaration.ts`), délai, table d'erreurs (et son
  * signal de refus, `body` et `marksAccount`, comme les refus de chaque fonction), champs
  * du secret et réglages, adresse (fixe, gabarit ou par réglage), authentification (`api_key`, `bearer`, `basic`,
- * `oauth2_client_credentials`, `session_login`, `oauth2_user` et `oauth2_jwt_bearer`, avec `scopes` ou des niveaux d'accès) ; puis chaque fonction : nom,
+ * `oauth2_client_credentials`, `session_login`, `host_session`, `oauth2_user` et `oauth2_jwt_bearer`, avec `scopes` ou des niveaux d'accès) ; puis chaque fonction : nom,
  * classe, description, schéma strict et compilé (JSON Schema 2020-12), exemples, requête, pagination, contrôles,
  * récapitulatif d'une fonction sensible, droits exigés d'un connecteur à niveaux (accordés par un niveau au moins), délai propre (toute clé inconnue d'une
  * fonction refusée), fonction longue (`background`, comme la règle 21 de la fabrique), coût (`cost`) et travail
@@ -376,7 +379,7 @@ export type ConnectorOptions = HostOptions & OpeningOptions & {
  * connecteur `oauth2_user` ; `options.consentReturnOrigin` : l'origine de retour commune des consentements ;
  * `options.privateOauthApplications` : l'application OAuth de connecteurs privés, par clé interne ;
  * `options.hostCredentials` : le lecteur des champs `holder: host` ; `options.hostedLinks` :
- * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.agreement`, `options.agreementDetails` et `options.sharesKeep` : le texte à accepter avant tout branchement (`agreement-text.ts`) ; `options.sharingNotices` : le rappel à confirmer avant de partager un compte ; `options.providers` : le prestataire montré avant d'ouvrir un connecteur payé par l'hôte ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
+ * le port du branchement hébergé d'un connecteur à `accountIdentity` ; `options.runners` : le code de l'hôte derrière un connecteur `host_session` (`host-runner.ts`) ; `options.agreement`, `options.agreementDetails` et `options.sharesKeep` : le texte à accepter avant tout branchement (`agreement-text.ts`) ; `options.sharingNotices` : le rappel à confirmer avant de partager un compte ; `options.providers` : le prestataire montré avant d'ouvrir un connecteur payé par l'hôte ; `options.sendLimits` : les plafonds d'envoi que l'hôte change ; `options.serverOnly` : les fonctions réservées au
  * serveur de l'hôte (`server-only.ts`) ; `options.onOpening` et `options.orgApplications` : les connecteurs « sur ouverture »
  * et ceux qu'une organisation peut connecter par sa propre application (`opening-declaration.ts`) ; `options.filePickers` : le sélecteur de fichiers d'un connecteur (`file-picker.ts`) ; `options.backgroundRunner` : le déclencheur des travaux en tâche de fond ; tous
  * fournis par l'hôte. Au premier refus, `CatalogRegistrationError` et rien n'est déclaré ;
@@ -391,9 +394,9 @@ export function registerConnectors(definitions: readonly ConnectorDefinition[], 
   const [applications, privateApplications] = [checkedApplications(definitions, options.oauthApplications), checkedPrivateApplications(options.privateOauthApplications)]
   const optionProblem = backgroundRunnerProblem(options.backgroundRunner) ?? consentReturnOriginProblem(options.consentReturnOrigin)
   if (optionProblem) throw new CatalogRegistrationError(optionProblem)
-  const { readers, ports, providers, asked } = checkedHostGifts(definitions, options)
+  const [{ readers, ports, providers, asked }, runners] = [checkedHostGifts(definitions, options), checkedRunners(definitions, options.runners)]
   const [reminders, translations] = [checkedSharingNotices(definitions, options.sharingNotices), checkedTranslatedDescriptions(definitions, options.translatedDescriptions)]
-  const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null })
+  const gift = (name: string): HostGiven => ({ application: applications.get(name) ?? null, hostCredentials: readers.get(name) ?? null, hostedLinks: ports.get(name) ?? null, runner: runners.get(name) ?? null })
   const connectors = withAgreements(withHostSendLimits(definitions, options.sendLimits).map((definition) => ({ ...declared(definition, reserved, seen, gift(definition.name)), sharingNotice: reminders.get(definition.name) ?? null, provider: providers.get(definition.name) ?? null, translatedDescription: translations.get(definition.name) ?? null })), asked, ports.keys())
   // Les derniers contrôles sont des arguments : ils lèvent avant que rien ne soit remplacé.
   replaceDeclaredConnectors(withFilePickers(withServerOnly(connectors, options.serverOnly), options.filePickers), options.consentReturnOrigin ?? null, privateApplications, { asked: asked.agreement, opening: checkedOpenings(connectors, options) })

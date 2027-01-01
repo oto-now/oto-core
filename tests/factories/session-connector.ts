@@ -3,7 +3,8 @@
 // avec sa marque, comme `token-store.ts` le tient en base, pour les essais sans base.
 import type { AccountMark } from "../../packages/plateforme/schemas"
 import type { StoredToken, TokenStore } from "../../packages/plateforme/server/connectors/auth"
-import type { ConnectorSessionLogin, ConnectorView } from "../../packages/plateforme/server/connectors/definition"
+import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
+import type { ConnectorSessionLogin } from "../../packages/plateforme/server/connectors/definition-session"
 import { fileConnector } from "./described-connector"
 
 export const SESSION_BASE = "https://crm.example.test/cabinet-7"
