@@ -37,12 +37,13 @@ export const GRID_SEARCH_MAX = 100
 /**
  * Les paramètres de la grille dans l'adresse (HN-E07S03-4), forme brute : `q` (100 caractères),
  * `sort` (`-` pour décroissant), `f` répété `<colonne>:<opération>:<valeur>` (30 au plus, opérateurs de H95), `n` de 20
- * à 200. La validation contre les colonnes est celle de `reglagesDepuisLAdresse` (`ui/tableau/adresse.ts`).
+ * à 200, `set_aside=1` (les seules lignes mises de côté). La validation contre les colonnes est celle de `reglagesDepuisLAdresse` (`ui/tableau/adresse.ts`).
  */
 export const tableScreenParamsSchema = z.object({
   q: z.string().trim().max(GRID_SEARCH_MAX).optional(),
   sort: z.string().max(80).optional(),
   f: z.array(z.string().max(300)).max(MAX_FILTER_CLAUSES).optional(),
+  set_aside: z.literal("1").optional(),
   n: z.coerce.number().int().min(GRID_PAGE_ROWS).max(GRID_ROWS_MAX).catch(GRID_PAGE_ROWS),
 })
 
@@ -78,10 +79,14 @@ export function shownView(view: Readonly<Record<string, unknown>>): Record<strin
 /** Les lignes de la grille (AC5 à AC7) : celles de la page, le nombre qui répond, le nombre du tableau. */
 export type TableGridRows = { rows: TableRowRead[]; total: number; count: number }
 
-/** Le résumé de la grille (AC8) : le compte de chaque état déclaré, zéros compris ; une somme par colonne nombre. */
+/**
+ * Le résumé de la grille (AC8) : le compte de chaque état déclaré, zéros compris ; une somme par colonne nombre ; les
+ * lignes que la file a mises de côté, `null` sans file.
+ */
 export type TableGridSummary = {
   states: { state: string; count: number }[] | null
   sums: { column: string; total: number }[]
+  set_aside_count: number | null
 }
 
 /**

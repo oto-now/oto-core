@@ -45,7 +45,7 @@ function ecran({ revue, niveau = 2, entete = ENTETE }: { revue?: { data: TableRe
         titre="Suivi des prospects"
         entete={entete}
         lignes={{ data: { rows: [], total: 0, count: 0 } }}
-        resume={{ data: { states: null, sums: [] } }}
+        resume={{ data: { states: null, sums: [], set_aside_count: null } }}
         revue={revue}
         reglages={reglagesDepuisLAdresse({}, entete)}
         niveau={niveau}

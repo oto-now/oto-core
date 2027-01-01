@@ -70,7 +70,7 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 
 ### File de travail : mémoire de service et plafond de reprises
 
-La base et le service sont codés ; l'écran et le plafond propre à un tableau restent à faire (§ Écart avec le code). La réservation elle-même (baux, quota, droits, revue) reste dans [file de travail et revue](file-de-travail-et-revue.md).
+La base, le service et l'écran sont codés ; le plafond propre à un tableau reste à faire (§ Écart avec le code). La réservation elle-même (baux, quota, droits, revue) reste dans [file de travail et revue](file-de-travail-et-revue.md).
 
 **Règles.**
 
@@ -118,7 +118,7 @@ La base et le service sont codés ; l'écran et le plafond propre à un tableau 
 | `table.rows`, et la ligne actuelle rendue par un refus de `table.write` | Les deux champs, avec la ligne. |
 | `table.write`, `table.import`, `table.delete_rows` | Compte rendu inchangé. |
 | `table.schema`, `read` d'un tableau | Après la ligne de `table.claim`, avec le plafond en vigueur : « A row is set aside after 3 claim(s) without a write, until a write. » Le cycle rendu par `table.schema` tait un plafond propre déjà rangé : il n'a pas d'effet et ne s'écrit pas. |
-| Écran du tableau | Le résumé du pied, sa vue de suivi, compte les lignes mises de côté sous la même recherche et les mêmes filtres (`set_aside_count`, nul sans file) : « Mises de côté : 2 ». Ce nombre est un filtre : un clic ne montre que ces lignes, un second les montre toutes. Aucun bouton ne remet une ligne en file. La cellule clé dit le motif, à la place du bail : « mise de côté · servie 3 fois sans écriture ». |
+| Écran du tableau | Le résumé du pied, sa vue de suivi, compte les lignes mises de côté sous la même recherche et les mêmes filtres (`set_aside_count`, nul sans file) : « Mises de côté : 2 ». Ce nombre est un filtre : un clic ne montre que ces lignes, un second les montre toutes ; l'adresse le porte (`set_aside=1`), à part du `filter` des assistants. Aucun bouton ne remet une ligne en file. La cellule clé dit le motif, à la place du bail : « mise de côté · servie 3 fois sans écriture ». |
 
 Les descriptions servies suivent. Celle de `table.claim` dit le nouvel ordre, le plafond et la **condition de progression**, que l'aide de `filter` reprend : « Filter on a column your processing writes, so that a processed row leaves the filter: e.g. {"contact": {"empty": true}} when you write a contact. verified_empty leaves the column empty: release such a row to another state. A row written but still in the filter comes back each time; only a row claimed too many times without a write (3 by default) is set aside. » Le défaut de `filter` devient « the rows served least recently, a new row ranking by its creation ». Celle de `table.release` dit qu'un relâchement n'est pas une écriture et, comme la note de version :
 
@@ -204,7 +204,7 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - M77 : une panne de la relecture du propriétaire que `writeNode` fait après `publish_node` fait sortir `createTable` sans `details.created`, le tableau déjà publié (HN-E10S01-21).
 - M78 : les 5 000 lignes d'un `table.import` s'écrivent une requête à la fois ; un import complet reste à mesurer contre `maxDuration`.
 - M56 : deux `table.write` qui prennent les mêmes lignes dans des ordres contraires peuvent s'interbloquer ; écrire les lignes d'un appel dans un ordre commun.
-- File de travail (§ File de travail : mémoire de service et plafond de reprises), ce qui reste à coder : l'écran du tableau (le compte des lignes mises de côté au pied, son filtre, le motif dans la cellule clé) ; la version N+1, qui laisse un tableau déclarer `lifecycle.max_unwritten_claims`, l'applique, et le garde quand l'écran change le réglage de la revue.
+- File de travail (§ File de travail : mémoire de service et plafond de reprises), ce qui reste à coder : la version N+1, qui laisse un tableau déclarer `lifecycle.max_unwritten_claims`, l'applique, et le garde quand l'écran change le réglage de la revue.
 - L'ancien index `idx_blocks_node_id_updated_at_key`, que l'ordre de la file est seul à lire, se retire une version plus tard, quand le paquet précédent ne sert plus.
 
 ## Questions ouvertes
@@ -227,3 +227,4 @@ Aucune.
 - 2026-12-31 : pas de type liste, un second tableau suffit (#50) — décidé par le responsable du dépôt.
 - 2027-01-01 : file de travail, mémoire de service et plafond de reprises sans écriture, conception seule ; un seul rang pour l'ordre, plafond ouvert en deux versions, borne 20, ni ordre explicite ni bouton de remise en file — décidé par le responsable du dépôt (source : ticket du chantier).
 - 2027-01-01 : la mémoire de service et le plafond de 3 sont dans le code, base et service (`20270101120000`) ; l'écran et la version N+1 restent à faire (source : ticket du chantier).
+- 2027-01-01 : l'écran du tableau dit les lignes mises de côté (compte et filtre au pied, motif dans la cellule clé) ; reste la version N+1 (source : ticket du chantier).

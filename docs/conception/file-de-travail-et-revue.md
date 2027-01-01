@@ -57,7 +57,7 @@ Plusieurs assistants (et plusieurs travailleurs d'un même assistant) traitent l
 
 ### Grille et vues dans une page
 
-- HN-E07S03-4 : la grille lit ses réglages dans l'adresse (`ui/tableau/adresse.ts`) : `q`, `sort` (`-` pour décroissant), `f` répété `<colonne>:<opération>:<valeur>` (`contains`, `eq`, `min`, `max`, `empty`, `not_empty`), `n` de 20 à 200 par 20 ; ces noms sont en anglais depuis ADR-020 ([adresses et langue](adresses-et-langue.md)).
+- HN-E07S03-4 : la grille lit ses réglages dans l'adresse (`ui/tableau/adresse.ts`) : `q`, `sort` (`-` pour décroissant), `f` répété `<colonne>:<opération>:<valeur>` (`contains`, `eq`, `min`, `max`, `empty`, `not_empty`), `set_aside=1` (les seules lignes mises de côté), `n` de 20 à 200 par 20 ; ces noms sont en anglais depuis ADR-020 ([adresses et langue](adresses-et-langue.md)).
 - HN-E07S03-5 : les blocs `reference` d'un nœud sont résolus côté serveur, désignés par leur `id` de bloc, 10 au plus rendus en place ; les suivants gardent leur lien. HN-E07S03-11 : un bloc `reference` sans `view` rend la carte du nœud cité, quel que soit son genre ; une `view` sur un chemin qui n'est pas un tableau est une vue illisible. HN-E07S03-12 : vues et cartes sont rendues par la page serveur et passées à l'écran et à l'éditeur en un `ReactNode` par `id` de bloc (`referencesRendues`) ; une référence non résolue garde le lien par défaut.
 
 ### Le pilote V1 : qualification de prospects
@@ -86,7 +86,7 @@ Plusieurs assistants (et plusieurs travailleurs d'un même assistant) traitent l
 ## Écart avec le code
 
 - M56 : deux `table.write` qui prennent les mêmes lignes dans des ordres contraires peuvent s'interbloquer ([tableaux](tableaux.md)).
-- L'écran ne dit pas encore les lignes mises de côté, et un tableau ne déclare pas son propre plafond ([tableaux](tableaux.md), § Écart avec le code).
+- Un tableau ne déclare pas son propre plafond ([tableaux](tableaux.md), § Écart avec le code).
 
 ## Questions ouvertes
 

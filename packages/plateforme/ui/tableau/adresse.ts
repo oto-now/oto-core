@@ -1,5 +1,5 @@
 // Les réglages de la grille dans l'adresse de l'hôte (E07-S03, AC4 à AC7 ; H95, H96, HN-E07S03-4) :
-// fonctions pures. `reglagesDepuisLAdresse` lit `q`, `sort`, `f` et `n` contre l'en-tête du tableau
+// fonctions pures. `reglagesDepuisLAdresse` lit `q`, `sort`, `f`, `set_aside` et `n` contre l'en-tête du tableau
 // (un réglage illisible est écarté, et l'écran le dit), traduit les clauses dans la grammaire de H95,
 // et reconnaît les champs d'un formulaire « Filtrer », que la page réécrit en `f` ; `adresseDesReglages`
 // écrit des réglages dans l'adresse. Sans lui, la page et la grille liraient chacune l'adresse, et un
@@ -23,7 +23,14 @@ export type Clause = { colonne: string; operation: Operation; valeur: string }
 export type Tri = { colonne: string; sens: "asc" | "desc" }
 
 /** Les réglages d'une grille, lus contre l'en-tête : ce que l'adresse porte, et ce qu'elle réécrit. */
-export type Reglages = { q: string | null; tri: Tri | null; clauses: Clause[]; n: number }
+export type Reglages = {
+  q: string | null
+  tri: Tri | null
+  clauses: Clause[]
+  n: number
+  /** Les seules lignes mises de côté par la file (`set_aside=1`) ; absent ou faux, toutes. */
+  misesDeCote?: boolean
+}
 
 /** Un filtre dans la grammaire de H95 (E07-S01) : `{ colonne: { opérateur: valeur } }`. */
 export type FiltreDeLaGrille = Record<string, Record<string, string | number | boolean>>
@@ -167,6 +174,13 @@ function triLu(valeur: string | undefined, entete: TableHeader): { tri: Tri | nu
   return { tri: { colonne, sens: valeur.startsWith("-") ? "desc" : "asc" }, ignores: false }
 }
 
+/** `set_aside=1`, sur un tableau à file seulement : ailleurs, aucune ligne n'est mise de côté et le réglage s'écarte. */
+function misesDeCoteLues(valeur: string | undefined, entete: TableHeader): { misesDeCote: boolean; ignores: boolean } {
+  if (valeur === undefined || valeur === "") return { misesDeCote: false, ignores: false }
+  const misesDeCote = entete.lifecycle !== undefined && tableScreenParamsSchema.shape.set_aside.safeParse(valeur).success
+  return { misesDeCote, ignores: !misesDeCote }
+}
+
 /**
  * Les champs d'un formulaire « Filtrer » (`column`, puis `contains`, `eq`, `min`, `max` et `presence`
  * : `empty` ou `not_empty`) en clauses de cette colonne ; un champ vide ne pose rien.
@@ -197,7 +211,7 @@ function filtreDesClauses(clauses: readonly Clause[], entete: TableHeader): Filt
 
 /**
  * Les réglages de la grille lus dans l'adresse (AC4 à AC7) : `q` (100 caractères), `sort`, les clauses
- * de `f` et `n` (20 à 200) ; une colonne inconnue, une opération qu'un type ne prend pas, une valeur
+ * de `f`, `set_aside` et `n` (20 à 200) ; une colonne inconnue, une opération qu'un type ne prend pas, une valeur
  * mal typée ou une trente et unième clause sont écartées, et `ignores` le dit. Les champs d'un
  * formulaire « Filtrer » remplacent les clauses de leur colonne ; `aReecrire` demande la redirection.
  */
@@ -206,9 +220,10 @@ export function reglagesDepuisLAdresse(parametres: Parametres, entete: TableHead
   const q = brut === undefined ? { success: true as const, data: undefined } : tableScreenParamsSchema.shape.q.safeParse(brut)
   const tri = triLu(premier(parametres.sort), entete)
   const lues = clausesLues(tous(parametres.f), entete)
+  const aside = misesDeCoteLues(premier(parametres.set_aside), entete)
   const n = tableScreenParamsSchema.shape.n.parse(premier(parametres.n))
   let clauses = lues.clauses
-  let ignores = !q.success || tri.ignores || lues.ignores
+  let ignores = !q.success || tri.ignores || lues.ignores || aside.ignores
   const nomDuFormulaire = premier(parametres.column)
   if (nomDuFormulaire !== undefined) {
     const colonne = entete.columns.find((une) => une.name === nomDuFormulaire)
@@ -218,26 +233,27 @@ export function reglagesDepuisLAdresse(parametres: Parametres, entete: TableHead
     ignores ||= formulaire.ignores || reunies.length > MAX_FILTER_CLAUSES
   }
   const texte = q.success && q.data ? q.data : ""
-  return { q: texte === "" ? null : texte, tri: tri.tri, clauses, n, filtre: filtreDesClauses(clauses, entete), ignores, aReecrire: nomDuFormulaire !== undefined }
+  return { q: texte === "" ? null : texte, tri: tri.tri, clauses, misesDeCote: aside.misesDeCote, n, filtre: filtreDesClauses(clauses, entete), ignores, aReecrire: nomDuFormulaire !== undefined }
 }
 
-/** Les réglages écrits dans l'adresse, sans `?` : `q`, `sort`, `f` répété, `n` hors défaut ; `""` sans réglage. */
+/** Les réglages écrits dans l'adresse, sans `?` : `q`, `sort`, `f` répété, `set_aside`, `n` hors défaut ; `""` sans réglage. */
 export function adresseDesReglages(reglages: Reglages): string {
   const recherche = new URLSearchParams()
   if (reglages.q) recherche.set("q", reglages.q)
   if (reglages.tri) recherche.set("sort", `${reglages.tri.sens === "desc" ? "-" : ""}${reglages.tri.colonne}`)
   for (const clause of reglages.clauses) recherche.append("f", `${clause.colonne}:${clause.operation}:${clause.valeur}`)
+  if (reglages.misesDeCote) recherche.set("set_aside", "1")
   if (reglages.n !== GRID_PAGE_ROWS) recherche.set("n", String(reglages.n))
   return recherche.toString()
 }
 
 /**
  * Les réglages qu'un formulaire GET garde en champs cachés (AC5, AC6) : la recherche (sauf dans le
- * formulaire de recherche), le tri, les clauses des autres colonnes ; jamais `n`, qui repart à 20.
+ * formulaire de recherche), le tri, les clauses des autres colonnes, les mises de côté ; jamais `n`, qui repart à 20.
  */
 export function champsGardes(reglages: Reglages, sauf: { recherche?: boolean; colonne?: string } = {}): [string, string][] {
   const clauses = reglages.clauses.filter((clause) => clause.colonne !== sauf.colonne)
-  return [...new URLSearchParams(adresseDesReglages({ q: sauf.recherche ? null : reglages.q, tri: reglages.tri, clauses, n: GRID_PAGE_ROWS })).entries()]
+  return [...new URLSearchParams(adresseDesReglages({ ...reglages, q: sauf.recherche ? null : reglages.q, clauses, n: GRID_PAGE_ROWS })).entries()]
 }
 
 /** Le tri suivant d'un en-tête (AC4) : croissant, puis décroissant sur la colonne déjà triée croissante. */
@@ -251,9 +267,18 @@ export function avecPlus(reglages: Reglages): Reglages {
   return { ...reglages, n: Math.min(reglages.n + GRID_PAGE_ROWS, GRID_ROWS_MAX) }
 }
 
-/** « Retirer les filtres » (AC6) : `q` et le tri gardés, `f` retiré ; une colonne seule pour « Retirer » de son filtre. */
+/** Un filtre est posé : une clause de colonne, ou les seules lignes mises de côté. */
+export const estFiltre = (reglages: Reglages) => reglages.clauses.length > 0 || reglages.misesDeCote === true
+
+/** « Mises de côté » : ne montre que ces lignes, ou les montre toutes de nouveau ; `n` repart à 20. */
+export function basculerMisesDeCote(reglages: Reglages): Reglages {
+  return { ...reglages, misesDeCote: !reglages.misesDeCote, n: GRID_PAGE_ROWS }
+}
+
+/** « Retirer les filtres » (AC6) : `q` et le tri gardés, `f` et `set_aside` retirés ; une colonne seule pour « Retirer » de son filtre. */
 export function sansFiltres(reglages: Reglages, colonne?: string): Reglages {
-  return { ...reglages, clauses: colonne === undefined ? [] : reglages.clauses.filter((clause) => clause.colonne !== colonne), n: GRID_PAGE_ROWS }
+  if (colonne === undefined) return { ...reglages, clauses: [], misesDeCote: false, n: GRID_PAGE_ROWS }
+  return { ...reglages, clauses: reglages.clauses.filter((clause) => clause.colonne !== colonne), n: GRID_PAGE_ROWS }
 }
 
 /** « Effacer la recherche » : `q` retiré, filtres et tri gardés. */

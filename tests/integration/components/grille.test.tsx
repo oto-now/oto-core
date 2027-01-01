@@ -78,6 +78,7 @@ const RESUME: { data: TableGridSummary } = {
   data: {
     states: STATES.map((state) => ({ state, count: [7, 0, 3, 0, 0][STATES.indexOf(state)] })),
     sums: [{ column: "montant_estime", total: 21000 }],
+    set_aside_count: 0,
   },
 }
 
@@ -435,6 +436,51 @@ describe("TableauDuNoeud, summary (AC8)", () => {
     expect(screen.getByRole("alert")).toHaveClass("oto-alert")
     expect(within(screen.getByRole("alert")).getByRole("link", { name: "Réessayer" })).toHaveAttribute("href", `${ADRESSE}?sort=ref`)
     expect(table()).toBeInTheDocument()
+  })
+})
+
+describe("TableauDuNoeud, rows set aside by the queue", () => {
+  const P004: TableRowRead = { key: "P-004", revision: 5, set: { ref: "P-004", statut: "à traiter" }, unwritten_claims: 4, set_aside: "4 claim(s) without a write (limit 3)" }
+  const P005: TableRowRead = { ...P002, key: "P-005", set: { ref: "P-005", statut: "en cours" }, unwritten_claims: 3 }
+  const resume = (set_aside_count: number | null) => ({ data: { ...RESUME.data, set_aside_count } })
+  const compte = () => screen.queryByRole("link", { name: /^Mises de côté/ })
+
+  it("should say in the key cell how many times the row was served, in place of a lease, and nothing for a row still held", () => {
+    rendre({ lignes: lignes([P003, P004, P005]), resume: resume(1) })
+    expect(cellule("P-004", "ref")).toHaveTextContent(/^P-004mise de côté · servie 4 fois sans écriture$/)
+    expect(cellule("P-004", "entreprise")).toHaveTextContent(/^—$/)
+    expect(cellule("P-005", "ref")).toHaveTextContent(/^P-005en cours · claude-claire jusqu'à 14:05$/)
+    expect(cellule("P-003", "ref")).toHaveTextContent(/^P-003$/)
+    // Rien ne remet une ligne en file depuis l'écran.
+    expect(screen.queryByRole("button", { name: /file|remettre|côté/i })).toBeNull()
+  })
+
+  it("should count them in the foot with a link that filters on them, then shows every row, keeping the other settings", () => {
+    const parametres = { q: "tilleuls", sort: "-ref", f: "statut:eq:à traiter" }
+    const autres = "q=tilleuls&sort=-ref&f=statut%3Aeq%3A%C3%A0+traiter"
+    rendre({ resume: resume(2), parametres: { ...parametres, n: "40" } })
+    expect(compte()).toHaveAccessibleName("Mises de côté : 2")
+    expect(compte()).not.toHaveAttribute("data-selected")
+    expect(compte()).toHaveAttribute("href", `${ADRESSE}?${autres}&set_aside=1`)
+    cleanup()
+
+    rendre({ resume: resume(2), lignes: lignes([P004], 30, 40), parametres: { ...parametres, set_aside: "1" } })
+    expect(compte()).toHaveAccessibleName("Mises de côté : 2 (filtre actif)")
+    expect(compte()).toHaveAttribute("data-selected")
+    expect(compte()).toHaveAttribute("href", `${ADRESSE}?${autres}`)
+    expect(screen.getByRole("link", { name: "Charger plus" })).toHaveAttribute("href", `${ADRESSE}?${autres}&set_aside=1&n=40`)
+    fireEvent.click(screen.getByRole("button", { name: "Trier sur Entreprise" }))
+    expect(derniereAdresse().searchParams.get("set_aside")).toBe("1")
+  })
+
+  it("should show no count at zero or without a queue, and still offer to remove the filter", () => {
+    for (const nombre of [0, null]) {
+      rendre({ resume: resume(nombre) })
+      expect(screen.queryByText(/Mises de côté/)).toBeNull()
+      cleanup()
+    }
+    rendre({ resume: resume(0), lignes: lignes([], 0, 10), parametres: { sort: "ref", set_aside: "1" } })
+    expect(screen.getAllByRole("link", { name: "Retirer les filtres" }).map((lien) => lien.getAttribute("href"))).toEqual([`${ADRESSE}?sort=ref`, `${ADRESSE}?sort=ref`])
   })
 })
 
