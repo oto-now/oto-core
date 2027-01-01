@@ -330,6 +330,24 @@ describe.skipIf(!sqlConfigured)(portable("the tokens in the arguments, through M
     ])
   })
 
+  it("should serve as tokens the keys of the rows a date bound leaves out, in the text and in left_out, by the three functions", async () => {
+    const { run, camille, jean } = await session()
+    const states = ["à traiter", "en cours", "fait"]
+    const columns = [{ name: "nom", type: "text", required: true }, { name: "echeance", type: "date" }, { name: "statut", type: "enum", required: true, options: states }]
+    const header = { columns, key: "nom", lifecycle: { column: "statut", states, working: "en cours" } }
+    expect((await run("write", { path: "ventes/echeances", kind: "table", title: "Échéances", summary: "Les échéances des clients.", header, publish: true })).isError).toBe(false)
+    const rows = ["Camille Dupré", "Jean Morin"].map((key) => ({ key, set: { echeance: "2026-09", statut: "à traiter" } }))
+    expect((await run("call", { function: "table.write", arguments: { table: "ventes/echeances", rows } })).isError).toBe(false)
+    const late = { echeance: { lt: "2026-09-04" } }
+    const calls: [string, Record<string, unknown>][] = [["table.rows", { filter: late }], ["table.aggregate", { where: late }], ["table.claim", { filter: late, worker: "w" }]]
+    for (const [name, args] of calls) {
+      const { isError, text, result } = await run("call", { function: name, arguments: { table: "ventes/echeances", ...args } })
+      expect([isError, text], name).toEqual([false, expect.stringContaining(`2 row(s) left out: echeance is not precise enough to compare with 2026-09-04: ${camille}, ${jean}`)])
+      expect(result.structuredContent, name).toMatchObject({ result: { left_out: [{ column: "echeance", bound: "2026-09-04", count: 2, keys: [camille, jean] }] } })
+      expect(JSON.stringify(result), name).not.toMatch(/Camille|Dupré|Morin/u)
+    }
+  })
+
   it("should refuse an unknown token, give a host function the id, serve its declared fields as tokens, and refuse a token toward a connector", async () => {
     const { run, camille, jean } = await session()
     const unknown = await run("read", { path: `ventes/${token("client", "0000000000000")}` })

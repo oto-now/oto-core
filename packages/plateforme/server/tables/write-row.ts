@@ -14,7 +14,7 @@
 // `force`, `readonly_override`, le marqueur `vide_assume`, `required_when`, `pattern`.
 import type { CellValue, TableColumn, TableHeader } from "../../schemas"
 import type { TableCellInput } from "../../schemas/table-write"
-import { isDateType, spanOf, type Zone } from "../../schemas/table-dates"
+import type { Zone } from "../../schemas/table-dates"
 import { isRecord } from "../../schemas/tables"
 import { columnOf } from "./header"
 import { keyValue, rowCells, shown, valueProblem, normalizeValue, type RowBlock } from "./meta"
@@ -294,11 +294,6 @@ function create(work: Work): void {
   }
 }
 
-/** Une valeur rangée qui se lit dans sa colonne : un mois ou une année n'y sont pas une faute à corriger, même si aucune écriture ne les range. */
-function readable(column: TableColumn, value: CellValue): boolean {
-  return isDateType(column.type) ? spanOf(column.type, value) !== null : valueProblem(column, value) === null
-}
-
 /** Notes d'une ligne existante (AC14, AC15) : une colonne requise sans valeur, une valeur hors format hors de l'écriture. */
 function notesOf(work: Work, touched: ReadonlySet<string>): string[] {
   const { header } = work.request
@@ -307,7 +302,7 @@ function notesOf(work: Work, touched: ReadonlySet<string>): string[] {
     if (column.name === header.key) return []
     if (column.required && missing(work, column)) return [`note: ${column.name} is required and has no value on this row.`]
     const value = cells.get(column.name)
-    if (touched.has(column.name) || value === undefined || readable(column, value)) return []
+    if (touched.has(column.name) || value === undefined || valueProblem(column, value) === null) return []
     return [`note: ${column.name} holds a value that is not ${expectedOf(column, value)} (${shown(value)}); fix it with set.`]
   })
 }

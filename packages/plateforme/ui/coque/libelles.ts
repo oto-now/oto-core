@@ -313,8 +313,8 @@ export const IMPORT = {
   attendus: {
     text: "un texte assez court",
     number: "un nombre",
-    date: "une date (AAAA-MM-JJ ou JJ/MM/AAAA)",
-    datetime: "une date et heure",
+    date: "une date (AAAA-MM-JJ ou JJ/MM/AAAA, sinon AAAA-MM ou AAAA)",
+    datetime: "une date, ou une date et heure",
     bool: "oui ou non",
     enum: "une des valeurs de la liste",
     email: "une adresse email",

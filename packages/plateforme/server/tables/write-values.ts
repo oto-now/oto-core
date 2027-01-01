@@ -27,8 +27,8 @@ export function describeValue(stored: unknown): CellValue {
 const EXPECTED: Record<Exclude<TableColumn["type"], "text">, string> = {
   number: "a number",
   bool: "true or false",
-  date: "a date YYYY-MM-DD",
-  datetime: "a date and time with a time zone",
+  date: "a date",
+  datetime: "a date, or a date and time with a time zone",
   enum: "one of its options",
   email: "an email address",
   url: "a URL",

@@ -8,7 +8,7 @@
 // (`security-patterns.md § Validation des inputs`).
 import { chars } from "./blocks"
 import { finished } from "./steps"
-import { isDateType, readDate, zoneOf, type ClockChange, type DateType, type ReadIn, type Zone } from "./table-dates"
+import { isDateType, readDate, spanOf, zoneOf, type ClockChange, type DateType, type ReadIn, type Zone } from "./table-dates"
 import { IMPORT_CELL_MAX, IMPORT_COLUMNS_MAX, IMPORT_ROWS_MAX, LINK_PATTERN } from "./table-write"
 import { COLUMN_TEXT_MAX, isEmail, KEY_COLUMN_TYPES, maxLengthOf, ROW_KEY_MAX, tableColumnSchema, type CellValue, type ColumnType } from "./tables"
 
@@ -96,7 +96,7 @@ function typedValue(column: PlainColumn, text: string): CellValue | null {
 function dateCell(type: DateType, text: string, zone: Zone | null | undefined): CellRead {
   const read = readDate(type, text, { csv: true, zone })
   if ("refusal" in read) return { expected: read.refusal, ...(read.clock ? { clock: read.clock } : {}) }
-  if (!read.dayFirst && !read.inZone) return { value: text }
+  if (!text.includes("/") && !read.inZone) return { value: text }
   return { value: read.value, ...(read.dayFirst ? { dayFirst: true } : {}), ...(read.inZone ? { inZone: true } : {}) }
 }
 
@@ -125,29 +125,36 @@ function mixedDecimals(values: readonly string[]): boolean {
   return seen.has(".") && seen.has(",")
 }
 
-/** Une cellule qu'une colonne de ce type lit ; une heure double ou absente compte, que le contrôle refuse en la nommant. */
-function fitsColumn(type: ColumnType, cell: string, zone: Zone | null | undefined): boolean {
-  const read = readCell({ name: "", type }, cell, zone)
-  return "value" in read || ("expected" in read && read.clock !== undefined)
+/** La précision qu'une colonne déduite `date` ou `datetime` porte au moins une fois : des mois ou des années seuls n'en font pas une. */
+const SHOWN = { date: "day", datetime: "instant" } as const
+
+/** Des cellules qu'une colonne de ce type lit toutes, et qui le montrent (`SHOWN`) ; une heure double ou absente compte pour un instant, que le contrôle refuse en la nommant. */
+function fitsColumn(type: ColumnType, cells: readonly string[], zone: Zone | null | undefined): boolean {
+  let shown = !isDateType(type)
+  for (const cell of cells) {
+    const read = readCell({ name: "", type }, cell, zone)
+    if ("empty" in read || ("expected" in read && !read.clock)) return false
+    shown ||= "expected" in read || (isDateType(type) && spanOf(type, read.value)?.precision === SHOWN[type])
+  }
+  return shown
 }
 
 function* inferColumn(name: string, cells: readonly string[], zone: Zone | null | undefined): Generator<void, ImportColumn> {
   const values = cells.filter((cell) => cell.trim() !== "")
-  const fits = (type: ColumnType) => values.every((value) => fitsColumn(type, value, zone))
   for (const type of values.length === 0 ? [] : INFERRED) {
-    if (fits(type) && (type !== "number" || !mixedDecimals(values))) return { name, type }
+    if (fitsColumn(type, values, zone) && (type !== "number" || !mixedDecimals(values))) return { name, type }
     yield
   }
   const longest = values.reduce((most, value) => Math.max(most, chars(value)), 0)
   return longest > COLUMN_TEXT_MAX ? { name, type: "text", max_length: longest } : { name, type: "text" }
 }
 
-/** Les colonnes d'un tableau créé restées un texte parce que leurs heures n'ont pas de fuseau ; hors la clé, qui ne peut pas être `datetime`. */
+/** Les colonnes d'un tableau créé sans fuseau restées un texte, et qu'un fuseau aurait faites `datetime` : une heure au moins y est écrite sans le sien ; hors la clé, qui ne peut pas l'être. */
 export function zonelessColumns({ columns, key }: InferredTable, rows: readonly (readonly string[])[]): string[] {
   const zone = zoneOf("UTC")
   return columns.flatMap(({ name, type }, index) => {
     const cells = type === "text" && name !== key ? rows.map((row) => row[index] ?? "").filter((cell) => cell.trim() !== "") : []
-    return cells.length > 0 && cells.every((cell) => fitsColumn("datetime", cell, zone)) ? [name] : []
+    return fitsColumn("datetime", cells, zone) ? [name] : []
   })
 }
 
@@ -155,8 +162,8 @@ export function zonelessColumns({ columns, key }: InferredTable, rows: readonly 
 export const zonelessText = (names: readonly string[]): string => `Created as text because their times have no time zone: ${names.join(", ")}.`
 
 /**
- * La clé d'une ligne telle que l'import la compare : sans blancs de bord, un nombre en écriture canonique, une date
- * rangée `YYYY-MM-DD` (`29/09/2026` et `2026-09-29` désignent la même ligne, FB-0014).
+ * La clé d'une ligne telle que l'import la compare : sans blancs de bord, un nombre en écriture canonique, une date en
+ * ISO (`29/09/2026` et `2026-09-29` désignent la même ligne, FB-0014 ; `2026-09`, une autre).
  */
 function keyText(column: ImportColumn, raw: string): string {
   const read = readCell(column, raw)
@@ -255,7 +262,7 @@ export type ImportPlan = {
   zone?: Zone | null
 }
 
-/** Une date dont le texte n'est pas la valeur lue : ce qui est écrit, sa valeur lue jour d'abord, si elle l'est dans le fuseau de l'appel, ou son problème. */
+/** Une date dont le texte n'est pas la valeur lue : ce qui est écrit, sa valeur si elle est lue jour d'abord, si elle l'est dans le fuseau de l'appel, ou son problème. */
 export type DateCell = { column: string; text: string; value?: string; inZone?: true; problem?: ImportProblem }
 
 /** Une ligne contrôlée : sa clé telle que l'import la compare, et ses valeurs rangées par colonne. */
@@ -392,10 +399,10 @@ export function importProblemsText(problems: readonly ImportProblem[]): string {
   return `${problems.slice(0, PROBLEMS_SHOWN).map(problemText).join("; ")}${more > 0 ? ` and ${more} more` : ""}`
 }
 
-/** Les dates à barres lues jour d'abord : combien, et la première. */
+/** Les dates à barres qui ont un jour, lu d'abord : combien, et la première. */
 export type DayFirst = { count: number; text: string; value: string }
 
-/** Ce qu'un import a lu jour d'abord ; `null` sans aucune date à barres. */
+/** Ce qu'un import a lu jour d'abord ; `null` sans aucune date à barres qui a un jour. */
 export function dayFirstOf(dates: readonly (readonly DateCell[])[]): DayFirst | null {
   const read = dates.flat().flatMap(({ text, value }) => (value === undefined ? [] : [{ text: text.trim(), value }]))
   return read.length === 0 ? null : { count: read.length, ...read[0] }

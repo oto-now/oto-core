@@ -173,7 +173,7 @@ describe("checkImport (AC-b4)", () => {
       { line: 6, key: "C", values: { nom: "C", montant: 3 } },
     ])
     expect(importProblemsText(checked.problems)).toBe(
-      'line 3, column nom: "" is not a key: every line needs one; line 4, column montant: "abc" is not a number; line 4, column jour: expected a date, e.g. 2026-09-24 or 24/09/2026 (day first) (not "2026-02-30"); line 4, column nom: "A" is not a key: line 2 has it already; line 5: 2 cells; the header line has 3',
+      'line 3, column nom: "" is not a key: every line needs one; line 4, column montant: "abc" is not a number; line 4, column jour: expected a date, e.g. 2026-09-24 or 24/09/2026 (day first), or 2026-09 or 2026 if that is all you know (not "2026-02-30"); line 4, column nom: "A" is not a key: line 2 has it already; line 5: 2 cells; the header line has 3',
     )
   })
 

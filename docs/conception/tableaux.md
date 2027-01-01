@@ -64,7 +64,7 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 
 ### Dates et instants
 
-Les lots 1 à 3 sont dans le code, le lot 4 est conçu (« Lots », plus bas) : un mois, une année, ou un jour seul en `datetime`, se lisent partout et ne s'écrivent encore nulle part. **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. Le rangement est en ISO, l'affichage à part : l'écran montre « septembre 2026 », sans jour inventé.
+Les quatre lots sont dans le code (« Lots », plus bas). **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. Le rangement est en ISO, l'affichage à part : l'écran montre « septembre 2026 », sans jour inventé.
 
 **Formes lues**, liste fermée. **Une date à barres ne se lit que dans un CSV** (`table.import`, l'écran, un ZIP) : la personne y apporte son fichier tel quel. `table.write`, une clé donnée à une fonction et un filtre ne lisent que les formes ISO ; l'assistant, qui voit la source, sait si elle met le jour ou le mois d'abord, le service non.
 
@@ -114,7 +114,7 @@ Face à une heure, un jour, un mois ou une année se lit en UTC, côté cellule 
 
 **Réécrire.** Deux formes d'un même instant : rien n'est écrit. Deux précisions du même jour : deux valeurs, donc une écriture, nommée au compte rendu ; `2026-09-24` n'est pas minuit.
 
-**CSV.** Chaque cellule se lit seule, formes mêlées admises ; un refus arrête l'appel et cite dix cellules au plus (ligne, colonne, valeur). À la création, une colonne devient `date` si tout s'y lit et qu'un jour au moins y figure, `datetime` avec un instant au moins ; sans fuseau, elle reste un texte, et la réponse de `table.import`, du dépôt par lien ou du ZIP le dit en la nommant, hors la clé, qui ne peut pas être `datetime`. « Convertir en tableau de données » (un tableau simple d'une page) la laisse aussi en texte, sans le dire. Une heure double ou absente n'en fait pas un texte : elle est refusée.
+**CSV.** Chaque cellule se lit seule, formes mêlées admises ; un refus arrête l'appel et cite dix cellules au plus (ligne, colonne, valeur). À la création, une colonne devient `date` si tout s'y lit et qu'un jour au moins y figure, `datetime` avec un instant au moins ; des mois seuls, ou mêlés à des années, restent un texte, des années seules un nombre. Sans `time_zone`, une colonne où figure une heure sans fuseau reste un texte, et la réponse de `table.import`, du dépôt par lien ou du ZIP le dit en la nommant, hors la clé, qui ne peut pas être `datetime`. « Convertir en tableau de données » (un tableau simple d'une page) la laisse aussi en texte, sans le dire. Une heure double ou absente n'en fait pas un texte : elle est refusée.
 
 **Ailleurs.**
 
@@ -132,7 +132,7 @@ Face à une heure, un jour, un mois ou une année se lit en UTC, côté cellule 
 3. Formes nouvelles lues (mois, année, jour seul en `datetime`) : filtres et lignes incertaines, tri, groupes, affichage.
 4. Une version servie plus tard, ces formes écrites.
 
-Les lots 1 à 3 ne rangent aucune forme nouvelle. Le lot 4 change ce qu'une cellule peut contenir : décidé par le responsable du dépôt, il reste à faire.
+Les lots 1 à 3 ne rangent aucune forme nouvelle. Le lot 4 change ce qu'une cellule peut contenir.
 
 Peut attendre : `time_zone` dans un filtre ; `2026/09/24`, `24.09.2026`, jusqu'à un fichier réel. Ne se fait pas : un nombre, un mois en lettres, un groupe par mois, un geste qui normalise une colonne (un texte hors type demande un jugement par ligne), un ordre jour et mois qui suit la langue de l'organisation (un fichier ne change pas de sens avec un réglage).
 
@@ -289,7 +289,6 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - M56 : deux `table.write` qui prennent les mêmes lignes dans des ordres contraires peuvent s'interbloquer ; écrire les lignes d'un appel dans un ordre commun.
 - File de travail (§ File de travail : mémoire de service et plafond de reprises), ce qui reste à coder : la version N+1, qui laisse un tableau déclarer `lifecycle.max_unwritten_claims`, l'applique, et le garde quand l'écran change le réglage de la revue.
 - L'ancien index `idx_blocks_node_id_updated_at_key`, que l'ordre de la file est seul à lire, se retire une version plus tard, quand le paquet précédent ne sert plus.
-- Dates et instants : reste le lot 4, écrire un mois, une année, un jour seul en `datetime`. D'ici là, seul le refus d'un filtre propose ces formes (4 et 5), jamais celui d'une écriture ; en `datetime`, le refus 3 propose `2026-09-24T14:30:00+02:00`, un jour seul ne s'y écrivant pas.
 
 ## Questions ouvertes
 
@@ -317,3 +316,4 @@ Aucune à ce jour.
 - 2027-01-01 : dates et instants, le lot 2 est dans le code (`time_zone`, changement d'heure, annonce à l'écran) ; restent les lots 3 et 4 (source : ticket du chantier).
 - 2027-01-01 : dates et instants, lots 3 et 4 acceptés : une valeur se range en ISO à sa précision (année, mois, jour, instant), et l'affichage en est distinct ; pas d'instant pour un jour seul, qui changerait de jour avec le fuseau — décidé par le responsable du dépôt (source : ticket du chantier).
 - 2027-01-01 : dates et instants, le lot 3 est dans le code (mois, année et jour seul lus : filtres, lignes incertaines, tri, affichage) ; reste le lot 4, dans une version servie plus tard (source : ticket du chantier).
+- 2027-01-01 : dates et instants, le lot 4 est dans le code (mois, année et jour seul écrits, à leur précision) ; la version qui le sert suit celle du lot 3 (source : ticket du chantier).

@@ -175,7 +175,7 @@ describe.skipIf(!sqlConfigured)(portable("the table functions through acme_call"
               properties: {
                 set: {
                   description:
-                    'Values by column, e.g. {"contact": {"value": "Anne Roy", "comment": "Page équipe du site"}, "email": {"value": "anne@exemple.test", "link": "https://exemple.test/contact"}}; a new value needs its proof when the table requires it (table.schema says it), except the state column, set bare within its allowed changes; a bare value equal to the stored one is ignored; a null refuses its row (default: none).',
+                    'Values by column, e.g. {"contact": {"value": "Anne Roy", "comment": "Page équipe du site"}, "email": {"value": "anne@exemple.test", "link": "https://exemple.test/contact"}}; a date as a text, 2026-09-24, or 2026-09 or 2026 if that is all you know; a new value needs its proof when the table requires it (table.schema says it), except the state column, set bare within its allowed changes; a bare value equal to the stored one is ignored; a null refuses its row (default: none).',
                   additionalProperties: {
                     description:
                       'A value (text, number, true or false), or {"value": …, "comment": "…"} or {"value": …, "link": "https://…"}: the value with a comment saying where you found it (1,000 characters at most) or the link of the source; a new value needs its proof when the table requires it (table.schema says it), except the state column, set bare within its allowed changes; a bare value equal to the stored one is ignored; a null refuses its row: use clear, or verified_empty with a reason.',

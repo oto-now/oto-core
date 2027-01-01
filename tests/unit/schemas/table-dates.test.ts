@@ -14,9 +14,10 @@ const read = (type: DateType, value: unknown, csv = false) => {
 const INSTANT = "2026-09-24T12:30:00.000Z"
 const NO_TIME = "a date column holds no time: write 2026-09-24, or use a datetime column"
 const NO_ZONE = "a time needs its time zone: write 2026-09-24T14:30:00+02:00"
-const DATE = "expected a date, e.g. 2026-09-24"
-const DATE_CSV = "expected a date, e.g. 2026-09-24 or 24/09/2026 (day first)"
-const DATETIME = "expected a date and time, e.g. 2026-09-24T14:30:00+02:00"
+const COARSER = "2026-09 or 2026 if that is all you know"
+const DATE = `expected a date, e.g. 2026-09-24, or ${COARSER}`
+const DATE_CSV = `expected a date, e.g. 2026-09-24 or 24/09/2026 (day first), or ${COARSER}`
+const DATETIME = `expected a date and time, e.g. 2026-09-24T14:30:00+02:00, or 2026-09-24, ${COARSER}`
 
 describe("spanOf", () => {
   const span = (type: DateType, value: unknown) => {
@@ -57,6 +58,17 @@ describe("readDate", () => {
     expect([read("date", "24/09/2026 14:30 +0200"), read("datetime", "24/09/2026 14:30 +0200")]).toEqual([DATE, DATETIME])
   })
 
+  it("should keep a year, a month and a day at their precision in both types, and read 09/2026 in a CSV only, never as read day first", () => {
+    for (const type of ["date", "datetime"] as const) {
+      for (const csv of [false, true]) for (const value of ["2026", "0050", "2026-09", "2026-09-24"]) expect(readDate(type, value, { csv }), `${type} ${value}`).toEqual({ value, dayFirst: false })
+      expect(readDate(type, "09/2026", { csv: true })).toEqual({ value: "2026-09", dayFirst: false })
+      expect(readDate(type, "04/09/2026", { csv: true })).toEqual({ value: "2026-09-04", dayFirst: true })
+      expect([read(type, "09/2026"), read(type, "24/09/2026")]).toEqual(type === "date" ? [DATE, DATE] : [DATETIME, DATETIME])
+      // Seul un texte de quatre chiffres est une année.
+      for (const value of [2026, 46289, 1790253000, "46289", "1790253000", "26", "-2026", "2026,5"]) expect([read(type, value), read(type, value, true)], String(value)).toEqual(Array(2).fill("a number is not read as a date: write 2026-09-24"))
+    }
+  })
+
   it("should refuse each other form in its own words, naming only what is read", () => {
     const cases: [DateType, unknown, string, string?][] = [
       ["date", "2026-09-24T14:30", NO_TIME],
@@ -64,19 +76,19 @@ describe("readDate", () => {
       ["date", "24/09/2026 14:30", DATE, NO_TIME],
       ["date", 46289, "a number is not read as a date: write 2026-09-24"],
       ["date", "46289", "a number is not read as a date: write 2026-09-24"],
-      ["datetime", 1790253000, "a number is not read as a date: write 2026-09-24T14:30:00+02:00"],
-      ["datetime", "46289,604", "a number is not read as a date: write 2026-09-24T14:30:00+02:00"],
-      ...["09/24/2026", "24/09/26", "4/9/2026", "2026-02-30", "31/02/2026", "2026-09", "09/2026", "2026/09/24", "24.09.2026", "septembre", true].map((value): [DateType, unknown, string, string] => ["date", value, DATE, DATE_CSV]),
+      ["datetime", 1790253000, "a number is not read as a date: write 2026-09-24"],
+      ["datetime", "46289,604", "a number is not read as a date: write 2026-09-24"],
+      ...["09/24/2026", "24/09/26", "4/9/2026", "2026-02-30", "31/02/2026", "2026-13", "13/2026", "00/2026", "9/2026", "2026/09/24", "24.09.2026", "septembre", true].map((value): [DateType, unknown, string, string] => ["date", value, DATE, DATE_CSV]),
       ["datetime", "2026-09-24T14:30", NO_ZONE],
       ["datetime", "24/09/2026 14:30", DATETIME, NO_ZONE],
-      ...["2026-09-24", "24/09/2026", "2026-09", "2026-09-24T25:00", "2026-02-30T10:00+02:00", "2026-09-24T14:30+2", "2026-09-24T14:30:00+24:00", "24/09/26", "09/24/2026 14:30 +0200"].map((value): [DateType, unknown, string] => ["datetime", value, DATETIME]),
+      ...["31/02/2026", "2026-13", "13/2026", "2026-09-24T25:00", "2026-02-30T10:00+02:00", "2026-09-24T14:30+2", "2026-09-24T14:30:00+24:00", "24/09/26", "09/24/2026 14:30 +0200"].map((value): [DateType, unknown, string] => ["datetime", value, DATETIME]),
     ]
     for (const [type, value, refusal, inCsv = refusal] of cases) expect([read(type, value), read(type, value, true)], `${type} ${String(value)}`).toEqual([refusal, inCsv])
   })
 
   it("should keep isValidDate and instantOf on the forms read out of a CSV", () => {
-    expect(["2026-09-24", "24/09/2026", "2026-02-29", INSTANT].map(isValidDate)).toEqual([true, false, false, false])
-    expect([instantOf("2026-09-24 14:30+02"), instantOf("24/09/2026 14:30 +0200"), instantOf("2026-09-24")]).toEqual([Date.parse(INSTANT), null, null])
+    expect(["2026-09-24", "24/09/2026", "2026-02-29", INSTANT, "2026-09", "2026"].map(isValidDate)).toEqual([true, false, false, false, false, false])
+    expect([instantOf("2026-09-24 14:30+02"), instantOf("24/09/2026 14:30 +0200"), instantOf("2026-09-24"), instantOf("2026")]).toEqual([Date.parse(INSTANT), null, null, null])
   })
 })
 
@@ -184,6 +196,38 @@ describe("the dates of a CSV", () => {
       { kind: "key", line: 3, first: 2 },
       { kind: "value", line: 4, column: "jour", type: "date" },
     ])
+  })
+
+  it("should count and cite day first only the dates that have a day", () => {
+    const checked = checkImport(plan([["09/2026", "09/2026"], ["10/2026", "24/09/2026"]]))
+    expect(checked.rows.map(({ values }) => values)).toEqual([{ jour: "2026-09", vu: "2026-09" }, { jour: "2026-10", vu: "2026-09-24" }])
+    expect(dayFirstOf(checked.dates)).toEqual({ count: 1, text: "24/09/2026", value: "2026-09-24" })
+    expect(checkImport(plan([["09/2026", ""], ["2026-09", ""]])).problems).toMatchObject([{ kind: "key", line: 3, first: 2 }])
+    expect(checkImport(plan([["2026-09", ""], ["2026-09-01", ""], ["2026", ""]])).problems).toEqual([])
+  })
+
+  it("should infer a date from a day at least and a datetime from an instant at least, a text from months, a number from years", () => {
+    const cases: [string, string[], string][] = [
+      ["days", ["2026-09-24", "24/09/2026"], "date"],
+      ["a day and months", ["2026-09", "09/2026", "2026-09-24"], "date"],
+      ["a day and years", ["2026", "24/09/2026"], "date"],
+      ["months", ["2026-09", "10/2026"], "text"],
+      ["months and years", ["2026", "2026-09"], "text"],
+      ["years", ["2026", "2027"], "number"],
+      ["days and instants", ["2026-09-24", "2026-09-24T14:30Z"], "datetime"],
+      ["months and an instant", ["09/2026", "24/09/2026 14:30 +0200"], "datetime"],
+      ["a day and a number", ["2026-09-24", "46289"], "text"],
+      ["times without a zone and months", ["2026-09", "2026-09-24T14:30"], "text"],
+    ]
+    const rows = [0, 1, 2].map((line) => cases.map(([, cells]) => cells[line] ?? ""))
+    const names = cases.map(([name]) => name)
+    const inferred = inferTable(rows, names)
+    expect(inferred.columns.map(({ name, type }) => [name, type])).toEqual(cases.map(([name, , type]) => [name, type]))
+    // Une colonne de mois n'a aucune heure : rien à dire d'un fuseau.
+    expect(zonelessColumns(inferred, rows)).toEqual(["times without a zone and months"])
+    expect(inferTable(rows, names, [], zoneOf("Europe/Paris")).columns.at(-1)?.type).toBe("datetime")
+    // Une heure double compte pour un instant : la colonne n'est pas un texte, et le contrôle la refuse.
+    expect(inferTable([["2026-10"], ["2026-10-25T02:30"]], ["vu"], [], zoneOf("Europe/Paris")).columns[0].type).toBe("datetime")
   })
 
   it("should infer datetime from instants in any form read, and leave times without a zone a text", () => {
