@@ -240,25 +240,82 @@ describe("a private connector whose OAuth application is not ready, for whoever 
   const sous = (application: ConnectorAccountForm["application"]) => ({ formulaires: [{ ...FORMULAIRE, application }] })
   const BOUTON = { name: "Connecter mon compte ERP" }
 
-  it("should offer the connection only once the application is ready; before, say who registers it, and where to an administrator", () => {
+  it("should offer the connection only once the application is ready; before, tell a member who registers it, and give them nothing to enter", () => {
     render(ecran({ ...sous("missing"), applications: [] }))
     expect(screen.queryByRole("region", { name: /^Application OAuth/ })).toBeNull()
     const membre = ouvrirLaFiche()
     expect(membre.getByText("La connexion à ERP n'est pas encore prête. Un administrateur doit d'abord enregistrer son application OAuth.")).toBeInTheDocument()
-    expect(membre.queryByText(/Fermez cette fenêtre/)).toBeNull()
+    expect([membre.queryByRole("textbox"), membre.queryByLabelText("Secret de l'application (client_secret)"), membre.queryByRole("list", { name: "Connecter ERP, dans l'ordre" })]).toEqual([null, null, null])
     expect(membre.queryByRole("button", BOUTON)).toBeNull()
     expect(membre.getByRole("button", { name: "Annuler" })).toBeInTheDocument()
     cleanup()
 
-    render(ecran({ ...ADMINISTRE, ...sous("stale"), applications: [{ ...POSEE, state: "stale" }] }))
-    const administrateur = ouvrirLaFiche()
-    expect(administrateur.getByText("La connexion à ERP est suspendue. Un administrateur doit enregistrer de nouveau son application OAuth.")).toBeInTheDocument()
-    expect(administrateur.getByText("Fermez cette fenêtre : elle s'enregistre plus bas sur la page, dans « Application OAuth de ERP ».")).toBeInTheDocument()
-    expect(administrateur.queryByRole("button", BOUTON)).toBeNull()
-    cleanup()
-
     render(ecran(sous("ready")))
     expect(ouvrirLaFiche().getByRole("button", BOUTON)).toBeInTheDocument()
+  })
+
+  // L'administrateur : la saisie dans la fiche même.
+  const donnees = (application: OrgConnectorApplication) => ecran({ ...ADMINISTRE, ...sous(application.state as "missing" | "stale" | "ready"), applications: [application] })
+  const champs = (fenetre: ReturnType<typeof ouvrirLaFiche>) => ({ id: fenetre.getByLabelText("Identifiant de l'application (client_id)"), secret: fenetre.getByLabelText("Secret de l'application (client_secret)") })
+  const remplir = (fenetre: ReturnType<typeof ouvrirLaFiche>) => {
+    saisir(champs(fenetre).id, "client-erp")
+    saisir(champs(fenetre).secret, "s3cret")
+  }
+
+  it("should let an administrator enter it in the add sheet itself, then go on to the connection without closing or choosing the tool again", async () => {
+    fetchMock.mockResolvedValue(reponse(200, { data: { application: POSEE } }))
+    const { rerender } = render(donnees(ABSENTE))
+    const fiche = ouvrirLaFiche()
+    expect(fiche.getByRole("list", { name: "Connecter ERP, dans l'ordre" })).toHaveTextContent("Connectez ensuite votre compte")
+    expect(fiche.getByText(RETOUR)).toBeInTheDocument()
+    // Où part le secret se lit avant de le saisir.
+    expect(fiche.getByText("id.erp.example").compareDocumentPosition(champs(fiche).secret) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(fiche.queryByRole("button", BOUTON)).toBeNull()
+    remplir(fiche)
+    fireEvent.click(fiche.getByRole("button", { name: "Enregistrer" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledOnce())
+    expect(envois()).toEqual([{ url: `/api/platform/admin/connector-applications/${CLE}`, methode: "POST", corps: { client_id: "client-erp", client_secret: "s3cret", bound_to: "liaison-1" } }])
+    expect(screen.queryByDisplayValue("s3cret")).toBeNull()
+    expect(fiche.getByRole("status")).toHaveTextContent("Application enregistrée.")
+    expect(fiche.getByRole("heading", { name: "ERP" })).toHaveFocus()
+
+    rerender(donnees(POSEE))
+    expect(fiche.getByRole("button", BOUTON)).toBeInTheDocument()
+    expect(fiche.getByRole("status")).toHaveTextContent("Application enregistrée.")
+    expect(fiche.getByRole("heading", { name: "ERP" })).toHaveFocus()
+  })
+
+  it("should save nothing from the sheet when an address changed meanwhile: empty the entry, show the new destination, send the new binding", async () => {
+    fetchMock.mockResolvedValueOnce(refus(409, "conflict", "definition_changed")).mockResolvedValueOnce(reponse(200, { data: { application: POSEE } }))
+    const { rerender } = render(donnees(ABSENTE))
+    const fiche = ouvrirLaFiche()
+    remplir(fiche)
+    fireEvent.click(fiche.getByRole("button", { name: "Enregistrer" }))
+    expect(await fiche.findByRole("alert")).toHaveTextContent("Les adresses de ERP ont changé entre-temps : rien n'a été enregistré.")
+    expect(champs(fiche).secret).toHaveValue("")
+    expect(rafraichir).toHaveBeenCalledOnce()
+
+    rerender(donnees({ ...ABSENTE, sentTo: "autre.example", boundTo: "liaison-2" }))
+    expect(fiche.getByText("autre.example")).toBeInTheDocument()
+    remplir(fiche)
+    fireEvent.click(fiche.getByRole("button", { name: "Enregistrer" }))
+    await waitFor(() => expect(envois()[1]?.corps).toEqual({ client_id: "client-erp", client_secret: "s3cret", bound_to: "liaison-2" }))
+  })
+
+  it("should forget the secret typed in the sheet when the tool is left or the window closed", () => {
+    render(donnees({ ...ABSENTE, state: "stale" }))
+    const fiche = ouvrirLaFiche()
+    saisir(champs(fiche).secret, "s3cret")
+    fireEvent.click(fiche.getByRole("button", { name: "Tous les outils" }))
+    fireEvent.click(fiche.getByRole("button", { name: /^ERP/ }))
+    expect(champs(fiche).secret).toHaveValue("")
+    saisir(champs(fiche).secret, "s3cret")
+    fireEvent.click(fiche.getByRole("button", { name: "Annuler" }))
+    fireEvent.click(fiche.getByRole("button", { name: /^ERP/ }))
+    expect(champs(fiche).secret).toHaveValue("")
+    saisir(champs(fiche).secret, "s3cret")
+    fireEvent.click(fiche.getByRole("button", { name: /^Fermer/ }))
+    expect(champs(ouvrirLaFiche()).secret).toHaveValue("")
   })
 
   it("should say the refusal of a departure when the application was removed meanwhile", async () => {

@@ -48,7 +48,7 @@ Chaque connecteur d'une famille a un seul accès `oauth2_user`, déclare `revoke
 
 ### L'écran
 
-L'écran Connecteurs porte, pour un administrateur, un îlot par tiers : l'état (à enregistrer, à ressaisir, enregistrée), les connecteurs concernés, les hôtes où part le secret, l'adresse de retour à copier, puis la saisie (`POST` et `DELETE admin/oauth-applications/<tiers>`). Chez un tiers où chaque organisation a son hôte, l'adresse de connexion se saisit avec l'identifiant et le secret. Un refus parce que des comptes en dépendent dit leur nombre et quoi faire. Un membre ne lit ni l'îlot ni l'adresse de retour ; au refus de sa connexion, il lit les administrateurs à qui demander. La forme de l'îlot et de la saisie est celle de l'application d'un connecteur privé (`ilot-d-application.tsx`).
+L'écran Connecteurs porte, pour un administrateur, un îlot par tiers : l'état (à enregistrer, à ressaisir, enregistrée), les connecteurs concernés, les hôtes où part le secret, l'adresse de retour à copier, puis la saisie (`POST` et `DELETE admin/oauth-applications/<tiers>`). Chez un tiers où chaque organisation a son hôte, l'adresse de connexion se saisit avec l'identifiant et le secret. Un refus parce que des comptes en dépendent dit leur nombre et quoi faire. Un membre ne lit ni l'îlot ni l'adresse de retour ; au refus de sa connexion, il lit les administrateurs à qui demander. La forme de l'îlot et de la saisie est celle de l'application d'un connecteur privé (`ilot-d-application.tsx`). La même saisie se fait dans la fiche d'« Ajouter un connecteur » d'un de ces outils quand l'application manque ou est à ressaisir (`application-dans-la-fiche.tsx`) ; un membre n'y voit que « Connecter mon compte », refusé au départ comme ci-dessus.
 
 ### L'adresse de connexion
 

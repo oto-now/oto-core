@@ -15,8 +15,8 @@ import { appelerPlateforme } from "../../api/client"
 import { messageDErreur } from "../../api/messages"
 import { Alert } from "../../ds/react/primitives"
 import { dateLisible } from "../../format/dates"
-import { EtapesDeLApplication } from "./etapes-de-l-application"
-import { IlotDApplication, type SaisieDApplication } from "./ilot-d-application"
+import { EtapesDeLApplication, type OuSaisir } from "./etapes-de-l-application"
+import { IlotDApplication, type ContenuDApplication, type SaisieDApplication } from "./ilot-d-application"
 import { MOT_DE_L_ETAT, REFUS_DE_L_APPLICATION, REFUS_DU_RETRAIT_DE_L_APPLICATION, titreDeLApplication } from "./refus-des-connecteurs"
 
 /** La règle de l'API pour les deux champs saisis ; la clé du connecteur et la liaison ne se saisissent pas. */
@@ -46,13 +46,13 @@ function Destinations({ application }: { application: OrgConnectorApplication })
 }
 
 /** Ce que l'administrateur lit d'abord : quoi faire, ce qui a changé, ou ce qui est enregistré. */
-function Presentation({ application }: { application: OrgConnectorApplication }) {
+function Presentation({ application, ou }: { application: OrgConnectorApplication; ou: OuSaisir }) {
   const { label, state, clientId } = application
   if (state === "missing") {
     return (
       <div className="flex flex-col gap-3">
         <p className="text-sm text-ink">{`Personne ne peut encore connecter son compte ${label} : il manque son application OAuth. Trois gestes, dans l'ordre :`}</p>
-        <EtapesDeLApplication outil={label} adresse={application.redirectUri} ou="ici" />
+        <EtapesDeLApplication outil={label} adresse={application.redirectUri} ou={ou} />
       </div>
     )
   }
@@ -74,19 +74,39 @@ function Presentation({ application }: { application: OrgConnectorApplication })
   return <p className="text-sm text-ink">{`Application enregistrée${date ? ` le ${date}` : ""}. Identifiant : ${clientId ?? "inconnu"}. Le secret ne se relit pas.`}</p>
 }
 
-export function ApplicationDuConnecteur({ application }: { application: OrgConnectorApplication }) {
+const ressourceDe = (connector: string) => `admin/connector-applications/${encodeURIComponent(connector)}`
+
+/** La présentation et la saisie de cette application, pour son îlot (`ou` : « ici ») ou la fiche d'ajout (« fiche »). */
+export function contenuDeLApplicationDuConnecteur(application: OrgConnectorApplication, ou: OuSaisir): ContenuDApplication {
   const { connector, label, state, clientId, boundTo } = application
+  const ressource = ressourceDe(connector)
+  return {
+    outil: label,
+    etat: state,
+    presentation: <Presentation application={application} ou={ou} />,
+    adresseDeRetour: application.redirectUri,
+    saisie: {
+      cle: boundTo,
+      nom: titreDeLApplication(label),
+      schema: saisieSchema,
+      defaut: { client_id: clientId ?? "", client_secret: "" },
+      destinations: <Destinations application={application} />,
+      envoyer: (saisie: SaisieDApplication) => appelerPlateforme({ methode: "POST", ressource, corps: { client_id: saisie.client_id, client_secret: saisie.client_secret, bound_to: boundTo } satisfies ConnectorApplicationInput }),
+      refus: (erreur) => ({ message: messageDErreur(erreur, REFUS_DE_L_APPLICATION) }),
+    },
+  }
+}
+
+export function ApplicationDuConnecteur({ application }: { application: OrgConnectorApplication }) {
+  const { connector, label, state } = application
   const inutile = state === "unused"
-  const ressource = `admin/connector-applications/${encodeURIComponent(connector)}`
+  const ressource = ressourceDe(connector)
   return (
     <IlotDApplication
       ancre={`application-${connector}`}
       titre={titreDeLApplication(label)}
-      outil={label}
-      etat={state}
+      {...contenuDeLApplicationDuConnecteur(application, "ici")}
       mot={MOT_DE_L_ETAT[state]}
-      presentation={<Presentation application={application} />}
-      adresseDeRetour={application.redirectUri}
       retrait={
         state === "ready" || inutile
           ? {
@@ -98,15 +118,6 @@ export function ApplicationDuConnecteur({ application }: { application: OrgConne
             }
           : null
       }
-      saisie={{
-        cle: boundTo,
-        nom: titreDeLApplication(label),
-        schema: saisieSchema,
-        defaut: { client_id: clientId ?? "", client_secret: "" },
-        destinations: <Destinations application={application} />,
-        envoyer: (saisie: SaisieDApplication) => appelerPlateforme({ methode: "POST", ressource, corps: { client_id: saisie.client_id, client_secret: saisie.client_secret, bound_to: boundTo } satisfies ConnectorApplicationInput }),
-        refus: (erreur) => ({ message: messageDErreur(erreur, REFUS_DE_L_APPLICATION) }),
-      }}
     />
   )
 }

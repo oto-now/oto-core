@@ -1,7 +1,7 @@
 import type { AnchorHTMLAttributes } from "react"
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react"
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import type { ConnectorAccountForm, OrgOauthApplication } from "@otomata_tech/oto_platform/schemas"
+import type { ConnectorAccountForm, OrgConnector, OrgOauthApplication } from "@otomata_tech/oto_platform/schemas"
 import { ContexteDeLHote, ContexteDeRafraichissement, EcranConnecteurs, type DonneesDesConnecteurs } from "@otomata_tech/oto_platform/ui"
 import { ConnexionParConsentement } from "../../../packages/plateforme/ui/admin/connecteurs/connexion-par-consentement"
 import { simulerLesDialogues } from "../../helpers/dialogue"
@@ -135,5 +135,43 @@ describe("the organisation's OAuth application at a third party", () => {
     render(<ConnexionParConsentement ressource="connector-consent" connecteur="crm" libelle="Connecter" />)
     fireEvent.click(screen.getByRole("button", { name: "Connecter" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("Demandez-le à l'un d'eux : Ada Martin.")
+  })
+})
+
+describe("the OAuth application of the organisation, missing when a tool is added", () => {
+  const CRM: OrgConnector = { connector: "crm", label: "CRM", closedBy: null, accountModes: ["reel"], state: "active", activatedAt: null, activatedBy: null, functions: [{ name: "crm.search", class: "read" }] }
+  const ajout = (application: OrgOauthApplication, administre: boolean) => (
+    <ContexteDeLHote.Provider value={{ Lien, chemin: ICI, naviguer: vi.fn() }}>
+      <ContexteDeRafraichissement.Provider value={rafraichir}>
+        <EcranConnecteurs resultat={{ data: { ...DONNEES, connectors: [CRM], applicationsDeLOrganisation: [application], ...(administre ? { administration: { impacts: {} } } : {}) } }} moi="moi" vue={{ filtre: "all", q: "", compte: null }} Lien={Lien} ici={ICI} />
+      </ContexteDeRafraichissement.Provider>
+    </ContexteDeLHote.Provider>
+  )
+  const ouvrirLaFiche = () => {
+    fireEvent.click(screen.getByRole("button", { name: "Ajouter un connecteur" }))
+    const fenetre = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+    fireEvent.click(fenetre.getByRole("button", { name: /^CRM/ }))
+    return fenetre
+  }
+  const BOUTON = { name: "Connecter mon compte CRM" }
+
+  it("should be entered by an administrator in the sheet, which then offers the connection", async () => {
+    fetchMock.mockResolvedValue(reponse(200, { data: { application: POSEE } }))
+    const { rerender } = render(ajout(ABSENTE, true))
+    const fiche = ouvrirLaFiche()
+    expect(fiche.queryByRole("button", BOUTON)).toBeNull()
+    for (const [nom, value] of [[ADRESSE, "https://acme.tiers.example/"], [IDENTIFIANT, "client-1"], [SECRET, "s3cret"]]) fireEvent.change(fiche.getByLabelText(nom), { target: { value } })
+    fireEvent.click(fiche.getByRole("button", { name: "Enregistrer" }))
+    await waitFor(() => expect(rafraichir).toHaveBeenCalledOnce())
+    expect(envois()).toEqual([{ url: "/api/platform/admin/oauth-applications/tiers", methode: "POST", corps: { client_id: "client-1", client_secret: "s3cret", bound_to: "liaison-1", address: "https://acme.tiers.example" } }])
+    rerender(ajout(POSEE, true))
+    expect(fiche.getByRole("button", BOUTON)).toBeInTheDocument()
+  })
+
+  it("should leave a member's sheet as it was: the connection button, and no entry", () => {
+    render(ajout(ABSENTE, false))
+    const fiche = ouvrirLaFiche()
+    expect(fiche.getByRole("button", BOUTON)).toBeInTheDocument()
+    expect(fiche.queryByLabelText(SECRET)).toBeNull()
   })
 })

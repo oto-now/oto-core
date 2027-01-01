@@ -4,19 +4,22 @@
 import { ValeurCopiable } from "../../connexion/valeur-copiable"
 import { Alert } from "../../ds/react/primitives"
 
+/** Où se saisissent l'identifiant et le secret : juste au-dessous (îlot, ou fiche d'ajout), par le bouton de la fenêtre, ou plus tard sur l'écran. */
+export type OuSaisir = "ici" | "fiche" | "bouton" | "ecran"
+
 type EtapesDeLApplicationProps = {
   /** Le nom de l'outil. */
   outil: string
   /** L'adresse de retour ; nulle sans adresse publique réglée : aucune n'est inventée. */
   adresse: string | null
-  /** Où se saisissent l'identifiant et le secret : juste au-dessous, par le bouton de la fenêtre, ou plus tard sur l'écran. */
-  ou: "ici" | "bouton" | "ecran"
+  ou: OuSaisir
   /** Ce qui se saisit ici avec l'identifiant et le secret : l'adresse de connexion de l'organisation. */
   avec?: string
 }
 
-const SUITE: Readonly<Record<EtapesDeLApplicationProps["ou"], string>> = {
+const SUITE: Readonly<Record<OuSaisir, string>> = {
   ici: "",
+  fiche: "",
   bouton: " « Passer à l'application OAuth », ci-dessous, y mène ; l'adresse de retour y est rappelée.",
   ecran: " Un administrateur de l'organisation le fait, dans le cadre « Application OAuth » de cet outil.",
 }
@@ -37,11 +40,19 @@ export function EtapesDeLApplication({ outil, adresse, ou, avec }: EtapesDeLAppl
         </div>
       </li>
       <li>
-        <strong>{ou === "ici" ? `Ici, saisissez ${avec ? `${avec}, ` : ""}son identifiant et son secret.` : "Sur l'écran Connecteurs, saisissez son identifiant et son secret."}</strong>
+        <strong>{ou === "ici" || ou === "fiche" ? `Ici, saisissez ${avec ? `${avec}, ` : ""}son identifiant et son secret.` : "Sur l'écran Connecteurs, saisissez son identifiant et son secret."}</strong>
         {` ${outil} vous les donne une fois l'application créée.${SUITE[ou]}`}
       </li>
       <li>
-        <strong>Chacun connecte ensuite son compte</strong> par « Ajouter un connecteur ».
+        {ou === "fiche" ? (
+          <>
+            <strong>Connectez ensuite votre compte</strong>, dans cette même fenêtre ; chacun fait de même avec le sien.
+          </>
+        ) : (
+          <>
+            <strong>Chacun connecte ensuite son compte</strong> par « Ajouter un connecteur ».
+          </>
+        )}
       </li>
     </ol>
   )

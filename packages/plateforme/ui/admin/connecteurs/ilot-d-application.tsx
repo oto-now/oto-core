@@ -5,8 +5,8 @@
 // l'îlot, son état en un mot, l'adresse de retour à copier, remplacer ou retirer, l'annonce, et la saisie de
 // l'identifiant et du secret, toujours ensemble. Une adresse changée entre-temps (`definition_changed`) vide la saisie et
 // relit la page. Le secret ne se relit ni ne se réaffiche jamais. Sans ce module, chacun tiendrait sa propre saisie d'un
-// secret.
-import { useRef, useState, type ReactNode } from "react"
+// secret. La fiche d'ajout monte la même saisie (`application-dans-la-fiche.tsx`).
+import { useId, useRef, useState, type ReactNode } from "react"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useForm } from "react-hook-form"
 import * as z from "zod/v4"
@@ -14,11 +14,13 @@ import type { ErreurPlateforme } from "../../api/client"
 import { ActionPlateforme } from "../../components/action-plateforme"
 import type { MessagesDuGeste } from "../../api/messages"
 import { replierLeFocusSur } from "../../components/focus"
+import { useFocusRendu } from "../../components/focus-rendu"
 import { ValeurCopiable } from "../../connexion/valeur-copiable"
 import { Field, Input } from "../../ds/react/forms"
 import { Alert, Button } from "../../ds/react/primitives"
 import { useRafraichir } from "../../hote/rafraichir"
 import { Ilot } from "../ilot"
+import { PiedDeLaFiche } from "./pied-de-la-fiche"
 
 export type SaisieDApplication = { client_id: string; client_secret: string; address?: string }
 
@@ -50,19 +52,22 @@ export type FormulaireDApplicationProps = {
   refus: (erreur: ErreurPlateforme) => RefusDeLaSaisie
 }
 
-type Issues = {
+export type Issues = {
   /** L'application est enregistrée. */
   enregistree: () => void
   /** Une version a changé une adresse depuis l'affichage : rien n'est enregistré. */
   adressesChangees: () => void
-  /** « Annuler » d'un remplacement ; absent quand l'application manque ou est à ressaisir. */
+  /** « Annuler » d'un remplacement, ou retour au catalogue depuis la fiche d'ajout ; absent sur l'îlot quand l'application manque ou est à ressaisir. */
   annuler?: () => void
+  /** Dans la fiche d'ajout : les gestes vont dans le pied de la fenêtre. */
+  dansLaFiche?: boolean
 }
 
-function FormulaireDApplication({ nom, schema, defaut, champAdresse, destinations, envoyer, refus, enregistree, adressesChangees, annuler }: FormulaireDApplicationProps & Issues) {
+export function FormulaireDApplication({ nom, schema, defaut, champAdresse, destinations, envoyer, refus, enregistree, adressesChangees, annuler, dansLaFiche = false }: FormulaireDApplicationProps & Issues) {
   const form = useForm<SaisieDApplication>({ resolver: zodResolver(schema), mode: "onBlur", defaultValues: defaut })
   const { errors, isSubmitting } = form.formState
-
+  const retenirLeFocus = useFocusRendu(isSubmitting)
+  const id = useId()
   async function enregistrer(saisie: SaisieDApplication) {
     const reponse = await envoyer(saisie)
     if (!reponse.erreur) {
@@ -79,8 +84,28 @@ function FormulaireDApplication({ nom, schema, defaut, champAdresse, destination
     form.setError(champ ?? "root", { type: "server", message })
   }
 
+  const enregistrement = (
+    <Button type="submit" form={id} variant="primary" disabled={isSubmitting} aria-busy={isSubmitting}>
+      {isSubmitting ? "Enregistrement…" : "Enregistrer"}
+    </Button>
+  )
+  const annulation = annuler && (
+    <Button type="button" variant="ghost" onClick={annuler}>
+      Annuler
+    </Button>
+  )
+
   return (
-    <form noValidate aria-label={nom} onSubmit={(evenement) => void form.handleSubmit(enregistrer)(evenement)} className="flex flex-col gap-3">
+    <form
+      id={id}
+      noValidate
+      aria-label={nom}
+      onSubmit={(evenement) => {
+        if (dansLaFiche) retenirLeFocus()
+        void form.handleSubmit(enregistrer)(evenement)
+      }}
+      className="flex flex-col gap-3"
+    >
       {destinations}
       {champAdresse && (
         <Field label={champAdresse.libelle} hint={champAdresse.aide} error={erreurDuChamp(errors.address)}>
@@ -94,22 +119,23 @@ function FormulaireDApplication({ nom, schema, defaut, champAdresse, destination
         <Input type="password" autoComplete="off" spellCheck={false} {...form.register("client_secret")} />
       </Field>
       {errors.root?.message && <Alert tone="fail" title={errors.root.message} />}
-      <div className="flex items-center gap-3">
-        <Button type="submit" variant="primary" disabled={isSubmitting} aria-busy={isSubmitting}>
-          {isSubmitting ? "Enregistrement…" : "Enregistrer"}
-        </Button>
-        {annuler && (
-          <Button type="button" variant="ghost" onClick={annuler}>
-            Annuler
-          </Button>
-        )}
-      </div>
+      {dansLaFiche ? (
+        <PiedDeLaFiche>
+          {annulation}
+          {enregistrement}
+        </PiedDeLaFiche>
+      ) : (
+        <div className="flex items-center gap-3">
+          {enregistrement}
+          {annulation}
+        </div>
+      )}
     </form>
   )
 }
 
 /** L'adresse de retour à déclarer chez le tiers, à copier ; sans adresse publique réglée, aucune n'est inventée. */
-function AdresseDeRetour({ outil, adresse }: { outil: string; adresse: string | null }) {
+export function AdresseDeRetour({ outil, adresse }: { outil: string; adresse: string | null }) {
   if (adresse === null) {
     return <Alert tone="review" title={`L'adresse publique de cette organisation n'est pas réglée : l'adresse de retour à déclarer chez ${outil} n'est pas connue. Demandez à qui gère l'application.`} />
   }
@@ -121,19 +147,23 @@ function AdresseDeRetour({ outil, adresse }: { outil: string; adresse: string | 
   )
 }
 
-type IlotDApplicationProps = {
-  ancre: string
-  titre: string
+/** Ce qu'une application dit d'elle et de sa saisie, la même sur l'îlot et dans la fiche d'ajout. */
+export type ContenuDApplication = {
   /** Le nom de l'outil ou du tiers. */
   outil: string
   /** L'état de l'application et son mot ; `ready` : elle se remplace derrière un bouton ; `unused` : elle ne se saisit plus. */
   etat: "missing" | "stale" | "ready" | "unused"
-  mot: string
   presentation: ReactNode
   adresseDeRetour: string | null
-  retrait: { ressource: string; question: string; messages: MessagesDuGeste } | null
   /** La saisie ; `cle` change avec la destination du secret : un secret tapé sous l'une ne part jamais sous une autre. */
   saisie: FormulaireDApplicationProps & { cle: string }
+}
+
+type IlotDApplicationProps = ContenuDApplication & {
+  ancre: string
+  titre: string
+  mot: string
+  retrait: { ressource: string; question: string; messages: MessagesDuGeste } | null
 }
 
 export function IlotDApplication({ ancre, titre, outil, etat, mot, presentation, adresseDeRetour, retrait, saisie }: IlotDApplicationProps) {
