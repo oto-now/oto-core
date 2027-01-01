@@ -9,8 +9,7 @@
 // colonne tenu dans l'URL, ceux des autres gardés. Retiré : le seul « contient » (ici par type, H95),
 // le tri libre et la clé méta `_updated_at` (ici une colonne déclarée, H96).
 import { GRID_PAGE_ROWS, GRID_ROWS_MAX, GRID_SEARCH_MAX, MAX_FILTER_CLAUSES, tableScreenParamsSchema, type TableColumn, type TableHeader } from "../../schemas"
-import { isDateType, spanOf } from "../../schemas/table-dates"
-import { isValidDate } from "../../schemas/tables"
+import { isDateType, readDate, spanOf, zoneOf } from "../../schemas/table-dates"
 
 /** Les opérations d'une clause de l'adresse, les opérateurs de H95 (HN-E07S03-4 ; noms anglais, E11-S07). */
 export type Operation = "contains" | "eq" | "gte" | "lte" | "empty" | "not_empty"
@@ -23,6 +22,9 @@ export type Clause = { colonne: string; operation: Operation; valeur: string }
 
 export type Tri = { colonne: string; sens: "asc" | "desc" }
 
+/** Une borne saisie à une heure que le changement d'heure rend double ou absente, et les heures de l'horloge entre lesquelles elle l'est. */
+export type HeureRefusee = { clause: Clause; double: boolean; heure: string; jour: string; debut: string; fin: string }
+
 /** Les réglages d'une grille, lus contre l'en-tête : ce que l'adresse porte, et ce qu'elle réécrit. */
 export type Reglages = {
   q: string | null
@@ -31,6 +33,8 @@ export type Reglages = {
   n: number
   /** Les seules lignes mises de côté par la file (`set_aside=1`) ; absent ou faux, toutes. */
   misesDeCote?: boolean
+  /** Les heures doubles ou absentes d'un formulaire « Filtrer » : sans effet, mais réécrites dans l'adresse, dont la lecture les écarte et le dit. */
+  heuresRefusees?: HeureRefusee[]
 }
 
 /** Un filtre dans la grammaire de H95 (E07-S01) : `{ colonne: { opérateur: valeur } }`. */
@@ -82,35 +86,24 @@ const premier = (valeur: string | readonly string[] | undefined): string | undef
 
 const tous = (valeur: string | readonly string[] | undefined): readonly string[] => (valeur === undefined ? [] : typeof valeur === "string" ? [valeur] : valeur)
 
-const HEURE_LOCALE = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?$/
+/** La forme d'un champ `datetime-local` : toute autre, un fuseau compris, est une clause illisible. */
+const HEURE_LOCALE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::\d{2})?$/
 
-const DECALAGE = /([+-])(\d{2}):?(\d{2})?/
-
-/** Le décalage de Paris à un instant, en minutes (HN-E05S03-5 : fuseau fixe en V1). */
-function decalageDeParis(instant: number): number {
-  const nom = new Intl.DateTimeFormat("en-US", { timeZone: "Europe/Paris", timeZoneName: "longOffset" }).formatToParts(new Date(instant)).find((part) => part.type === "timeZoneName")?.value ?? ""
-  const lu = DECALAGE.exec(nom)
-  return lu ? (lu[1] === "-" ? -1 : 1) * (Number(lu[2]) * 60 + Number(lu[3] ?? 0)) : 0
-}
-
-/** « +02:00 » : un décalage en minutes, écrit comme le service le lit (E07-S01). */
-function decalageEcrit(minutes: number): string {
-  const absolu = Math.abs(minutes)
-  return `${minutes < 0 ? "-" : "+"}${String(Math.floor(absolu / 60)).padStart(2, "0")}:${String(absolu % 60).padStart(2, "0")}`
-}
-
-/** Une heure de Paris saisie (`AAAA-MM-JJTHH:MM`, champ `datetime-local`) en date et heure avec fuseau ; `null` sinon. */
-function instantDeParis(valeur: string): string | null {
-  const lu = HEURE_LOCALE.exec(valeur)
-  if (!lu || !isValidDate(lu[1])) return null
-  const [heure, minute, seconde] = [Number(lu[2]), Number(lu[3]), Number(lu[4] ?? 0)]
-  if (heure > 23 || minute > 59 || seconde > 59) return null
-  const [annee, mois, jour] = lu[1].split("-").map(Number)
-  const lueEnUtc = Date.UTC(annee, mois - 1, jour, heure, minute, seconde)
-  // Le décalage de l'heure lue comme en UTC, puis celui de l'instant qu'il donne : un jour de changement
-  // d'heure, les deux diffèrent autour de la bascule, et seul le second est celui de l'heure saisie.
-  const decalage = decalageDeParis(lueEnUtc - decalageDeParis(lueEnUtc) * 60_000)
-  return `${lu[1]}T${lu[2]}:${lu[3]}:${String(seconde).padStart(2, "0")}${decalageEcrit(decalage)}`
+/**
+ * L'instant (UTC) d'une heure de Paris saisie (HN-E05S03-5 : fuseau fixe en V1), lue comme à l'import, ou le changement
+ * d'heure qui la rend double ou absente ; ni l'un ni l'autre pour un texte illisible. Le fuseau se construit à chaque
+ * lecture : gardé par le module, il retiendrait chaque jour lu de toutes les adresses servies.
+ */
+function instantDeParis(valeur: string): { instant?: string; change?: Omit<HeureRefusee, "clause"> } {
+  const zone = HEURE_LOCALE.test(valeur) ? zoneOf("Europe/Paris") : null
+  if (!zone) return {}
+  const lue = readDate("datetime", valeur, { zone })
+  if ("value" in lue) return { instant: lue.value }
+  if (!lue.clock) return {}
+  const { day, time, kind } = lue.clock
+  const { before, after, at } = zone.dayOffsets(Date.parse(day))
+  const horloge = (decalage: number) => new Date(at + decalage).toISOString().slice(11, 16)
+  return { change: { double: kind === "twice", heure: time, jour: day, debut: horloge(Math.min(before, after)), fin: horloge(Math.max(before, after)) } }
 }
 
 /** Une borne lue de l'adresse que le champ de sa colonne ne sait pas montrer : un mois, une année, un jour dans une colonne de date et heure. */
@@ -126,7 +119,7 @@ function borne(colonne: TableColumn, valeur: string): number | string | null {
     return Number.isFinite(nombre) ? nombre : null
   }
   if (colonne.type === "date") return spanOf("date", valeur) ? valeur : null
-  return borneHorsDuChamp(colonne, valeur) ? valeur : instantDeParis(valeur)
+  return borneHorsDuChamp(colonne, valeur) ? valeur : (instantDeParis(valeur).instant ?? null)
 }
 
 /** La valeur de H95 d'une clause, contrôlée contre le type de la colonne (AC6) ; `null` : clause illisible. */
@@ -191,18 +184,23 @@ function misesDeCoteLues(valeur: string | undefined, entete: TableHeader): { mis
 /**
  * Les champs d'un formulaire « Filtrer » (`column`, puis `contains`, `eq`, `min`, `max` et `presence`
  * : `empty` ou `not_empty`) en clauses de cette colonne ; un champ vide ne pose rien, ou garde la borne qu'il ne sait pas
- * montrer (`borneHorsDuChamp`), que le formulaire répète sous le même nom.
+ * montrer (`borneHorsDuChamp`), que le formulaire répète sous le même nom ; une heure double ou absente aussi.
  */
-function clausesDuFormulaire(parametres: Parametres, colonne: TableColumn): { clauses: Clause[]; ignores: boolean } {
+function clausesDuFormulaire(parametres: Parametres, colonne: TableColumn): { clauses: Clause[]; ignores: boolean; heuresRefusees: HeureRefusee[] } {
   const presence = premier(parametres.presence) ?? ""
+  const heuresRefusees: HeureRefusee[] = []
   const saisies: Clause[] = SAISIES.flatMap((operation) => {
-    const valeur = tous(parametres[CHAMP_DE_L_OPERATION[operation]]).find((une) => une.trim() !== "") ?? ""
-    return valeur === "" ? [] : [{ colonne: colonne.name, operation, valeur: valeur.trim() }]
+    const [saisie, gardee] = tous(parametres[CHAMP_DE_L_OPERATION[operation]])
+      .filter((une) => une.trim() !== "")
+      .map((une): Clause => ({ colonne: colonne.name, operation, valeur: une.trim() }))
+    const change = saisie && colonne.type === "datetime" ? instantDeParis(saisie.valeur).change : undefined
+    if (change) heuresRefusees.push({ clause: saisie, ...change })
+    return (change ? gardee : saisie) ?? []
   })
   const presences: Clause[] = presence === "empty" || presence === "not_empty" ? [{ colonne: colonne.name, operation: presence, valeur: "" }] : []
   const permises = operationsDe(colonne)
   const clauses = [...saisies, ...presences].filter((clause) => permises.includes(clause.operation) && valeurDeH95(colonne, clause) !== null)
-  return { clauses, ignores: clauses.length < saisies.length + presences.length || (presence !== "" && presences.length === 0) }
+  return { clauses, ignores: heuresRefusees.length > 0 || clauses.length < saisies.length + presences.length || (presence !== "" && presences.length === 0), heuresRefusees }
 }
 
 /** Les clauses dans la grammaire de H95 : plusieurs opérations d'une colonne se cumulent (ET). */
@@ -232,16 +230,18 @@ export function reglagesDepuisLAdresse(parametres: Parametres, entete: TableHead
   const n = tableScreenParamsSchema.shape.n.parse(premier(parametres.n))
   let clauses = lues.clauses
   let ignores = !q.success || tri.ignores || lues.ignores || aside.ignores
+  let heuresRefusees: HeureRefusee[] = []
   const nomDuFormulaire = premier(parametres.column)
   if (nomDuFormulaire !== undefined) {
     const colonne = entete.columns.find((une) => une.name === nomDuFormulaire)
-    const formulaire = colonne ? clausesDuFormulaire(parametres, colonne) : { clauses: [], ignores: true }
+    const formulaire = colonne ? clausesDuFormulaire(parametres, colonne) : { clauses: [], ignores: true, heuresRefusees: [] }
     const reunies = [...clauses.filter((clause) => clause.colonne !== nomDuFormulaire), ...formulaire.clauses]
     clauses = reunies.slice(0, MAX_FILTER_CLAUSES)
     ignores ||= formulaire.ignores || reunies.length > MAX_FILTER_CLAUSES
+    heuresRefusees = formulaire.heuresRefusees
   }
   const texte = q.success && q.data ? q.data : ""
-  return { q: texte === "" ? null : texte, tri: tri.tri, clauses, misesDeCote: aside.misesDeCote, n, filtre: filtreDesClauses(clauses, entete), ignores, aReecrire: nomDuFormulaire !== undefined }
+  return { q: texte === "" ? null : texte, tri: tri.tri, clauses, misesDeCote: aside.misesDeCote, heuresRefusees, n, filtre: filtreDesClauses(clauses, entete), ignores, aReecrire: nomDuFormulaire !== undefined }
 }
 
 /** Les réglages écrits dans l'adresse, sans `?` : `q`, `sort`, `f` répété, `set_aside`, `n` hors défaut ; `""` sans réglage. */
@@ -249,7 +249,8 @@ export function adresseDesReglages(reglages: Reglages): string {
   const recherche = new URLSearchParams()
   if (reglages.q) recherche.set("q", reglages.q)
   if (reglages.tri) recherche.set("sort", `${reglages.tri.sens === "desc" ? "-" : ""}${reglages.tri.colonne}`)
-  for (const clause of reglages.clauses) recherche.append("f", `${clause.colonne}:${clause.operation}:${clause.valeur}`)
+  // Les heures refusées en dernier : au-delà de 30 clauses, c'est elles que la lecture coupe.
+  for (const clause of [...reglages.clauses, ...(reglages.heuresRefusees ?? []).map((refusee) => refusee.clause)]) recherche.append("f", `${clause.colonne}:${clause.operation}:${clause.valeur}`)
   if (reglages.misesDeCote) recherche.set("set_aside", "1")
   if (reglages.n !== GRID_PAGE_ROWS) recherche.set("n", String(reglages.n))
   return recherche.toString()

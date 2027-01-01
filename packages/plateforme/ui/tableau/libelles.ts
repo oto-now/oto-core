@@ -69,6 +69,9 @@ export const GRILLE = {
     `${compte(n, "ligne écartée", "lignes écartées")} : ${n > 1 ? "leur date" : "sa date"} dans « ${colonne} » n'est pas assez précise pour être comparée à « ${borne} ».`,
   /** La borne posée qu'un champ de saisie ne sait pas montrer : un mois, une année, un jour dans une colonne de date et heure. */
   bornePosee: (borne: string) => `Posé : ${borne}. Laissez vide pour le garder.`,
+  /** L'erreur d'une borne saisie au changement d'heure : « 02:30 existe deux fois le 25 octobre 2026 : choisissez… ». */
+  heureDouble: (heure: string, jour: string, debut: string, fin: string) => `${heure} existe deux fois le ${jour} : choisissez une heure avant ${debut} ou à partir de ${fin}.`,
+  heureAbsente: (heure: string, jour: string, debut: string, fin: string) => `${heure} n'existe pas le ${jour} : l'horloge passe de ${debut} à ${fin}.`,
   /** Dit aux lecteurs d'écran après le compte, quand son filtre est posé. */
   filtreActif: " (filtre actif)",
 } as const
