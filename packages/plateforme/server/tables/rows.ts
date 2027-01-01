@@ -18,6 +18,7 @@ import {
   type TableRowRead,
   type TableRowsArgs,
 } from "../../schemas"
+import type { LeftOutRows } from "../../schemas/table-screen"
 import { FILTERED_ROWS_MAX, FORMER_MEMBER, isRecord, MAX_UNWRITTEN_CLAIMS } from "../../schemas/tables"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import type { PlatformDb } from "../db"
@@ -28,9 +29,9 @@ import { memberNames } from "../nodes/view"
 import type { Tx } from "../sql"
 import { serializedLength } from "../tool-output"
 import { checkRowsArgs } from "./check"
-import { matchesRow, parseFilter, queryHits, unknownColumns, unknownColumnsMessage, type FilterClause } from "./filters"
+import { parseFilter, queryHits, siftRows, unknownColumns, unknownColumnsMessage, type FilterClause } from "./filters"
 import { keyValue, loadTable, rowCells, utcText, type LoadedTable, type RowBlock } from "./meta"
-import { tableOutput } from "./output"
+import { leftOutData, leftOutLines, leftOutSize, tableOutput } from "./output"
 import { openCursor, queryPrint, sortRows, tableCursor, type TableCursor } from "./paging"
 
 // La borne des lignes filtrées (N6) et le nom d'une personne partie (N9) vivent dans `schemas/tables.ts`,
@@ -263,38 +264,37 @@ function parseQuery(header: TableHeader, args: TableRowsArgs, masked?: (text: st
   return { clauses: filter.clauses, q, match: args.match ?? "all", sort, columns: columns ?? null, limit: limit ?? DEFAULT_LIMIT, provenance: provenance === true, narrowed }
 }
 
-/** Les lignes d'une page avant la coupe : `more` dit s'il en reste après elles. */
-type Selection = { blocks: RowBlock[]; total: number; more: boolean }
+/** Les lignes d'une page avant la coupe : `more` dit s'il en reste après elles ; `leftOut`, celles qu'une borne ne sait pas classer. */
+type Selection = { blocks: RowBlock[]; total: number; more: boolean; leftOut: LeftOutRows[] }
 
 async function scannedSelection(context: FunctionContext, table: LoadedTable, query: Query, cursor: TableCursor): Promise<Selection> {
   const rows = await loadRows(context.db, table.node.id, FILTERED_ROWS_MAX)
   if (rows.length > FILTERED_ROWS_MAX && query.narrowed) throw tooManyRows(table.node.path, rows.length)
   const words = query.q
   const hits = new Map<RowBlock, number>()
-  const entries = rows
-    .map((block) => ({ block, cells: rowCells(block, table.header) }))
-    .filter((entry) => {
-      if (!matchesRow(entry.cells, query.clauses)) return false
-      if (words === null) return true
-      const found = queryHits(entry.cells, table.header, words)
-      hits.set(entry.block, found)
-      return query.match === "any" ? found > 0 : found === words.length
-    })
-  const sorted = sortRows(entries, table.header, query.sort)
+  const entries = rows.map((block) => ({ block, cells: rowCells(block, table.header) }))
+  const { kept, leftOut } = siftRows(entries, table.header, query.clauses, (entry) => {
+    if (words === null) return true
+    const found = queryHits(entry.cells, table.header, words)
+    hits.set(entry.block, found)
+    return query.match === "any" ? found > 0 : found === words.length
+  })
+  const sorted = sortRows(kept, table.header, query.sort)
   // E11-S19 (AC-f1, HN-E11S19-11) : en OU, le nombre de mots trouvés d'abord ; le tri, stable, départage par `sort`.
   const ordered = query.match === "any" ? [...sorted].sort((a, b) => (hits.get(b.block) ?? 0) - (hits.get(a.block) ?? 0)) : sorted
   const page = ordered.slice(cursor.offset, cursor.offset + query.limit)
-  return { blocks: page.map((entry) => entry.block), total: ordered.length, more: cursor.offset + page.length < ordered.length }
+  return { blocks: page.map((entry) => entry.block), total: ordered.length, more: cursor.offset + page.length < ordered.length, leftOut }
 }
 
-/** Combien de lignes tiennent (N11) ; une première ligne trop grande à elle seule → `too_large` (AC15). */
-function fittingRows(rows: readonly TableRowRead[], lines: readonly string[], keys: readonly string[]): number {
+/** Combien de lignes tiennent (N11), `taken` caractères déjà pris, la première toujours ; une première ligne trop grande à elle seule → `too_large` (AC15). */
+function fittingRows(rows: readonly TableRowRead[], lines: readonly string[], keys: readonly string[], taken: number): number {
   let json = 2
   let text = 0
   for (let index = 0; index < rows.length; index++) {
     const rowChars = JSON.stringify(rows[index]).length + (index > 0 ? 1 : 0)
     const lineChars = serializedLength(lines[index]) + 2
-    if (json + rowChars > PAGE_ROWS_CHARS || text + lineChars > PAGE_TEXT_CHARS) {
+    const before = index > 0 ? taken : 0
+    if (before + json + rowChars > PAGE_ROWS_CHARS || before + text + lineChars > PAGE_TEXT_CHARS) {
       if (index > 0) return index
       throw new PlatformError("too_large", `Row ${keys[0]} is larger than ${formatCount(PAGE_ROWS_CHARS)} characters: read it with columns to project fewer columns.`)
     }
@@ -325,18 +325,19 @@ async function servedPage(request: PageRequest, selection: Selection & { fast: b
     return { ...toReadRow(block, table.header, names, { columns: query.columns, provenance: query.provenance, now }), ...(origin ? { origin: originData(origin) } : {}) }
   })
   const lines = rows.map((row, index) => `${JSON.stringify(row)}${leaseExpired(selection.blocks[index], now) ? " (lease expired)" : ""}`)
-  const served = fittingRows(rows, lines, selection.blocks.map((block) => block.key))
+  const served = fittingRows(rows, lines, selection.blocks.map((block) => block.key), leftOutSize(selection.leftOut))
   const cut = served < rows.length
   const last = selection.blocks[served - 1]
   const next = (cut || selection.more) && last ? tableCursor(request.print, { offset: cursor.offset + served, after: last.key }) : null
   const path = table.node.path
   const text = [
     firstLine(path, { total: selection.total, offset: cursor.offset, served, fast: selection.fast }),
+    ...leftOutLines(selection.leftOut),
     ...lines.slice(0, served),
     ...(cut ? [`Page cut at ${served} rows to keep the result readable; continue with the cursor below.`] : []),
     ...(next ? [`next_cursor: ${next}`] : []),
   ].join("\n")
-  const data = { table: path, total: selection.total, offset: cursor.offset, rows: rows.slice(0, served), ...(next ? { next_cursor: next } : {}) }
+  const data = { table: path, total: selection.total, offset: cursor.offset, rows: rows.slice(0, served), ...leftOutData(selection.leftOut), ...(next ? { next_cursor: next } : {}) }
   // Une ligne seule se lit comme une fiche, plusieurs ou aucune comme un tableau (widget, story widgets-dans-la-conversation).
   return { text, data, view: served === 1 ? "record" : "table" }
 }
@@ -352,7 +353,7 @@ async function readRows(context: FunctionContext, args: TableRowsArgs): Promise<
   if (query.narrowed) throw tooManyRows(table.node.path, count)
   // Au-delà de 5 000 lignes, sans filtre, `q` ni tri : la base lit la page, sans borne (AC16).
   const page = await databasePage(context.db, table.node.id, cursor.after, query.limit)
-  return tableOutput(context, table, await servedPage(request, { blocks: page.slice(0, query.limit), total: count, more: page.length > query.limit, fast: true }))
+  return tableOutput(context, table, await servedPage(request, { blocks: page.slice(0, query.limit), total: count, more: page.length > query.limit, leftOut: [], fast: true }))
 }
 
 export const tableRows = defineFunction({

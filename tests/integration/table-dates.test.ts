@@ -226,7 +226,7 @@ describe.skipIf(!sqlConfigured)(portable("dates and instants of a table"), { tim
       expect((await write([{ key: "2026-09-01", set: { echeance: "04/09/2026" } }, { key: "04/09/2026", set: {} }])).data).toMatchObject({
         rows: [{ problems: [`echeance: ${DATE_REFUSED("04/09/2026")}.`] }, { problems: [KEY_REFUSED("04/09/2026")] }],
       })
-      expect(await refusal(call(tableRows, { filter: { echeance: { lte: "04/09/2026" } } }))).toBe(`echeance is a date column: ${DATE_REFUSED("04/09/2026")}.`)
+      expect(await refusal(call(tableRows, { filter: { echeance: { lte: "04/09/2026" } } }))).toBe('echeance is a date column: expected a date, e.g. 2026-09-24, or 2026-09 or 2026 if that is all you know (not "04/09/2026").')
 
       await csv("jour;echeance;relance", "04/09/2026;05/09/2026;24/09/2026 14:30 +0200")
       await importLot(await contextOf(CLAIRE), { table: PATH, file_name: "f.csv", columns: ["jour", "echeance"], rows: [["06/09/2026", "07/09/2026"]] })

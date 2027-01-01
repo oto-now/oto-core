@@ -20,10 +20,10 @@ import { defineFunction, type FunctionContext, type FunctionOutput } from "../ca
 import { boundedList, PlatformError } from "../errors"
 import { formatCount } from "../nodes/document"
 import { checkAggregateArgs } from "./check"
-import { matchesRow, parseFilter, unknownColumns, unknownColumnsMessage } from "./filters"
+import { parseFilter, siftRows, unknownColumns, unknownColumnsMessage } from "./filters"
 import { columnOf } from "./header"
 import { loadTable, normalizeValue, rowCells, type LoadedTable } from "./meta"
-import { tableOutput } from "./output"
+import { leftOutData, leftOutLines, leftOutSize, tableOutput } from "./output"
 import { NATURAL } from "./paging"
 import { countRows, FILTERED_ROWS_MAX, loadRows, tooManyRows } from "./rows"
 
@@ -110,12 +110,12 @@ function groupOf(bucket: Bucket, metrics: readonly Metric[], grouped: boolean): 
   return group
 }
 
-/** Combien de groupes tiennent en 16 000 caractères sérialisés (N11), dans l'ordre servi. */
-function fittingGroups(groups: readonly Group[]): number {
+/** Combien de groupes tiennent en 16 000 caractères sérialisés (N11), `taken` déjà pris après le premier, dans l'ordre servi. */
+function fittingGroups(groups: readonly Group[], taken: number): number {
   let size = 2
   for (const [index, group] of groups.entries()) {
     size += JSON.stringify(group).length + (index > 0 ? 1 : 0)
-    if (size > GROUPS_CHARS) return index
+    if (size + (index > 0 ? taken : 0) > GROUPS_CHARS) return index
   }
   return groups.length
 }
@@ -156,20 +156,22 @@ async function aggregateRows(context: FunctionContext, args: TableAggregateArgs)
   if (count > FILTERED_ROWS_MAX) throw tooManyRows(path, count)
   const rows = await loadRows(context.db, table.node.id, FILTERED_ROWS_MAX)
   if (rows.length > FILTERED_ROWS_MAX) throw tooManyRows(path, rows.length)
-  const entries = rows.map((block) => rowCells(block, table.header)).filter((cells) => matchesRow(cells, clauses))
+  const { kept, leftOut } = siftRows(rows.map((block) => ({ cells: rowCells(block, table.header) })), table.header, clauses)
+  const entries = kept.map(({ cells }) => cells)
   const grouped = groupBy !== null
   const groups = buckets(entries, groupBy)
     .sort(largestFirst)
     .map((bucket) => groupOf(bucket, metrics, grouped))
-  const served = groups.slice(0, fittingGroups(groups))
+  const served = groups.slice(0, fittingGroups(groups, leftOutSize(leftOut)))
   const text = [
     firstLine(path, entries.length, groupBy, groups.length),
+    ...leftOutLines(leftOut),
     ...served.map((group) => groupLine(group, metrics, grouped)),
     ...(served.length < groups.length
       ? [`Showing the ${formatCount(served.length)} largest groups of ${formatCount(groups.length)}; narrow where to see the others.`]
       : []),
   ].join("\n")
-  const data = { table: path, total: entries.length, ...(groupBy ? { group_by: groupBy.name } : {}), groups: served, groups_total: groups.length }
+  const data = { table: path, total: entries.length, ...leftOutData(leftOut), ...(groupBy ? { group_by: groupBy.name } : {}), groups: served, groups_total: groups.length }
   return tableOutput(context, table, { text, data })
 }
 

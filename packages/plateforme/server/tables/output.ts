@@ -3,9 +3,11 @@
 // par un ancien chemin, l'équipe propriétaire du tableau pour le journal, et l'exigence d'écrire. Sans
 // lui, chaque fonction recomposerait la ligne d'un déplacement et l'équipe du journal, et `call`
 // journaliserait l'équipe de l'ancien chemin, qu'il ne trouve pas.
+import type { LeftOutRows } from "../../schemas/table-screen"
 import { ACCESS_LEVELS, requireNodeLevel } from "../access"
 import type { FunctionContext, FunctionOutput } from "../catalog/define"
 import type { PlatformDb } from "../db"
+import { formatCount } from "../nodes/document"
 import { movedNotice } from "../nodes/lookup"
 import { ownerOf, teamOf } from "../nodes/view"
 import type { LoadedTable } from "./meta"
@@ -44,6 +46,22 @@ export async function requireWrite(context: Pick<FunctionContext, "db" | "identi
   if (table.level >= ACCESS_LEVELS.write) return
   await requireNodeLevel(context.db, context.identity, table.node, "write")
 }
+
+/** « A, B, … and 3 more » : des clés servies, puis le nombre de celles que `count` compte en plus. */
+export function keysListed(count: number, keys: readonly (string | number)[]): string {
+  return [...keys, ...(count > keys.length ? [`… and ${count - keys.length} more`] : [])].join(", ")
+}
+
+/** Une ligne de texte par colonne et borne qui ne sait pas classer des lignes (`siftRows`) ; aucune sans elles. */
+export function leftOutLines(leftOut: readonly LeftOutRows[]): string[] {
+  return leftOut.map(({ column, bound, count, keys }) => `${formatCount(count)} row(s) left out: ${column} is not precise enough to compare with ${bound}: ${keysListed(count, keys)}`)
+}
+
+/** Les mêmes en champ : `left_out`, absent sans elles. */
+export const leftOutData = (leftOut: LeftOutRows[]) => (leftOut.length > 0 ? { left_out: leftOut } : {})
+
+/** La place que `left_out` prend aux lignes ou aux groupes servis : au-delà de son plafond, la porte omettrait toutes les données. */
+export const leftOutSize = (leftOut: readonly LeftOutRows[]): number => (leftOut.length > 0 ? JSON.stringify(leftOut).length : 0)
 
 /** L'heure d'un bail servie (AC18, AC20) : « 14:35 UTC ». */
 export function utcClock(instant: string): string {

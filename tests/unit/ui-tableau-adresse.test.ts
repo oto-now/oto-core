@@ -52,6 +52,14 @@ describe("reglagesDepuisLAdresse, filtres (AC6)", () => {
     expect([bords.filtre, bords.ignores]).toEqual([{ relance_le: { gte: "2026-03-29T01:30:00+01:00", lte: "2026-10-25T01:30:00+02:00" }, dernier_contact: { lte: "0050-01-01" } }, false])
   })
 
+  it("should read a month, a year, and a day of a datetime column as bounds, and write them back as they are", () => {
+    const f = ["dernier_contact:gte:2026-09", "dernier_contact:lte:2026", "relance_le:gte:2026-09-24", "relance_le:lte:2026-10"]
+    const lus = reglagesDepuisLAdresse({ f }, ENTETE)
+    expect([lus.filtre, lus.ignores]).toEqual([{ dernier_contact: { gte: "2026-09", lte: "2026" }, relance_le: { gte: "2026-09-24", lte: "2026-10" } }, false])
+    expect(new URLSearchParams(adresseDesReglages(lus)).getAll("f")).toEqual(f)
+    for (const illisible of ["dernier_contact:gte:2026-13", "dernier_contact:gte:09/2026", "relance_le:gte:2026-02-30", "relance_le:gte:26"]) expect(reglagesDepuisLAdresse({ f: illisible }, ENTETE), illisible).toMatchObject({ clauses: [], ignores: true })
+  })
+
   it("should ignore an unreadable clause with the notice: unknown column, operation or option, a value of the wrong type", () => {
     const illisibles = ["couleur:contains:bleu", "ville:gte:3", "statut:eq:gagné", "montant_estime:gte:beaucoup", "dernier_contact:gte:2026-02-30", "ville:contains: "]
     for (const f of illisibles) expect(reglagesDepuisLAdresse({ f }, ENTETE), f).toMatchObject({ clauses: [], filtre: undefined, ignores: true })

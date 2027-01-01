@@ -18,12 +18,12 @@ import { cut } from "../journal"
 import { charCount, formatCount } from "../nodes/document"
 import { findNode, type NodeRow } from "../nodes/lookup"
 import { readDate, type Zone } from "../../schemas/table-dates"
-import { COLUMN_TEXT_MAX, instantOf, isEmail, isRecord, isValidDate, maxLengthOf } from "../../schemas/tables"
+import { COLUMN_TEXT_MAX, instantOf, isEmail, isRecord, maxLengthOf } from "../../schemas/tables"
 import { parseTableHeader } from "./header"
 
-// La règle d'une date, d'une date et heure et de la longueur d'une colonne vivent dans `schemas/tables.ts`, que
+// La règle d'une date et heure et de la longueur d'une colonne vivent dans `schemas/tables.ts`, que
 // l'adresse de l'écran (E07-S03) et la lecture d'un CSV (E10-S01) lisent aussi ; les services la lisent toujours ici.
-export { instantOf, isValidDate, maxLengthOf }
+export { instantOf, maxLengthOf }
 
 /** Une valeur citée dans un refus : son JSON, coupé à 50 caractères (`cut`, N30). */
 export function shown(value: unknown): string {

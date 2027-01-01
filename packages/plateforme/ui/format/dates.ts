@@ -1,6 +1,7 @@
 // Les dates des écrans du paquet (E05-S03, HN-E05S03-5) : `fr-FR`, fuseau `Europe/Paris` fixe en V1,
 // pas de fuseau par personne. Le formateur est construit une fois, au chargement du module.
 const DATE = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long", year: "numeric" })
+const MOIS = new Intl.DateTimeFormat("fr-FR", { timeZone: "UTC", month: "long", year: "numeric" })
 // Le journal (E05-S05) date ses conversations à la minute et ses appels à la seconde : deux appels
 // d'une même minute s'y distinguent.
 const DATE_ET_HEURE = new Intl.DateTimeFormat("fr-FR", { timeZone: "Europe/Paris", day: "numeric", month: "long", year: "numeric", hour: "2-digit", minute: "2-digit" })
@@ -18,6 +19,11 @@ function instant(iso: string | null | undefined): Date | undefined {
 export function dateLisible(iso: string | null | undefined): string | undefined {
   const date = instant(iso)
   return date && DATE.format(date)
+}
+
+/** « septembre 2026 » : le mois d'une cellule qui ne dit pas le jour, lu en UTC comme `spanOf` le calcule. */
+export function moisLisible(debut: number): string {
+  return MOIS.format(debut)
 }
 
 /** « 23 septembre 2026 à 16:02 » : le début d'une conversation (E05-S05, AC3). */

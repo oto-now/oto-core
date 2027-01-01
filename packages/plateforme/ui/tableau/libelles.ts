@@ -64,6 +64,11 @@ export const GRILLE = {
   miseDeCote: (fois: number) => `mise de côté · prise ${nombreLisible(fois)} fois sans rien y écrire`,
   /** Le compte du pied, qui est aussi un filtre : « Mises de côté : 2 ». */
   misesDeCote: (n: number) => `Mises de côté : ${nombreLisible(n)}`,
+  /** Les lignes qu'une borne ne sait pas classer, au pied : « 1 ligne écartée : sa date dans « Échéance » n'est pas assez précise… ». */
+  tropPeuPrecises: (n: number, colonne: string, borne: string) =>
+    `${compte(n, "ligne écartée", "lignes écartées")} : ${n > 1 ? "leur date" : "sa date"} dans « ${colonne} » n'est pas assez précise pour être comparée à « ${borne} ».`,
+  /** La borne posée qu'un champ de saisie ne sait pas montrer : un mois, une année, un jour dans une colonne de date et heure. */
+  bornePosee: (borne: string) => `Posé : ${borne}. Laissez vide pour le garder.`,
   /** Dit aux lecteurs d'écran après le compte, quand son filtre est posé. */
   filtreActif: " (filtre actif)",
 } as const

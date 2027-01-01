@@ -20,9 +20,9 @@ import type { PlatformDb } from "../db"
 import { boundedList, inTransaction, PlatformError } from "../errors"
 import { wellFormed } from "../journal"
 import { checkClaimArgs } from "./check"
-import { matchesRow, parseFilter, type FilterClause } from "./filters"
+import { parseFilter, siftRows, type FilterClause } from "./filters"
 import { keyValue, loadTable, rowCells, type LoadedTable } from "./meta"
-import { requireWrite, tableResult, tableTeamId, utcClock } from "./output"
+import { keysListed, leftOutData, leftOutLines, requireWrite, tableResult, tableTeamId, utcClock } from "./output"
 import { asJson, queueCounts, queueRows, updateRow, type StoredRow } from "./row-store"
 import { countRows, FILTERED_ROWS_MAX, toReadRow, tooManyRows } from "./rows"
 import { cellProvenance, type RowActor } from "./write-row"
@@ -56,9 +56,7 @@ async function heldLeases(db: PlatformDb, table: LoadedTable, holder: { userId: 
 /** La ligne de texte des lignes mises de côté, quand il y en a. */
 function setAsideLine(count: number, keys: readonly (string | number)[]): string[] {
   if (count === 0) return []
-  const more = count - keys.length
-  const listed = [...keys, ...(more > 0 ? [`… and ${more} more`] : [])].join(", ")
-  return [`Set aside: ${count} row(s) claimed too many times without a write: ${listed}. A write that changes a row puts it back in the queue.`]
+  return [`Set aside: ${count} row(s) claimed too many times without a write: ${keysListed(count, keys)}. A write that changes a row puts it back in the queue.`]
 }
 
 type Claim = { worker: string; actor: RowActor; until: string; lifecycle: TableLifecycle }
@@ -125,7 +123,7 @@ async function claimRows(context: FunctionContext, validated: TableClaimArgs): P
   // Sans filtre, les `CANDIDATES` premières. Avec un filtre, calculé dans le service (N6 d'E07-S01), toutes, dans
   // l'ordre de la base : une ligne qui répond au filtre au-delà des premières reste atteignable.
   const found = await queueRows(db, queue, filtered ? null : CANDIDATES)
-  const eligible = found.filter((row) => matchesRow(rowCells(row, table.header), clauses))
+  const { kept, leftOut } = siftRows(found.map((row) => ({ row, cells: rowCells(row, table.header) })), table.header, clauses)
   const claim: Claim = { worker, actor: { userId: identity.user.id, ctx: context.ctx ?? null, at, host: context.host ?? null, worker }, until, lifecycle }
   // Les réservations de l'appel en une transaction (AC-x4 d'E01-S10) : une panne de la base au milieu les
   // annule toutes ; une panne de son ouverture ou de sa validation se traduit comme les autres (HN-E01S10-15).
@@ -133,7 +131,7 @@ async function claimRows(context: FunctionContext, validated: TableClaimArgs): P
     const taken: StoredRow[] = []
     // Une à une, gardées par la révision : une ligne prise entre-temps, ou qu'une écriture ouverte tient encore
     // (`skipLocked`, M32), est passée, la suivante essayée.
-    for (const row of eligible) {
+    for (const { row } of kept) {
       if (taken.length >= wanted) break
       const one = await take(db, row, claim)
       if (one) taken.push(one)
@@ -146,8 +144,8 @@ async function claimRows(context: FunctionContext, validated: TableClaimArgs): P
   // Ce qui reste dans la file après cet appel, toute la file (sans le filtre) : le modèle sait s'il y revient (fiche D99, M53).
   const { left, setAside, keys } = await queueCounts(db, queue)
   const setAsideKeys = keys.map((key) => keyValue(key, table.header))
-  const aside = setAsideLine(setAside, setAsideKeys)
-  const data = { table: path, worker, until, claimed: rows, left, set_aside_count: setAside, ...(setAside > 0 ? { set_aside_keys: setAsideKeys } : {}) }
+  const aside = [...leftOutLines(leftOut), ...setAsideLine(setAside, setAsideKeys)]
+  const data = { table: path, worker, until, claimed: rows, left, set_aside_count: setAside, ...(setAside > 0 ? { set_aside_keys: setAsideKeys } : {}), ...leftOutData(leftOut) }
   if (rows.length === 0) {
     const text = [`No row « ${lifecycle.states[0]} » left to claim in ${path}.`, ...aside, ...quota].join("\n")
     return tableResult(table, { text, data }, teamId)

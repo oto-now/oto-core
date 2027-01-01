@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest"
 import type { TableHeader } from "../../packages/plateforme/schemas"
 import { queryWords, tableFilterSchema, tableRowsArgsSchema } from "../../packages/plateforme/schemas/tables"
 import { issuesText } from "../../packages/plateforme/server/errors"
-import { matchesQuery, matchesRow, parseFilter } from "../../packages/plateforme/server/tables/filters"
+import { matchesQuery, parseFilter, siftRows } from "../../packages/plateforme/server/tables/filters"
 import { parseTableHeader } from "../../packages/plateforme/server/tables/header"
 import { rowCells } from "../../packages/plateforme/server/tables/meta"
 import { TEMPS_LINEAIRE_MS } from "../helpers/temps-lineaire"
@@ -27,7 +27,7 @@ const ENTRIES = PROSPECT_ROWS.map((block) => ({ key: block.key, cells: rowCells(
 function kept(filter: unknown): string[] {
   const parsed = parseFilter(filter, HEADER)
   if ("problems" in parsed) throw new Error(parsed.problems.join(" "))
-  return ENTRIES.filter((entry) => matchesRow(entry.cells, parsed.clauses)).map((entry) => entry.key)
+  return siftRows(ENTRIES, HEADER, parsed.clauses).kept.map((entry) => entry.key)
 }
 
 function problems(filter: unknown): string[] {

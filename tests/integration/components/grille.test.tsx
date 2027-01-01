@@ -175,8 +175,8 @@ describe("TableauDuNoeud, columns and cells (AC2, AC18)", () => {
 describe("TableauDuNoeud, provenance (AC3)", () => {
   it("should show a text that is not of the type of its date column as it is stored, and format the others", () => {
     const dates = (key: string, dernier_contact: string, relance_le: string): TableRowRead => ({ key, revision: 1, set: { ref: key, dernier_contact, relance_le, statut: "fait" }, provenance: {} })
-    rendre({ lignes: lignes([dates("A", "04/09/2026", "2026-09-24"), dates("B", "2026-09", "04/09/2026 14:30"), dates("C", "2026-09-04", "2026-09-24T14:30:00+02:00")]) })
-    for (const texte of ["04/09/2026", "2026-09-24", "2026-09", "04/09/2026 14:30", "4 septembre 2026", "24 septembre 2026 à 14:30"]) expect(screen.getByText(texte), texte).toBeInTheDocument()
+    rendre({ lignes: lignes([dates("A", "04/09/2026", "24/09/2026"), dates("B", "2026-13", "04/09/2026 14:30"), dates("C", "2026-09-04", "2026-09-24T14:30:00+02:00")]) })
+    for (const texte of ["04/09/2026", "24/09/2026", "2026-13", "04/09/2026 14:30", "4 septembre 2026", "24 septembre 2026 à 14:30"]) expect(screen.getByText(texte), texte).toBeInTheDocument()
     expect(screen.queryByText(/avril|1 septembre/)).toBeNull()
   })
 
@@ -362,6 +362,59 @@ describe("TableauDuNoeud, column filters (AC6)", () => {
     choisirDansLaListe(panneau("Actif").getByLabelText("Égal à"), "Oui")
     fireEvent.click(panneau("Actif").getByRole("button", { name: "Filtrer" }))
     expect(derniereAdresse().searchParams.getAll("f")).toEqual(["montant_estime:gte:10000", "statut:eq:à traiter", "actif:eq:true"])
+  })
+})
+
+describe("TableauDuNoeud, dates at their precision", () => {
+  const panneau = (colonne: string) => within(screen.getByRole("form", { name: `Filtrer sur ${colonne}` }))
+  const ouvrir = (colonne: string) => fireEvent.click(screen.getByRole("button", { name: `Filtrer sur ${colonne}` }))
+
+  it("should show a month, a year and a day as such, in a date and in a datetime column, to the edges of the year", () => {
+    const formes: [string, string][] = [["2026-09", "septembre 2026"], ["2026", "2026"], ["2026-01", "janvier 2026"], ["2026-12", "décembre 2026"], ["2026-01-01", "1 janvier 2026"]]
+    rendre({ lignes: lignes(formes.map(([forme]) => ({ key: `F ${forme}.`, revision: 1, set: { ref: `F ${forme}.`, dernier_contact: forme, relance_le: forme } }))) })
+    for (const [forme, lue] of formes) {
+      expect([cellule(`F ${forme}.`, "dernier_contact").textContent, cellule(`F ${forme}.`, "relance_le").textContent?.replace("1er", "1")], forme).toEqual([lue, lue])
+    }
+  })
+
+  it("should say in the foot the rows a bound cannot place, one sentence per column and bound, in the singular and the plural, and nothing without them", () => {
+    const pied = () => screen.queryAllByText(/écartée/).map((phrase) => phrase.textContent)
+    rendre()
+    expect(pied()).toEqual([])
+    cleanup()
+    const left_out = [
+      { column: "dernier_contact", bound: "2026-09-04", count: 1, keys: ["P-001"] },
+      { column: "relance_le", bound: "2026-09-30T10:00:00+02:00", count: 12, keys: ["P-002"] },
+    ]
+    // Le pied reste quand le filtre vide la table.
+    rendre({ lignes: { data: { rows: [], total: 0, count: 13, left_out } }, parametres: { f: "dernier_contact:lte:2026-09-04" } })
+    expect(pied()).toEqual([
+      "1 ligne écartée : sa date dans « Dernier contact » n'est pas assez précise pour être comparée à « 4 septembre 2026 ».",
+      "12 lignes écartées : leur date dans « Relance le » n'est pas assez précise pour être comparée à « 30 septembre 2026 à 10:00 ».",
+    ])
+  })
+
+  it("should show a bound of the address its field cannot hold, keep it when the other field is filled, and replace it by what is typed", () => {
+    rendre({ parametres: { f: ["dernier_contact:gte:2026-09", "relance_le:lte:2026-09-24", "relance_le:gte:2026-09-01T10:00"] } })
+    ouvrir("Dernier contact")
+    const auMoins = panneau("Dernier contact").getByLabelText("Au moins")
+    expect(auMoins).toHaveAttribute("type", "date")
+    expect(auMoins).toHaveValue("")
+    expect(auMoins).toHaveAccessibleDescription("Posé : septembre 2026. Laissez vide pour le garder.")
+    fireEvent.change(panneau("Dernier contact").getByLabelText("Au plus"), { target: { value: "2026-10-15" } })
+    fireEvent.click(panneau("Dernier contact").getByRole("button", { name: "Filtrer" }))
+    expect(derniereAdresse().searchParams.getAll("f")).toEqual(["relance_le:lte:2026-09-24", "relance_le:gte:2026-09-01T10:00", "dernier_contact:gte:2026-09", "dernier_contact:lte:2026-10-15"])
+
+    ouvrir("Dernier contact")
+    fireEvent.change(panneau("Dernier contact").getByLabelText("Au moins"), { target: { value: "2026-09-10" } })
+    fireEvent.click(panneau("Dernier contact").getByRole("button", { name: "Filtrer" }))
+    expect(derniereAdresse().searchParams.getAll("f")).toContain("dernier_contact:gte:2026-09-10")
+    expect(derniereAdresse().searchParams.getAll("f")).not.toContain("dernier_contact:gte:2026-09")
+
+    ouvrir("Relance le")
+    expect(panneau("Relance le").getByLabelText("Au plus")).toHaveAccessibleDescription("Posé : 24 septembre 2026. Laissez vide pour le garder.")
+    expect(panneau("Relance le").getByLabelText("Au moins")).toHaveValue("2026-09-01T10:00")
+    expect(panneau("Relance le").getByLabelText("Au moins")).not.toHaveAccessibleDescription()
   })
 })
 

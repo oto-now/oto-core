@@ -233,7 +233,7 @@ export type TableSort = z.infer<typeof tableSortSchema>
 export const tablePathArgSchema = nodePathSchema.describe("Table path, e.g. ventes/suivi_prospects")
 
 const FILTER_HELP =
-  'a value (equals; text without case or accents), e.g. {"ville": "Valbrune"}, or operators, e.g. {"montant_estime": {"gte": 10000}}; several columns or operators all apply; operators: eq, ne, contains, in, gt, gte, lt, lte, empty, not_empty; null is refused'
+  'a value (equals; text without case or accents), e.g. {"ville": "Valbrune"}, or operators, e.g. {"montant_estime": {"gte": 10000}}; several columns or operators all apply; a date or datetime column also takes a day, a month or a year, e.g. "2026-09", and rows whose date is too coarse for gt, gte, lt or lte are left out and counted (left_out); operators: eq, ne, contains, in, gt, gte, lt, lte, empty, not_empty; null is refused'
 
 export const tableSchemaArgsSchema = z.strictObject({ table: tablePathArgSchema })
 

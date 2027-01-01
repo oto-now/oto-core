@@ -26,6 +26,7 @@ import { Select } from "../ds/react/select"
 import { useHote } from "../hote/navigation"
 import {
   adresseDuTableau,
+  borneHorsDuChamp,
   CHAMP_DE_L_OPERATION,
   champsGardes,
   operationsDe,
@@ -37,6 +38,7 @@ import {
   type OperationSaisie,
   type Reglages,
 } from "./adresse"
+import { valeurLisible } from "./cellule"
 import { GRILLE, libelleDeColonne, OPERATIONS_LUES, TEXTES_DE_CELLULE } from "./libelles"
 
 export type FiltreDeColonneProps = {
@@ -61,11 +63,15 @@ function ChampDOperation({ operation, colonne, posees }: { operation: OperationS
       </Field>
     )
   }
+  const horsDuChamp = borneHorsDuChamp(colonne, defaut)
   const type = operation === "contains" ? "text" : colonne.type === "number" ? "number" : colonne.type === "date" ? "date" : "datetime-local"
   return (
-    <Field label={OPERATIONS_LUES[operation]}>
-      <Input name={CHAMP_DE_L_OPERATION[operation]} type={type} size="sm" step={type === "number" ? "any" : undefined} defaultValue={defaut} maxLength={type === "text" ? GRID_SEARCH_MAX : undefined} />
-    </Field>
+    <>
+      <Field label={OPERATIONS_LUES[operation]} hint={horsDuChamp ? GRILLE.bornePosee(valeurLisible(colonne, defaut)) : undefined}>
+        <Input name={CHAMP_DE_L_OPERATION[operation]} type={type} size="sm" step={type === "number" ? "any" : undefined} defaultValue={horsDuChamp ? "" : defaut} maxLength={type === "text" ? GRID_SEARCH_MAX : undefined} />
+      </Field>
+      {horsDuChamp && <input type="hidden" name={CHAMP_DE_L_OPERATION[operation]} value={defaut} />}
+    </>
   )
 }
 
