@@ -211,7 +211,7 @@ function PageDuNoeud(props: PageDuNoeudProps) {
       echec={arbre.error !== undefined || equipes.error !== undefined ? <LecturesEnEchec arbre={arbre} equipes={equipes} ici={props.ici} Lien={props.Lien} /> : null}
     />
   )
-  const pied = <PiedDuNoeud vue={vue} arbre={arbreLu} liens={props.liens} contextes={contextes} ici={props.ici} apres={props.piedDeColonne} {...navigation} />
+  const pied = <PiedDuNoeud vue={vue} arbre={arbreLu} liens={props.liens} contextes={contextes} ici={props.ici} prefixeDesPages={prefixeDesPages} apres={props.piedDeColonne} {...navigation} />
   // L'en-tête et le corps sont frères dans le contenu ; l'en-tête prend la largeur du contenu quel que soit le genre, son
   // titre et sa méta alignés sur la colonne du document (`product.css`) ; la ligne du genre, le bandeau de la veille de la
   // page ouverte (retour RET-008, brief § 5.1 point 5 : une ligne en `Alert` sous la méta, rien tant qu'elle n'a pas

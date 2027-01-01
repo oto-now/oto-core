@@ -25,6 +25,8 @@
 // rien écrire et son écriture tout ou rien (`rule-sets-impact.ts`, `rule-sets.ts`), pour « Aligner » et « Annuler ».
 // Les lectures d'un nœud (`nodes`, `view`, `links`, `export`, `revision`) le prennent par son chemin ou par son
 // identifiant stable (`nodeAddress`) ; un identifiant inconnu ou illisible est refusé comme un chemin inconnu (H68).
+// `GET nodes/cited-by?path=|id=&continue_from=` : la suite des pages qui citent un nœud comme source, tranche par tranche
+// (`nodeCitedBy`), par la lecture de `citation.cited_by`.
 // `POST nodes/favorite` : garder un contenu dans ses favoris, ou l'en retirer ; privé, sans ligne de journal.
 // `GET nodes/space` et `POST nodes/space` : « Changer d'espace » (décidé par JB le 17/12/2026), son aperçu et le passage,
 // aux règles du transfert (`space-change.ts`).
@@ -36,6 +38,7 @@ import { setGeneralAccess } from "../server/general-access"
 import { setNodeFavorite } from "../server/node-favorites"
 import { duplicateNode } from "../server/nodes/duplicate"
 import { exportNode } from "../server/nodes/export"
+import { nodeCitedBy } from "../server/nodes/cited-by"
 import { moveImpact } from "../server/nodes/move-impact"
 import { describeNodesForScreen } from "../server/nodes/node-descriptions"
 import { moveNode } from "../server/nodes/move"
@@ -99,6 +102,14 @@ export const nodesRoutes: ResourceRoutes = {
       fixed: { 0: "links" },
       async handle({ db, identity, request }) {
         return { status: 200, data: await nodeLinks(db, identity, queryOf(request)) }
+      },
+    },
+    {
+      // La suite de « Cité comme source par » ; le service valide la demande. Une lecture : aucune ligne de journal.
+      params: 1,
+      fixed: { 0: "cited-by" },
+      async handle({ db, identity, request }) {
+        return { status: 200, data: await nodeCitedBy(db, identity, queryOf(request)) }
       },
     },
     {

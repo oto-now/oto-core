@@ -16,7 +16,8 @@ import { PopoverDesLiens } from "./actions-du-noeud"
 import { sectionDuChemin } from "./fil"
 import { GlypheDeNature } from "./glyphes"
 import { ACTIONS, PIED } from "./libelles"
-import { lignesDesLiens, type LigneLiee } from "./pied-du-noeud"
+import type { LigneLiee } from "./ligne-liee"
+import { lignesDesLiens } from "./pied-du-noeud"
 import { liensDeLaLecture, naturesParChemin, type NomsDesContextes } from "./sous-pages"
 
 type Equipes = readonly EquipeDeLArbre[]

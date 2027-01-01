@@ -283,6 +283,7 @@ export const PIED = {
   citeCommeSourceN: (nombre: number) => `Cité comme source par ${contenus(nombre)}`,
   citeN: (nombre: number) => `Cite ${contenus(nombre)}`,
   voirLesAutres: (nombre: number) => (nombre > 1 ? `Voir les ${nombre} autres` : "Voir l'autre"),
+  reessayer: "Réessayer",
 } as const
 
 /** La rangée « Sources » sous le titre ; les sources que la personne ne lit pas n'y sont qu'un nombre. */

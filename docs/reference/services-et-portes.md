@@ -91,7 +91,8 @@ rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `is
   `nodes/links`, `nodes/export`, `nodes/revision`, `rules` et `trash/impact` prennent `?id=` à la place de `?path=`
   (exactement l'un des deux, un identifiant inconnu ou illisible refusé comme un chemin inconnu), et `search`,
   `search/recent`, `home`, `nodes/links` (avec le genre du nœud lié) et `POST nodes/duplicate` rendent l'`id` de chaque
-  nœud ; `GET nodes/revision?path=` rend la seule révision publiée d'un nœud
+  nœud ; `GET nodes/cited-by?path=|id=&continue_from=` rend la suite des pages qui citent un nœud comme source (`nodeCitedBy`) ;
+  `GET nodes/revision?path=` rend la seule révision publiée d'un nœud
   (`nodeRevision`, `{path, revision}`, `not_found` pour un nœud que la personne ne lit pas), que l'écran
   d'une page ouverte relit toutes les 30 secondes, lecture sans journal ; `POST tables/import`
   écrit un lot de 500 lignes d'un CSV. Vérification de la session en deux temps, réponses d'erreur

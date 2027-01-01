@@ -162,6 +162,8 @@ Pour une application Next 15 (App Router) sur Supabase.
    - `GET nodes/links?path=|id=` : liens sortants et entrants d'un nœud (« Contenus liés »), avec l'`id` et le `kind`
      du nœud lié (`null` pour un lien sans cible) ; ses sources publiées (`sources`, `sources_total`, `sources_hidden` : le nombre de
      celles que la personne ne lit pas) et les pages qui le citent comme source (`cited_as_source_by`, son total).
+   - `GET nodes/cited-by?path=|id=&continue_from=` : ces pages citantes, 20 par réponse (`pages`, `total`), à partir de
+     `continue_from`, rendu quand d'autres suivent.
    - `GET nodes/impact?path=&new_path=` : qui gagne, perd ou change d'accès si le nœud se déplace ; `pass`, vers le
      dossier d'une équipe ou de Tout le monde dont il n'a pas l'espace, le passage proposé dans cet espace
      (`{ space, name, viewers, gained, heirs, blocked }`), sinon `null`. `POST nodes/move` `{ path, new_path, space? }` :

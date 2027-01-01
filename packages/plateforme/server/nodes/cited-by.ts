@@ -2,20 +2,22 @@
 // adresse comme source, derrière `call` et `read`, sans outil ajouté (ADR-002). La cible se juge d'abord : une page ou un
 // fichier inconnu ou illisible répond de même. Puis les pages citantes, toutes en un lot (`nodeLevels`) avant de couper : la
 // réponse ne porte que celles que l'appelant lit, et ne dit rien des autres. Sans lui, `read` n'en montre que vingt, et rien
-// ne retrouve ce qui dépend d'un fichier ou d'une adresse.
+// ne retrouve ce qui dépend d'un fichier ou d'une adresse. `nodeCitedBy` sert à l'écran la suite de la même liste, par la même lecture.
 import * as z from "zod/v4"
+import type { NodeCitedByView } from "../../schemas/node-gestures"
 import { nodePathSchema } from "../../schemas/nodes"
 import { addressTarget } from "../../schemas/sources"
 import { nodeLevels } from "../access"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import type { PlatformDb } from "../db"
-import { inTransaction, PlatformError } from "../errors"
+import { inTransaction, invalidInput, PlatformError } from "../errors"
 import { readableFile } from "../files/service"
 import type { Identity } from "../identity"
 import { pageOf } from "../transfer/inspect"
 import { formatCount } from "./document"
+import { LINKS_SHOWN } from "./limits"
 import { readablePages } from "./link-lines"
-import { findTarget } from "./lookup"
+import { findTarget, nodeAddress } from "./lookup"
 import { orgFileOf, orgHosts } from "./sources"
 
 const citedByArgsSchema = z
@@ -66,6 +68,25 @@ async function citingPages(db: PlatformDb, identity: Identity, target: Target) {
          and (target_node_id = ${target.nodeId ?? null} or target_file_id = ${target.fileId ?? null} or target_url = ${target.url ?? null})`
     const ids = rows.map((row) => row.node_id)
     return readablePages(sql, org, ids, await nodeLevels(db, identity, ids))
+  })
+}
+
+const screenPageSchema = z.object({ continue_from: z.coerce.number().int().min(0).default(0) })
+
+/**
+ * Une tranche des pages qui citent un nœud comme source, pour l'écran (`GET nodes/cited-by?path=|id=&continue_from=`) : aussi
+ * longue que la première, que sert `GET nodes/links`, au même ordre et au même total. Un nœud inconnu ou illisible : `not_found`.
+ */
+export async function nodeCitedBy(db: PlatformDb, identity: Identity, input: unknown): Promise<NodeCitedByView> {
+  const address = nodeAddress(input)
+  const parsed = screenPageSchema.safeParse(input)
+  if (!parsed.success) throw invalidInput(parsed.error)
+  const from = parsed.data.continue_from
+  return inTransaction(db, "nodes: cited by", async () => {
+    const { node } = await findTarget(db, identity, address)
+    const all = await citingPages(db, identity, { nodeId: node.id, name: node.path })
+    const next = from + LINKS_SHOWN
+    return { total: all.length, pages: all.slice(from, next), ...(next < all.length ? { continue_from: next } : {}) }
   })
 }
 
