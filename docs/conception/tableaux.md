@@ -64,7 +64,7 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 
 ### Dates et instants
 
-Le lot 1 est dans le code, les lots 2 à 4 sont conçus (« Lots », plus bas). **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. L'écran montre « septembre 2026 », sans jour inventé.
+Les lots 1 et 2 sont dans le code, les lots 3 et 4 sont conçus (« Lots », plus bas). **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. L'écran montre « septembre 2026 », sans jour inventé.
 
 **Formes lues**, liste fermée. **Une date à barres ne se lit que dans un CSV** (`table.import`, l'écran, un ZIP) : la personne y apporte son fichier tel quel. `table.write`, une clé donnée à une fonction et un filtre ne lisent que les formes ISO ; l'assistant, qui voit la source, sait si elle met le jour ou le mois d'abord, le service non.
 
@@ -93,7 +93,7 @@ Ambigus : un nombre (`46289` est 2026 ou 2030 selon le tableur), un siècle omis
 - Un instant rangé avec un décalage se compare comme son instant ; rien à normaliser.
 - Un texte hors type (`04/09/2026`) se montre tel quel, répond à `ne` et `not_empty`, se trie après les dates. Qui a l'écriture le corrige par `set` ; une clé ne se renomme pas : créer la ligne juste, puis supprimer l'ancienne.
 
-**Fuseau.** Une valeur garde le sien ; sinon seul l'appel le fixe, par `time_zone` (nom IANA) de `table.write` ou `table.import`, et la réponse le dit : « Read in Europe/Paris: 3 value(s). » Sans lui, refus 2 ; un filtre ne le prend pas, et son refus ne le propose pas. L'import à l'écran annonce « Heures sans fuseau : lues à l'heure de Paris ». Au changement d'heure :
+**Fuseau.** Une valeur garde le sien ; sinon seul l'appel le fixe, par `time_zone` (nom IANA) de `table.write` ou `table.import`, et la réponse le dit : « Read in Europe/Paris: 3 value(s). » Un nom IANA seulement : un décalage ou une abréviation hors IANA (`BST`, `IST`, que plusieurs pays écrivent) refuse l'appel. Sans `time_zone`, refus 2 ; un filtre, un ZIP, l'arborescence et le dépôt par lien ne le prennent pas, et leur refus ne le propose pas. L'import à l'écran envoie `Europe/Paris` et annonce « Heures sans fuseau : lues à l'heure de Paris ». Dans un tableau existant, il ajoute de corriger d'abord un fichier qui met le mois d'abord ou dont les heures sont d'un autre fuseau. Au changement d'heure :
 
 - `02:30 happens twice on 2026-10-25 in Europe/Paris: write 2026-10-25T02:30:00+02:00 or 2026-10-25T02:30:00+01:00.`
 - `02:30 does not exist on 2026-03-29 in Europe/Paris: the clock goes from 02:00 to 03:00.`
@@ -114,7 +114,7 @@ Face à une heure, un jour, un mois ou une année se lit en UTC, côté cellule 
 
 **Réécrire.** Deux formes d'un même instant : rien n'est écrit. Deux précisions du même jour : deux valeurs, donc une écriture, nommée au compte rendu ; `2026-09-24` n'est pas minuit.
 
-**CSV.** Chaque cellule se lit seule, formes mêlées admises ; un refus arrête l'appel et cite dix cellules au plus (ligne, colonne, valeur). À la création, une colonne devient `date` si tout s'y lit et qu'un jour au moins y figure, `datetime` avec un instant au moins ; sans fuseau, elle reste un texte, et la réponse le dit.
+**CSV.** Chaque cellule se lit seule, formes mêlées admises ; un refus arrête l'appel et cite dix cellules au plus (ligne, colonne, valeur). À la création, une colonne devient `date` si tout s'y lit et qu'un jour au moins y figure, `datetime` avec un instant au moins ; sans fuseau, elle reste un texte, et la réponse de `table.import` le dit en la nommant. Une heure double ou absente n'en fait pas un texte : elle est refusée.
 
 **Ailleurs.**
 
@@ -288,7 +288,7 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - M56 : deux `table.write` qui prennent les mêmes lignes dans des ordres contraires peuvent s'interbloquer ; écrire les lignes d'un appel dans un ordre commun.
 - File de travail (§ File de travail : mémoire de service et plafond de reprises), ce qui reste à coder : la version N+1, qui laisse un tableau déclarer `lifecycle.max_unwritten_claims`, l'applique, et le garde quand l'écran change le réglage de la revue.
 - L'ancien index `idx_blocks_node_id_updated_at_key`, que l'ordre de la file est seul à lire, se retire une version plus tard, quand le paquet précédent ne sert plus.
-- Dates et instants : restent les lots 2 à 4. `time_zone`, son annonce à l'écran et le changement d'heure (lot 2) ; un mois, une année, un jour seul en `datetime`, les lignes incertaines, les règles de filtre et de tri (lots 3 et 4). D'ici là, aucun refus ne propose ces formes ; en `datetime`, le refus 3 propose `2026-09-24T14:30:00+02:00`, un jour seul n'y étant pas lu.
+- Dates et instants : restent les lots 3 et 4 : un mois, une année, un jour seul en `datetime`, les lignes incertaines, les règles de filtre et de tri. D'ici là, aucun refus ne propose ces formes ; en `datetime`, le refus 3 propose `2026-09-24T14:30:00+02:00`, un jour seul n'y étant pas lu.
 
 ## Questions ouvertes
 
@@ -313,3 +313,4 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - 2027-01-01 : l'écran du tableau dit les lignes mises de côté (compte et filtre au pied, motif dans la cellule clé) ; reste la version N+1 (source : ticket du chantier).
 - 2027-01-01 : dates et instants, conception seule, revue : dates à barres en CSV seulement, heures sans fuseau d'un fichier lues à l'heure de Paris à l'écran, lignes incertaines comptées ; lots 1 et 2 acceptés, lots 3 et 4 à décider. Ce document se découpe ensuite : la file de travail et les dates, chacune dans le sien (source : ticket du chantier).
 - 2027-01-01 : dates et instants, le lot 1 est dans le code ; restent les lots 2 à 4 (source : ticket du chantier).
+- 2027-01-01 : dates et instants, le lot 2 est dans le code (`time_zone`, changement d'heure, annonce à l'écran) ; restent les lots 3 et 4 (source : ticket du chantier).

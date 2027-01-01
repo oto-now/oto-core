@@ -19,6 +19,7 @@
 // états) et le `null` d'une cellule.
 import * as z from "zod/v4"
 import { NODE_HEAD_MAX, nodePathSchema } from "./nodes"
+import { zoneOf } from "./table-dates"
 import { columnNameSchema, isRecord, tableColumnSchema, tableFilterSchema, tablePathArgSchema } from "./tables"
 
 /** Raison d'un `verified_empty` (H92, AC11) : 3 à 500 caractères, espaces de bord retirés. */
@@ -121,6 +122,12 @@ export const tableRowWriteSchema = z.strictObject({
 
 export type TableRowWrite = z.infer<typeof tableRowWriteSchema>
 
+/** Le fuseau des heures écrites sans le leur (`docs/conception/tableaux.md § Dates et instants`) : un nom IANA. */
+const timeZoneSchema = z.string().refine((name) => zoneOf(name) !== null, { error: 'expected an IANA time zone name, e.g. "Europe/Paris" or "UTC" (an offset is not one)' })
+
+/** Ce que dit `time_zone`, à `table.write` et à `table.import`. */
+const TIME_ZONE_HELP = 'The time zone of the times written without one in the datetime columns, as an IANA name, e.g. Europe/Paris for 2026-09-24T14:30; a time with its own keeps it. The answer says how many were read so; an hour that happens twice or does not exist when the clocks change is refused (default: a time without a zone is refused'
+
 /** Ce que dit `create_only` (E11-S01, AC-a7), dans son schéma et dans la description de `table.write`. */
 export const CREATE_ONLY_HELP =
   "create_only: true only creates rows: a key that already exists is refused (conflict) with the row as it is, and nothing is written for it (default false: a known key updates its row)"
@@ -137,6 +144,7 @@ export const tableWriteArgsSchema = z
       .max(MAX_WRITE_ROWS, { error: `${MAX_WRITE_ROWS} rows at most per call; send the others in another call` })
       .describe("Rows to write, 1 to 50: each row is written or refused on its own, and the answer says which and why; rows with the same key are merged into one."),
     create_only: z.boolean().optional().describe(`${CREATE_ONLY_HELP}.`),
+    time_zone: timeZoneSchema.optional().describe(`${TIME_ZONE_HELP}).`),
   })
   .superRefine((args, context) => {
     // Rejouée même quand une ligne est refusée par sa forme : `rows` et ses lignes se lisent sans les supposer valides.
@@ -233,6 +241,7 @@ export const tableImportArgsSchema = z.strictObject({
     .optional()
     .describe("Creates the table with the columns and types read from the CSV, and publishes it; needs the manage level on its parent (default: the table exists)."),
   file_name: oneLine.optional().describe("Name of the file, cited in the provenance of every value, e.g. clients.csv (default table.import)."),
+  time_zone: timeZoneSchema.optional().describe(`${TIME_ZONE_HELP}; with create, a column of such times stays a text).`),
 })
 
 export type TableImportArgs = z.infer<typeof tableImportArgsSchema>
@@ -240,13 +249,15 @@ export type TableImportArgs = z.infer<typeof tableImportArgsSchema>
 /**
  * Le corps de `POST tables/import` (AC-b3, AC-b5, AC-b7) : un lot de 500 lignes au plus, en chaînes, lues par le
  * service selon le type de chaque colonne nommée ; `create`, sur le premier lot seulement, crée et publie le
- * tableau ; `file_name` pour un fichier, `converted_from` pour un tableau simple converti (sa page).
+ * tableau ; `file_name` pour un fichier, `converted_from` pour un tableau simple converti (sa page) ; `time_zone`, le
+ * fuseau des heures sans le leur.
  */
 export const tableImportBodySchema = z
   .strictObject({
     table: nodePathSchema,
     file_name: oneLine.optional(),
     converted_from: nodePathSchema.optional(),
+    time_zone: timeZoneSchema.optional(),
     create: z
       .strictObject({
         title: oneLine,

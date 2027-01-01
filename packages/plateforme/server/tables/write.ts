@@ -25,6 +25,7 @@
 // lot qui s'arrête au premier refus, le lot sans plafond, `key=` d'appel.
 import type { CellValue, TableHeader, TableRowRead } from "../../schemas"
 import { CREATE_ONLY_HELP, tableWriteArgsSchema, type TableCellInput, type TableRowWrite, type TableWriteArgs } from "../../schemas/table-write"
+import { zoneOf, type Zone } from "../../schemas/table-dates"
 import { isRecord } from "../../schemas/tables"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import { changedMeanwhile, inTransaction, issuesText, PlatformError } from "../errors"
@@ -37,7 +38,7 @@ import { requireWrite, tableResult, tableTeamId } from "./output"
 import { EMPTY_KEY, rowKey } from "./row-rules"
 import { asJson, claimedBySentence, heldByOther, insertRow, leaseActive, rowByKey, rowsByKey, updateRow, type StoredRow } from "./row-store"
 import { toReadRow } from "./rows"
-import { mergeRepeatedRows, placeOf } from "./write-merge"
+import { mergeRepeatedRows, placeOf, readInZone } from "./write-merge"
 import { applyRowWrite, type RowActor, type RowWrite } from "./write-row"
 import { writeReport, type RowOutcome, type RowRefusalCode } from "./write-report"
 import { sameValue } from "./write-values"
@@ -117,6 +118,8 @@ type Scope = {
   actor: RowActor
   /** `create_only` (E11-S01, AC-a1) : une clé qui a déjà sa ligne est refusée avec elle. */
   createOnly: boolean
+  /** Le fuseau des heures écrites sans le leur (`readDate`). */
+  zone: Zone | null | undefined
   reviewQueue: string
   now: number
   /** Les lignes connues, par clé, lues en une fois : une clé ne s'écrit qu'une fois par appel. */
@@ -196,7 +199,7 @@ function merged(scope: RowScope, current: StoredRow | null, input: TableRowWrite
   const { header, node } = scope.table
   const { set, clear, verified_empty } = input
   const actor = rowActor(scope, current)
-  return applyRowWrite({ header, path: node.path, argPath: scope.argPath, reviewQueue: scope.reviewQueue, current, input: { key, set, clear, verified_empty }, actor })
+  return applyRowWrite({ header, path: node.path, argPath: scope.argPath, reviewQueue: scope.reviewQueue, current, input: { key, set, clear, verified_empty }, actor, zone: scope.zone })
 }
 
 /** Une ligne à créer (AC1, AC8, AC13, AC14) ; une clé prise entre-temps par une autre création : à relire (N3). */
@@ -271,14 +274,18 @@ async function writeRow(scope: Scope, input: TableRowWrite, indexOf: (column: st
   return refusedRow(scope, key, { code: "conflict", sentence: conflict.message })
 }
 
-async function writeRows(context: FunctionContext, validated: TableWriteArgs): Promise<FunctionOutput> {
+/**
+ * Les lignes d'un appel. `zone` : celui de `time_zone`, `null` quand l'appel ne le donne pas ; absent pour une porte qui ne le
+ * prend pas (l'import d'une arborescence), dont le refus ne le propose donc pas.
+ */
+export async function writeRows(context: FunctionContext, validated: TableWriteArgs, zone?: Zone | null): Promise<FunctionOutput> {
   // Aucune moitié de paire de substitution vers la base (`supabase-patterns.md § Error Handling`) :
   // la clé lue et la clé écrite restent la même (U+FFFD).
   const args = wellFormed(validated)
   const table = await loadTable(context, args.table)
   await requireWrite(context, table)
   const teamId = await tableTeamId(context.db, table)
-  let merged = mergeRepeatedRows(table.header, args.rows)
+  let merged = mergeRepeatedRows(table.header, readInZone(table.header, args.rows, zone).rows)
   const keys = merged.flatMap(({ row }) => {
     const keyed = rowKey(table.header, row.key)
     return "key" in keyed ? [keyed.key] : []
@@ -288,10 +295,13 @@ async function writeRows(context: FunctionContext, validated: TableWriteArgs): P
   const reviewQueue = `${context.origin ?? ""}/n/${table.node.path}`
   // Les lignes de l'appel en une transaction (AC-x4 d'E01-S10) : une panne de la base au milieu les annule
   // toutes ; une panne de son ouverture ou de sa validation se traduit comme les autres (HN-E01S10-15).
+  let read: string[][] = []
   const pending = await inTransaction(context.db, "tables: write", async () => {
-    const scope: Scope = { context, table, actor, createOnly: args.create_only === true, reviewQueue, now, rows: await rowsByKey(context.db, table.node.id, keys) }
+    const scope: Scope = { context, table, actor, createOnly: args.create_only === true, zone, reviewQueue, now, rows: await rowsByKey(context.db, table.node.id, keys) }
     // Une clé hors type ne se sait celle d'une ligne qu'une fois les lignes lues : ses occurrences fusionnent alors.
-    merged = mergeRepeatedRows(table.header, args.rows, scope.rows)
+    const zoned = readInZone(table.header, args.rows, zone, scope.rows)
+    read = zoned.read
+    merged = mergeRepeatedRows(table.header, zoned.rows, scope.rows)
     const place = (index: number, column: string) => placeOf(args.rows, merged[index].indexes, column)
     const rows = merged.map(({ row }) => row)
     // Les valeurs nues jugées sur les lignes lues, avant toute écriture : sur un tableau `proof`, une seule nouvelle refuse l'appel entier (HN-M53-5).
@@ -307,7 +317,9 @@ async function writeRows(context: FunctionContext, validated: TableWriteArgs): P
     const { indexes } = merged[index]
     return { ...(typeof outcome === "function" ? outcome(names) : outcome), ...(indexes.length > 1 ? { merged: indexes.map((place) => place + 1) } : {}) }
   })
-  return tableResult(table, writeReport(table.node.path, outcomes), teamId)
+  // Une ligne refusée n'écrit rien : ce qui s'y lit ne se compte pas ; une valeur répétée se compte une fois.
+  const count = merged.reduce((sum, { indexes }, index) => sum + (outcomes[index].status === "refused" ? 0 : new Set(indexes.flatMap((place) => read[place])).size), 0)
+  return tableResult(table, writeReport(table.node.path, outcomes, zone && count > 0 ? { time_zone: zone.name, count } : null), teamId)
 }
 
 export const tableWrite = defineFunction({
@@ -344,5 +356,5 @@ export const tableWrite = defineFunction({
   ],
   next: ["table.rows"],
   checkArgs: checkWriteArgs,
-  run: writeRows,
+  run: (context, args) => writeRows(context, args, args.time_zone === undefined ? null : zoneOf(args.time_zone)),
 })

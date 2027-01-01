@@ -26,7 +26,8 @@ import {
   type TableHeader,
   type TableImportArgs,
 } from "../../schemas"
-import { boundsProblem, checkImportSteps, dayFirstOf, dayFirstText, inferTableSteps, type CheckedImport, type DayFirst, type ImportBound } from "../../schemas/csv-cells"
+import { boundsProblem, checkImportSteps, dayFirstOf, dayFirstText, inferTableSteps, readInOf, zonelessColumns, type CheckedImport, type DayFirst, type ImportBound } from "../../schemas/csv-cells"
+import { readInText, zoneOf, type ReadIn, type Zone } from "../../schemas/table-dates"
 import { isRecord } from "../../schemas/tables"
 import { ACCESS_LEVELS, describeOwner, reservedTo } from "../access"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
@@ -66,9 +67,11 @@ export type ImportRequest = {
   rows: readonly (readonly string[])[]
   /** La ligne du texte de chaque ligne (`parseCsv`), citée par un refus. */
   lines?: readonly number[]
+  /** Le fuseau des heures écrites sans le leur ; `null` : l'appel prend `time_zone` et ne le donne pas (`readDate`). */
+  zone?: Zone | null
 }
 
-export type ImportOutcome = { table: LoadedTable; created: number; updated: number; unchanged: number; ignored: string[]; teamId: string | null; dayFirst: DayFirst | null }
+export type ImportOutcome = { table: LoadedTable; created: number; updated: number; unchanged: number; ignored: string[]; teamId: string | null; dayFirst: DayFirst | null; readIn: ReadIn | null }
 
 /** La consigne d'un import trop grand (AC-c1). */
 export const PIECES = "send it in pieces of about 20,000 characters, each starting with the header line."
@@ -170,7 +173,7 @@ export function checkBounds(names: readonly string[], rows: readonly (readonly s
  * existant, une date illisible attend la lecture des lignes (`settleDates`).
  */
 async function checkedRows(header: ImportedHeader, names: readonly (string | null)[], request: ImportRequest): Promise<CheckedRows> {
-  const checked = await new Pace().run(checkImportSteps({ columns: header.columns, key: header.key, names, rows: request.rows, lines: request.lines, storedDates: !request.create }))
+  const checked = await new Pace().run(checkImportSteps({ columns: header.columns, key: header.key, names, rows: request.rows, lines: request.lines, storedDates: !request.create, zone: request.zone }))
   if (checked.tooLarge !== null) throw tooLarge(checked.tooLarge)
   if (checked.problems.length > 0) throw new PlatformError("invalid_arguments", `Nothing was written: ${importProblemsText(checked.problems)}.`)
   return checked
@@ -189,7 +192,7 @@ function newValues(header: TableHeader, row: ImportRow, current: StoredRow | nul
 type Counts = { created: number; updated: number; unchanged: number }
 
 /** `created` : le chemin du tableau que cet appel vient de créer, que dit le refus d'un lot (HN-E10S01-21). */
-type Lot = { context: ImportContext; table: LoadedTable; comment: string; now: number; created: string | null }
+type Lot = { context: ImportContext; table: LoadedTable; comment: string; now: number; created: string | null; zone: Zone | null | undefined }
 
 /**
  * Une ligne du lot, dans la transaction : inchangée, créée ou mise à jour sous garde de révision ; un refus
@@ -221,7 +224,7 @@ async function writeRow(lot: Lot, row: ImportRow & { rowKey: string }, current: 
 }
 
 /** Le lot en une transaction, tout ou rien (AC-b5, AC-c1) : les lignes des clés lues en une fois, puis une à une. */
-async function writeLot(lot: Lot, { rows, dates }: CheckedRows): Promise<Counts & { dayFirst: DayFirst | null }> {
+async function writeLot(lot: Lot, { rows, dates }: CheckedRows): Promise<Counts & Pick<ImportOutcome, "dayFirst" | "readIn">> {
   const { table } = lot
   const { key } = table.header
   const keyed = rows.map((row, index) => ({ ...row, dates: dates[index], keyed: rowKey(table.header, row.key) }))
@@ -241,7 +244,7 @@ async function writeLot(lot: Lot, { rows, dates }: CheckedRows): Promise<Counts 
     }
     // Un refus annule la transaction : rien du lot n'est écrit (tout ou rien).
     if (refusals.length > 0) throw nothingWritten(refusals, lot.created)
-    return { ...counts, dayFirst: dayFirstOf(settled.read) }
+    return { ...counts, dayFirst: dayFirstOf(settled.read), readIn: readInOf(settled.read, lot.zone) }
   })
 }
 
@@ -263,7 +266,7 @@ async function createTable(context: ImportContext, request: ImportRequest, creat
  * colonnes ignorées.
  */
 export async function importRows(context: ImportContext, request: ImportRequest): Promise<ImportOutcome> {
-  const lot = { context, comment: request.comment, now: Date.now(), created: null }
+  const lot = { context, comment: request.comment, now: Date.now(), created: null, zone: request.zone }
   if (request.create) {
     await requireCreation(context, request.path)
     const header: TableHeader = { ...request.create.header, closed: false, proof: false }
@@ -300,10 +303,10 @@ export async function importLot(context: ImportContext, body: unknown): Promise<
   if (!parsed.success) throw invalidInput(parsed.error)
   const lot = wellFormed(parsed.data)
   const comment = lot.converted_from ? `Converti depuis ${lot.converted_from}` : `Importé de ${lot.file_name ?? ""}`
-  const outcome = await importRows(context, { path: lot.table, by: { kind: "human" }, comment, create: lot.create, headers: lot.columns, rows: lot.rows })
+  const outcome = await importRows(context, { path: lot.table, by: { kind: "human" }, comment, create: lot.create, headers: lot.columns, rows: lot.rows, zone: lot.time_zone === undefined ? undefined : zoneOf(lot.time_zone) })
   const path = outcome.table.node.path
-  const { created, updated, unchanged, ignored } = outcome
-  return { data: { path, created, updated, unchanged, ignored }, target: path, teamId: outcome.teamId }
+  const { created, updated, unchanged, ignored, readIn } = outcome
+  return { data: { path, created, updated, unchanged, ignored, ...(readIn ? { read_in: readIn } : {}) }, target: path, teamId: outcome.teamId }
 }
 
 // ------------------------------------------------------------------------------ `table.import` (AC-c1)
@@ -313,10 +316,10 @@ export async function importLot(context: ImportContext, body: unknown): Promise<
  * déduits, la clé nommée par l'appel, sinon déduite ; sans elle, le refus d'AC-c1 (aucune clé générée par `call`).
  * Relu par le dépôt d'un CSV par lien (E10-S02, AC-f7). Les bornes d'un import se disent avant toute déduction.
  */
-export async function inferredHeader(headers: readonly string[], rows: readonly (readonly string[])[], key: string | undefined): Promise<ImportedHeader> {
+export async function inferredHeader(headers: readonly string[], rows: readonly (readonly string[])[], key: string | undefined, zone?: Zone | null): Promise<ImportedHeader> {
   checkBounds(headers, rows)
   const names = columnNames(headers)
-  const inferred = await new Pace().run(inferTableSteps(rows, names, headers))
+  const inferred = await new Pace().run(inferTableSteps(rows, names, headers, zone))
   if (key === undefined) {
     if (inferred.key === null) throw new PlatformError("invalid_arguments", "no column has a value on every line, all distinct: pass key, the column that identifies a row")
     return { columns: inferred.columns, key: inferred.key }
@@ -326,15 +329,17 @@ export async function inferredHeader(headers: readonly string[], rows: readonly 
   return { columns: inferred.columns, key: wanted }
 }
 
-/** Le compte rendu (AC-c1) : le même en texte et en champs ; le tableau créé, les colonnes ignorées. */
-function importReport(outcome: ImportOutcome, created: ImportedHeader | undefined): FunctionOutput {
+/** Le compte rendu (AC-c1) : le même en texte et en champs ; le tableau créé, les colonnes ignorées ; `zoneless`, les colonnes d'heures sans fuseau créées en texte, hors la clé, qui ne peut pas être `datetime`. */
+function importReport(outcome: ImportOutcome, created: ImportedHeader | undefined, zoneless: readonly string[]): FunctionOutput {
   const path = outcome.table.node.path
-  const { ignored, dayFirst } = outcome
+  const { ignored, dayFirst, readIn } = outcome
   const lines = [
     ...(created ? [`Created and published ${path}: ${created.columns.map((column) => `${column.name}${column.label === undefined ? "" : ` « ${column.label} »`} (${column.type})`).join(", ")}; key ${created.key}.`] : []),
     `${path}: ${formatCount(outcome.created)} row(s) created, ${formatCount(outcome.updated)} updated, ${formatCount(outcome.unchanged)} unchanged.`,
     ...(ignored.length > 0 ? [`Ignored columns, not in the table or its state column: ${ignored.join(", ")}.`] : []),
     ...(dayFirst ? [dayFirstText(dayFirst)] : []),
+    ...(readIn ? [readInText(readIn)] : []),
+    ...(zoneless.length > 0 ? [`Created as text because their times have no time zone: ${zoneless.join(", ")}. With time_zone, e.g. "Europe/Paris", such a column is created as datetime.`] : []),
   ]
   const data = {
     table: path,
@@ -343,6 +348,7 @@ function importReport(outcome: ImportOutcome, created: ImportedHeader | undefine
     unchanged: outcome.unchanged,
     ...(created ? { columns: created.columns, key: created.key } : {}),
     ...(dayFirst ? { day_first: dayFirst } : {}),
+    ...(readIn ? { read_in: readIn } : {}), ...(zoneless.length > 0 ? { times_without_zone: zoneless } : {}),
     ...(ignored.length > 0 ? { ignored } : {}),
   }
   return { text: lines.join("\n"), data }
@@ -356,7 +362,8 @@ async function runImport(context: FunctionContext, validated: TableImportArgs): 
   const read = parseCsv(args.csv, detectSeparator(args.csv))
   if ("unclosedQuote" in read) throw new PlatformError("invalid_arguments", `Nothing was written: line ${read.unclosedQuote}: a quote is never closed.`)
   const [headers = [], ...rows] = read.rows
-  const header = args.create ? await inferredHeader(headers, rows, args.key) : undefined
+  const zone = args.time_zone === undefined ? null : zoneOf(args.time_zone)
+  const header = args.create ? await inferredHeader(headers, rows, args.key, zone) : undefined
   const outcome = await importRows(context, {
     path: args.table,
     by: { kind: "agent", ctx: context.ctx ?? null },
@@ -365,8 +372,9 @@ async function runImport(context: FunctionContext, validated: TableImportArgs): 
     headers: header ? header.columns.map((column) => column.name) : headers,
     rows,
     lines: read.lines.slice(1),
+    zone,
   })
-  return tableResult(outcome.table, importReport(outcome, header), outcome.teamId)
+  return tableResult(outcome.table, importReport(outcome, header, header && !zone ? zonelessColumns(header.columns, rows).filter((name) => name !== header.key) : []), outcome.teamId)
 }
 
 export const tableImport = defineFunction({
@@ -375,7 +383,7 @@ export const tableImport = defineFunction({
   class: "write",
   origin: "paquet",
   description:
-    "Imports the rows of a CSV into a table, matched on its key; with create, creates and publishes the table first. A CSV or a spreadsheet the user gives you becomes a table: use table.import, in pieces of 40,000 characters, each starting with the header line. Each piece is checked whole, then written whole or not at all: a row whose key exists is updated, a value equal to the stored one is ignored, and every new value carries the provenance import with the file name, which stands as its proof. With create, the types are read from the values (bool, number, date, datetime, email, url, else text) and the key is the first text, whole-number, email or date column whose values are all present and distinct, unless you pass key; it needs the write level on the parent. A date such as 24/09/2026 is read day first, and the answer says it; a time needs its time zone. Columns the table does not have are ignored and listed.",
+    "Imports the rows of a CSV into a table, matched on its key; with create, creates and publishes the table first. A CSV or a spreadsheet the user gives you becomes a table: use table.import, in pieces of 40,000 characters, each starting with the header line. Each piece is checked whole, then written whole or not at all: a row whose key exists is updated, a value equal to the stored one is ignored, and every new value carries the provenance import with the file name, which stands as its proof. With create, the types are read from the values (bool, number, date, datetime, email, url, else text) and the key is the first text, whole-number, email or date column whose values are all present and distinct, unless you pass key; it needs the write level on the parent. A date such as 24/09/2026 is read day first, and the answer says it; a time needs its time zone, or time_zone for those of the file written without one. Columns the table does not have are ignored and listed.",
   schema: tableImportArgsSchema,
   examples: [
     {

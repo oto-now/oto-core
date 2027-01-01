@@ -6,6 +6,7 @@
 // situe), n'écrit rien. Un chemin qu'`isPlaceholder` désigne n'est pas contrôlé ; un `table` réservé
 // saute tout. Sans lui, une procédure se publie avec un appel que `call` refusera à chaque passage
 // (banc E04, D4 : `state: "en cours"` sur `table.release`, neuf refus et deux tickets).
+import { zoneOf, type Zone } from "../../schemas/table-dates"
 import { isRecord } from "../../schemas/tables"
 import type { FunctionContext } from "../catalog/define"
 import { isPlatformError } from "../errors"
@@ -90,8 +91,17 @@ function noQueue(table: LoadedTable): string {
   return `${table.node.path} has no work queue (no lifecycle)`
 }
 
+/** Le fuseau d'un appel de `table.write` ; un espace réservé, que l'appel remplira, vaut un fuseau sans changement d'heure. */
+function callZone(args: Args, isPlaceholder: IsPlaceholder): Zone | null {
+  if (isPlaceholder(["time_zone"])) return zoneOf("UTC")
+  return typeof args.time_zone === "string" ? zoneOf(args.time_zone) : null
+}
+
+/** Une ligne d'un appel : son chemin dans les arguments, et le fuseau de l'appel. */
+type RowPlace = { path: Path; zone: Zone | null }
+
 /** Les problèmes d'une ligne de `table.write` : colonnes, valeurs, état (AC26) ; un `null`, avec la consigne d'AC4 (D49 B). */
-function rowProblems(table: LoadedTable, row: Record<string, unknown>, path: Path, isPlaceholder: IsPlaceholder): string[] {
+function rowProblems(table: LoadedTable, row: Record<string, unknown>, { path, zone }: RowPlace, isPlaceholder: IsPlaceholder): string[] {
   const { header } = table
   const set = isRecord(row.set) ? row.set : {}
   const empties = Array.isArray(row.verified_empty)
@@ -115,7 +125,7 @@ function rowProblems(table: LoadedTable, row: Record<string, unknown>, path: Pat
     const unproved = header.proof && !state && !(isRecord(raw) && (raw.comment !== undefined || raw.link !== undefined))
     const proof = unproved ? [`${name}: ${PROOF_REQUIRED}`] : []
     if (isPlaceholder(valuePath)) return proof
-    const problem = valueProblem(column, value)
+    const problem = valueProblem(column, value, zone)
     if (problem !== null) return [...proof, `${name}: ${problem}`]
     if (proof.length > 0) return proof
     const rule = state && typeof value === "string" ? stateRule(header, value) : null
@@ -158,8 +168,9 @@ export const checkAggregateArgs = check((table, args, isPlaceholder) => {
 /** `table.write` : colonnes de `set`, `clear` et `verified_empty`, valeurs typées, ni état de travail ni décision de revue. */
 export const checkWriteArgs = check((table, args, isPlaceholder) => {
   const rows = Array.isArray(args.rows) ? args.rows : []
+  const zone = callZone(args, isPlaceholder)
   const closed = args.create_only === true && table.header.closed ? [CREATE_ONLY_CLOSED] : []
-  return [...closed, ...rows.flatMap((row, index) => (isRecord(row) && !isPlaceholder(["rows", index]) ? rowProblems(table, row, ["rows", index], isPlaceholder) : []))]
+  return [...closed, ...rows.flatMap((row, index) => (isRecord(row) && !isPlaceholder(["rows", index]) ? rowProblems(table, row, { path: ["rows", index], zone }, isPlaceholder) : []))]
 })
 
 /** `table.claim` : une file de travail, puis les colonnes et valeurs du filtre. */
