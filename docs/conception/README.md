@@ -75,7 +75,7 @@ peut encore changer. « Validé avec JB » : repris d'au moins un ADR accepté p
 | [Nœuds et arbre](noeuds-et-arbre.md) | Comment le contenu est-il rangé, adressé, publié et retiré ? | validé avec JB le 24/09/2026 |
 | [Pages et blocs](pages-et-blocs.md) | De quoi une page est-elle faite, et comment le markdown y entre et en sort ? | validé avec JB le 24/09/2026 |
 | [Lecture et écriture des pages](lecture-et-ecriture-des-pages.md) | Comment un assistant lit-il et modifie-t-il une page ? | validé avec JB le 24/09/2026 |
-| [Tableaux](tableaux.md) | Comment un tableau est-il décrit, lu, écrit, importé et exporté ? | proposé |
+| [Tableaux](tableaux.md) | Comment un tableau est-il décrit, lu, écrit, importé et exporté, et que retient sa file de travail d'une ligne servie ? | proposé |
 | [File de travail et revue](file-de-travail-et-revue.md) | Comment des assistants se partagent-ils les lignes d'un tableau, et comment une valeur est-elle prouvée et revue ? | proposé |
 | [Fichiers et stockage](fichiers-et-stockage.md) | Où vivent les octets d'un fichier joint, et comment se déposent-ils, se copient-ils et se purgent-ils ? | validé avec JB le 28/09/2026 |
 | [Dépôt par lien](depot-par-lien.md) | Comment un assistant dépose-t-il un fichier sans le faire passer par la conversation ? | validé avec JB le 28/09/2026 |

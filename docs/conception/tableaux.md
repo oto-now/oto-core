@@ -5,7 +5,7 @@
 
 ## Résumé
 
-Un tableau est un nœud `table` dont l'en-tête typé vit dans `nodes.meta` et dont chaque ligne est un bloc `row` publié, à clé unique. Les assistants le lisent et l'écrivent par les fonctions `table.*` derrière `call`, les écrans par la grille ; un CSV s'importe en tableau et s'exporte, sans que le CSV soit un type de contenu. La réservation des lignes, la preuve et la revue sont dans [file de travail et revue](file-de-travail-et-revue.md).
+Un tableau est un nœud `table` dont l'en-tête typé vit dans `nodes.meta` et dont chaque ligne est un bloc `row` publié, à clé unique. Les assistants le lisent et l'écrivent par les fonctions `table.*` derrière `call`, les écrans par la grille ; un CSV s'importe en tableau et s'exporte, sans que le CSV soit un type de contenu. La réservation des lignes, la preuve et la revue sont dans [file de travail et revue](file-de-travail-et-revue.md) ; ce que la file retient d'une ligne servie, et le plafond de ses reprises sans écriture, sont conçus ici.
 
 ## Contexte
 
@@ -16,6 +16,7 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 - Une ligne lue a la forme d'une ligne écrite ; chaque cellule dit d'où vient sa valeur.
 - Un assistant n'écrase jamais une ligne sans le savoir, et ne détruit rien sans que le compte rendu le nomme.
 - Un CSV entre en un geste, à l'écran comme par un assistant, et ressort tel qu'il se relit.
+- Une file sert ses lignes à tour de rôle ; une ligne reprise sans écriture s'arrête au plafond, avec son motif, sans perdre une valeur.
 - Hors objectif : l'historique des valeurs d'une cellule (une table de versions de lignes, plus tard) ; une clé auto-incrémentée (FB-0001 : `create_only` seul, D132) ; l'import de fichiers Excel (`.xlsx`) : un CSV exporté d'Excel suffit ; l'export en flux (plus tard).
 
 ## Conception
@@ -67,6 +68,75 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 - E07-S02 N21 : la provenance d'une cellule écrite par un assistant est `{ origin, by, ctx, at }`, `ctx` étant le code de la conversation (nul sans code). HN-E11S01-5 : `host` et `worker` se rangent à l'écriture ; `host` est la signature de `ctx.host` telle que rangée.
 - HN-E10S01-22 : la provenance `import` passe par `RowActor.origin` : toute cellule écrite par un import, clé et état d'entrée d'une file compris, porte `origin: "import"` ; le commentaire va aux valeurs posées.
 
+### File de travail : mémoire de service et plafond de reprises
+
+Conçu, pas encore codé (§ Écart avec le code). La réservation elle-même (baux, quota, droits, revue) reste dans [file de travail et revue](file-de-travail-et-revue.md).
+
+**Aujourd'hui.** `table.claim` sert d'abord les lignes au bail expiré, puis celles du premier état ; dans chaque groupe, `updated_at` puis la clé, rangés par la base, ou par le service quand il y a un filtre. Réservation, relâchement et écriture avancent tous `updated_at` : une ligne relâchée repart en fin de file, une ligne au bail expiré revient en tête. Les réservations ne se comptent pas. `table.release` note un retour au premier état sans changement depuis la réservation (`claim_revision`). Aucune fonction ne renouvelle un bail, et `table.claim` ne prend pas d'ordre explicite.
+
+**Règles.**
+
+- **Ordre** : la ligne servie le moins récemment d'abord ; une ligne jamais servie passe avant toutes ; à égalité, `updated_at` puis la clé. Une ligne au bail expiré prend son rang de service, plus la tête. Un ordre explicite, le jour où `table.claim` en prend un, passe avant ; la mémoire départage.
+- **Mémoire** : chaque réservation pose sa date, l'instant dont part son bail. Relâchement, expiration et écriture la laissent ; un renouvellement, s'il en vient un, ne déplace que l'échéance du bail.
+- **Compteur** : les réservations depuis la dernière écriture, celle en cours comprise. Une écriture le remet à 0.
+- **Écriture** : ce qui change la ligne par `table.write`, un import ou une décision de revue, un commentaire ou un lien de preuve compris. Une valeur identique ne compte pas, ni un relâchement, même vers un autre état, ni la purge d'une colonne retirée.
+- **Plafond** : `lifecycle.max_unwritten_claims`, entier d'au moins 1, 3 sans déclaration ; il ne se désactive pas. Avec 3, une ligne est servie trois fois sans écriture, pas quatre. `lifecycle` se remplace entier : un patch qui omet l'attribut revient à 3.
+- **Mise de côté** : une ligne que la file servirait (premier état, ou état de travail au bail expiré) et dont le compteur atteint le plafond. `table.claim` la passe ; ses valeurs, son état et sa révision ne changent pas. Une écriture la remet dans la file, à son rang de service ; un nouveau plafond vaut dès l'appel suivant.
+- **Progression** : le plafond n'arrête que les reprises sans écriture. Une ligne écrite à chaque passage revient tant qu'elle répond au filtre et retourne au premier état. Elle en sort par une valeur écrite dans la colonne filtrée, ou par un relâchement vers un autre état. `verified_empty` est une écriture, mais la cellule reste vide pour `empty`.
+
+**En base.** Deux colonnes de `platform.blocks`, à côté du bail, sans reprise de données : au départ, l'ordre est celui de `updated_at`, baux expirés compris.
+
+| Colonne | Type | Lignes existantes et nouvelles |
+|---|---|---|
+| `last_claimed_at` | `timestamptz`, nul admis | nul : jamais servie |
+| `unwritten_claims` | `integer not null default 0`, `check (unwritten_claims >= 0)` | 0 |
+
+- La mise de côté se calcule (compteur, plafond, état, bail) et ne se range pas : une expiration n'écrit rien en base.
+- Index `idx_blocks_node_id_last_claimed_at` : `(node_id, last_claimed_at nulls first, updated_at, key)`, sur les lignes `row` publiées. Une seule requête remplace les deux d'aujourd'hui ; état, bail et compteur s'y filtrent. La base range, avec ou sans filtre : le service ne retrie pas, ses dates s'arrêtent à la milliseconde et ses textes suivent un autre ordre.
+- Sur 50 000 lignes, sous les droits d'une personne, le plan suit cet index, sans tri. Comme aujourd'hui, les lignes hors file placées devant sont lues puis écartées ; au pire (file vide), toutes le sont.
+- Droits : `update` des deux colonnes à `authenticated`, dont `platform_server` hérite ; pas d'`insert`, une ligne naît jamais servie. Policies et triggers inchangés ; `droits/platform.json` suit.
+
+**Concurrence.** Aucun verrou nouveau.
+
+| Geste | Verrous de lignes, dans l'ordre | Effet sur la mémoire |
+|---|---|---|
+| `table.claim` | une à une, dans l'ordre de la file ; une ligne tenue est passée, jamais attendue (`skip locked`) | date et compteur + 1, dans la mise à jour qui pose le bail |
+| `table.write`, import | une à une, dans l'ordre de l'appel ou du fichier ; attend | compteur à 0, dans la mise à jour de la ligne |
+| décision de revue | sa ligne ; attend | compteur à 0 |
+| `table.release` | sa ligne ; attend | aucun |
+| `table.delete_rows` | ses lignes, en une requête ; attend | la ligne part |
+
+- Les candidats se lisent sans verrou, avant la transaction. Chaque mise à jour est gardée par la révision lue, et tout ce qui change le compteur avance la révision : le compteur lu est le bon, ou rien ne s'écrit.
+- Quand une réservation et une écriture se croisent, la première validée l'emporte. La réservation perdante passe à la ligne suivante. Un `table.write` sans `revision` est relu et réappliqué, deux fois au plus, ou sa ligne refusée si une autre personne la tient désormais.
+- Les autres écritures perdantes ne se réappliquent pas, et le compteur reste : avec `revision`, la ligne est refusée (`stale_revision`) ; un import est refusé en entier (`conflict`) ; une décision de revue est sautée (`skipped`).
+
+**Ce que rendent les portes.** Une ligne lue gagne deux champs, absents quand ils n'ont rien à dire : `unwritten_claims` (dès 1) et `set_aside`, le motif chiffré : `"3 claim(s) without a write (limit 3)"`. Les textes servis reprennent ce motif.
+
+| Porte | Ce qui change |
+|---|---|
+| `table.claim` | Chaque ligne servie porte `unwritten_claims`. `left` ne compte plus les lignes mises de côté ; `set_aside_count` les compte, dans la même requête, sur toute la file, sans le filtre. S'il y en a, file vide comprise, le texte ajoute : « Set aside: 2 row(s) claimed too many times without a write; a write puts a row back in the queue. » |
+| `table.release` | Rend `unwritten_claims` et, s'il y a lieu, `set_aside`. Vers le premier état, si le compteur vaut au moins 1, la note devient, sous le plafond : « Note: Atelier 2 goes back to « à traiter » after 2 claim(s) without a write (limit 3). Release it to another state if you are done with it. » ; au plafond : « Note: Atelier 2 is set aside: 3 claim(s) without a write (limit 3). A write puts it back in the queue. » Le compteur décide seul : `claim_revision` ne s'écrit plus. |
+| `table.rows`, et la ligne actuelle rendue par un refus de `table.write` | Les deux champs, avec la ligne. |
+| `table.write`, `table.import`, `table.delete_rows` | Compte rendu inchangé. |
+| `table.schema`, `read` d'un tableau | Après la ligne de `table.claim`, avec le plafond en vigueur : « A row is set aside after 3 claim(s) without a write, until a write. » |
+| Écran du tableau | Le résumé du pied, sa vue de suivi, compte les lignes mises de côté sous la même recherche et les mêmes filtres (`set_aside_count`, nul sans file) : « Mises de côté : 2 ». La cellule clé dit le motif, à la place du bail : « mise de côté · servie 3 fois sans écriture ». |
+
+Les descriptions servies suivent. Celle de `table.claim` dit le nouvel ordre, le plafond et la **condition de progression**, que l'aide de `filter` reprend : « Filter on a column your processing writes, so that a processed row leaves the filter: e.g. {"contact": {"empty": true}} when you write a contact. verified_empty leaves the column empty: release such a row to another state. A row written but still in the filter comes back each time; only a row claimed too many times without a write (3 by default) is set aside. » Le défaut de `filter` devient « the rows served least recently ». Celle de `table.release` dit qu'un relâchement n'est pas une écriture.
+
+**Copier, sortir, entrer, effacer.**
+
+- **Duplication** : la copie part de zéro, comme pour le bail ; `duplicate_subtree` nomme ses colonnes et ne change pas. Le plafond suit l'en-tête.
+- **CSV et transfert d'arborescence** : ni la mémoire ni le compteur ne sortent. Le plafond suit l'en-tête du transfert JSON ; un CSV n'en porte pas. À l'import, une ligne nouvelle part de zéro ; une ligne changée remet son compteur à 0 et garde sa date.
+- **Archive d'une organisation** : les deux colonnes partent et reviennent avec la ligne. L'import lit 0 quand le compteur manque : une archive de la version précédente reste lisible.
+- **Effacement** : une ligne supprimée part avec sa mémoire, et la même clé recréée part de zéro. L'effacement d'une personne vide `claimed_by_user` et laisse la date et le compteur, qui ne nomment personne.
+
+**Base migrée, paquet précédent.** La migration ne fait qu'ajouter et s'applique avant que le nouveau code serve. Elle tient en une transaction : lectures et écritures de `blocks` attendent que l'index soit créé.
+
+- Le paquet précédent réserve, écrit, rend et importe sur la base migrée comme avant ; il ne tient ni la date ni le compteur.
+- Le passage se fait d'un trait : tant que les deux versions servent ensemble, une écriture du paquet précédent ne remet pas le compteur à 0, et la ligne peut rester de côté jusqu'à la prochaine écriture du nouveau.
+- Un plafond ne se déclare qu'une fois tous les processus à jour, et se retire avant un retour en arrière : le paquet précédent refuse un en-tête dont il ne connaît pas un attribut. Sans déclaration, l'en-tête ne change pas.
+- `org export` du paquet précédent refuse une base aux colonnes inconnues, et son `grants check` y voit deux droits en trop : règle commune, paquet et base à la même version.
+
 ### Importer et exporter (CSV et markdown)
 
 Le markdown et le CSV sont des gestes d'import et d'export vers la page et le tableau, pas des types de contenu ([pages et blocs](pages-et-blocs.md)). La lecture, la déduction et le contrôle d'un CSV (`schemas/csv.ts`, `csv-cells.ts`) se jouent à l'écran avant l'envoi et se rejouent dans le service sur chaque lot.
@@ -103,6 +173,13 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - **Une clé répétée dans un appel fusionne, et le dit** (2026-10-06) : écarté, le refus de l'appel entier, règle de l'import CSV et correctif d'oto 1 ; écartée aussi, la fusion muette d'avant, qui comptait les lignes envoyées et non les lignes écrites. Une contradiction sur une colonne reste refusée : la fusion ne choisit jamais entre deux valeurs.
 - **Pas de type liste** (2026-12-31) : un journal de longueur libre se tient dans un second tableau, une ligne par entrée. Exemple, une file d'appels : le tableau des contacts, et celui des appels (contact, date, auteur, issue). L'ajout est une création de ligne, atomique avec `create_only` ; le compte par jour ou par auteur se lit par `table.aggregate`, avec `where` et `group_by`. Écarté : une colonne liste, avec ses opérations d'ajout et de retrait et un comptage par élément à apprendre à chaque lecteur.
 - **Calcul dans le service plutôt qu'en SQL** (E07-S01 N6) : la colonne d'état et les types sont propres à chaque tableau ; la borne de 5 000 lignes garde le coût.
+- **Mémoire de service et plafond de la file** (2026-12-31). Écartés, avec leur prix :
+  - `updated_at` seul : toute écriture déplace la ligne, et une réservation ne s'y distingue pas d'une correction.
+  - Garder les baux expirés en tête : une ligne qui n'aboutit pas passerait avant les autres jusqu'au plafond.
+  - Une table à part : une jointure à chaque réservation, aucun index commun pour l'ordre, une seconde ligne à verrouiller, des policies de plus. Le prix des deux colonnes : un index de plus à tenir sur `blocks`, et leur présence sur des blocs qui ne sont pas des lignes.
+  - Ranger dans `data` ou `provenance` : ni ordre par index ni type contrôlé, et des données de service mêlées à celles de la ligne.
+  - Une mise de côté rangée (colonne ou état du cycle) : il faudrait une tâche pour la poser à l'expiration et la recalculer à chaque changement de plafond ; un état toucherait aux données. Le prix du calcul : aucune date de mise de côté, et relever le plafond remet des lignes dans la file.
+  - Un trigger qui tient le compteur : il servirait aussi le paquet précédent, mais devrait deviner en base ce qui est une écriture ; le service le sait.
 
 ## Sécurité et confidentialité
 
@@ -115,10 +192,14 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - M77 : une panne de la relecture du propriétaire que `writeNode` fait après `publish_node` fait sortir `createTable` sans `details.created`, le tableau déjà publié (HN-E10S01-21).
 - M78 : les 5 000 lignes d'un `table.import` s'écrivent une requête à la fois ; un import complet reste à mesurer contre `maxDuration`.
 - M56 : deux `table.write` qui prennent les mêmes lignes dans des ordres contraires peuvent s'interbloquer ; écrire les lignes d'un appel dans un ordre commun.
+- La mémoire de service et le plafond de reprises (§ File de travail : mémoire de service et plafond de reprises) sont conçus, pas codés. Leur lot révise H98, E07-S02 N12, N13, N24 et N39 dans [file de travail et revue](file-de-travail-et-revue.md), et remet les deux colonnes à leur départ dans le script de démo.
 
 ## Questions ouvertes
 
-Aucune.
+- **File de travail : ouvrir un ordre explicite (`sort`) à `table.claim` dans le même lot ?** Recommandé : non. La règle de départage est écrite ; l'argument attend un besoin.
+- **Quelle borne haute pour le plafond de reprises ?** Recommandé : 20. Au-delà, il n'arrête plus grand-chose.
+- **Un geste d'écran pour remettre une ligne dans la file sans l'écrire ?** Recommandé : non. Une écriture suffit et laisse une trace ; à revoir si des personnes le demandent.
+- **Retirer `idx_blocks_node_id_updated_at_key`, que l'ordre de la file est seul à lire ?** Recommandé : oui, mais une version plus tard, quand le paquet précédent ne sert plus.
 
 ## Historique
 
@@ -134,3 +215,4 @@ Aucune.
 - 2026-11-30 : tout import qui crée un tableau tire le libellé de chaque colonne de l'en-tête du fichier (`inferTable`) ; la grille de l'écran d'un tableau montre ses en-têtes en casse de phrase, les autres tableaux du design system gardent la mono capitales — décidé par JB (source : arbitrage relayé par le pilote du lot).
 - 2026-12-30 : la fusion d'une clé répétée dans un `table.write` est dans le code ; l'import CSV garde son refus des doublons (source : ticket du chantier).
 - 2026-12-31 : pas de type liste, un second tableau suffit (#50) — décidé par le responsable du dépôt.
+- 2026-12-31 : file de travail, mémoire de service et plafond de reprises sans écriture, conception seule, à relire avant le code (source : ticket du chantier).
