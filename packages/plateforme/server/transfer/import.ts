@@ -298,6 +298,28 @@ async function fill(run: Run, node: PlanNode, fromRow: number): Promise<number |
   return null
 }
 
+type TableRules = Pick<TableHeader, "lifecycle" | "closed" | "proof">
+
+/**
+ * Les règles à poser sur un tableau : celles de la source, sans jamais en relâcher une que le tableau porte déjà. Sa fermeture
+ * et sa preuve exigée restent ; sa file aussi, sauf avec `overwrite`, qu'on demande pour remplacer. `kept` : ce qui reste
+ * malgré la source, à dire. Une file qui reste n'est pas dans `patch` : un plafond propre déjà rangé ne se réécrit pas. Rend
+ * `patch: null` quand rien ne change ; un tableau que l'import vient de créer ne porte aucune règle.
+ */
+function rulesToSet(source: TableRules, current: TableRules, overwrite: boolean): { patch: TableRules | null; kept: string[] } {
+  const keepsQueue = current.lifecycle !== undefined && !overwrite
+  const differs = JSON.stringify(source.lifecycle) !== JSON.stringify(current.lifecycle)
+  const lifecycle = keepsQueue || !differs ? undefined : source.lifecycle
+  const [closed, proof] = [current.closed || source.closed, current.proof || source.proof]
+  const changes = lifecycle !== undefined || closed !== current.closed || proof !== current.proof
+  const kept = [
+    ...(current.closed && !source.closed ? ["closed"] : []),
+    ...(current.proof && !source.proof ? ["proof"] : []),
+    ...(keepsQueue && source.lifecycle && differs ? ["work queue"] : []),
+  ]
+  return { patch: changes ? { ...(lifecycle ? { lifecycle } : {}), closed, proof } : null, kept }
+}
+
 /** Passe 3 : l'en-tête complet d'un tableau du pivot, ce que sa création a laissé (file de travail, fermeture, preuve). */
 async function finish(run: Run, node: PlanNode): Promise<void> {
   const destination = destinationOf(run, node.path)
@@ -307,8 +329,10 @@ async function finish(run: Run, node: PlanNode): Promise<void> {
   const found = await findNode(db, identity, destination)
   if (!found || found.node.kind !== "table") return
   const current = publishedHeader(found.node)
-  if ("header" in current && JSON.stringify([current.header.lifecycle, current.header.closed, current.header.proof]) === JSON.stringify([header.lifecycle, header.closed, header.proof])) return
-  const patch = { ...(header.lifecycle ? { lifecycle: header.lifecycle } : {}), closed: header.closed, proof: header.proof }
+  if (!("header" in current)) return
+  const { patch, kept } = rulesToSet(header, current.header, run.args.collision === "overwrite")
+  if (kept.length > 0) run.report.notes.push(`${destination}: kept its own rules where the source differs (${kept.join(", ")}); an import never loosens a table already there.`)
+  if (!patch) return
   try {
     await writeNodeLazily(db, identity, { path: destination, base_revision: found.node.revision, header: patch }, run.origin)
   } catch (error) {

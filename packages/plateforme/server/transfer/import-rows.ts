@@ -19,6 +19,9 @@ const ROWS_PER_WRITE = 50
 /** Clés par requête quand on compte celles qui sont déjà là. */
 const KEYS_PER_READ = 5_000
 
+/** Une ligne arrivée pendant l'import, par une autre écriture : ni écrasée ni passée sous silence. */
+const CREATED_MEANWHILE = "created by another write during this import; left as it is."
+
 export type RowsWrite = {
   destination: string
   /** Le tableau, dont les lignes gardent leur origine quand la source la donne. */
@@ -29,6 +32,8 @@ export type RowsWrite = {
   asWritten: (row: PlanRows[number]) => z.input<typeof tableWriteArgsSchema>["rows"][number]
   /** Le temps d'un appel est-il passé ? Demandé entre deux lots, jamais avant le premier. */
   outOfTime: () => boolean
+  /** Ne faire que créer : une clé prise entre la lecture du tableau et l'écriture garde sa ligne (`create_only`). */
+  createOnly?: boolean
 }
 
 /**
@@ -58,12 +63,14 @@ export async function writeTableRows(context: FunctionContext, report: ImportRep
   for (let from = write.from; from < rows.length; from += batch.length) {
     if (from > write.from && write.outOfTime()) return from
     batch = batchFrom(header, rows, from)
-    const args = tableWriteArgsSchema.parse({ table: destination, rows: batch.map(write.asWritten) })
+    const args = tableWriteArgsSchema.parse({ table: destination, rows: batch.map(write.asWritten), ...(write.createOnly ? { create_only: true } : {}) })
     const output = await writeRows(context, args)
     // `data` d'une fonction est un objet libre : la forme des lignes est celle que `table.write` rend.
-    const outcomes = Array.isArray(output.data?.rows) ? (output.data.rows as { key?: unknown; status?: unknown; problems?: string[] }[]) : []
+    const outcomes = Array.isArray(output.data?.rows) ? (output.data.rows as { key?: unknown; status?: unknown; code?: unknown; problems?: string[] }[]) : []
     for (const outcome of outcomes) {
-      if (outcome.status === "refused") report.refused.push({ path: `${destination} (row ${String(outcome.key)})`, reason: outcome.problems?.join(" ") ?? "refused" })
+      // Le refus de `create_only` cite la ligne en place : le rapport ne la recopie pas.
+      if (outcome.status === "refused" && write.createOnly && outcome.code === "conflict") report.notes.push(`${destination} (row ${String(outcome.key)}): ${CREATED_MEANWHILE}`)
+      else if (outcome.status === "refused") report.refused.push({ path: `${destination} (row ${String(outcome.key)})`, reason: outcome.problems?.join(" ") ?? "refused" })
     }
     const statuses = new Map(outcomes.map((outcome) => [String(outcome.key), outcome.status]))
     const taken = batch.flatMap(({ key, origin }) => {
@@ -108,12 +115,15 @@ export async function missingRows(context: FunctionContext, table: TableRows): P
 }
 
 /**
- * `writeTableRows` réduit aux lignes que le tableau n'a pas (`collision: "complete"`) : aucune ligne déjà là n'est touchée.
+ * `writeTableRows` réduit aux lignes que le tableau n'a pas (`collision: "complete"`) : aucune ligne déjà là n'est touchée,
+ * même arrivée pendant l'import. Une clé que la source répète ne s'écrit qu'une fois, à sa dernière ligne, qui l'emporte
+ * comme dans `writeTableRows` : en création seule, la seconde serait refusée par la première.
  * Rend aussi un rang de la source, où l'appel suivant reprend : les lignes écrites entre-temps ne décalent rien.
  */
 export async function writeMissingRows(context: FunctionContext, report: ImportReport, write: RowsWrite): Promise<number | null> {
   const { keyOf, present } = await rowsPresent(context, write)
-  const ranks = keyOf.flatMap((key, rank) => (rank >= write.from && !present.has(key) ? [rank] : []))
-  const next = await writeTableRows(context, report, { ...write, rows: ranks.map((rank) => write.rows[rank]), from: 0 })
+  const last = new Map(keyOf.map((key, rank) => [key, rank]))
+  const ranks = keyOf.flatMap((key, rank) => (rank >= write.from && !present.has(key) && last.get(key) === rank ? [rank] : []))
+  const next = await writeTableRows(context, report, { ...write, rows: ranks.map((rank) => write.rows[rank]), from: 0, createOnly: true })
   return next === null ? null : ranks[next]
 }

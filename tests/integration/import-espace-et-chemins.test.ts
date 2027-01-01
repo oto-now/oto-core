@@ -22,6 +22,7 @@ import { tableWrite } from "../../packages/plateforme/server/tables/write"
 import type { SourceAnswer } from "../../packages/plateforme/server/uploads-fetch"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
+import { dbSpy } from "../helpers/spy-t1-c1a"
 import { SQL_SKIP_REASON, sqlConfigured, type SqlReferenceOrg } from "../helpers/sql"
 
 const TIMEOUT = 180_000
@@ -292,6 +293,65 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
       refused: [{ path: `${shared}/jours (row 25/09/2026)`, reason: expect.stringContaining("expected a date") }],
     })
     expect(await rowsOf(`${shared}/jours`)).toBe(3)
+  })
+
+  it("should only create rows with complete: one that arrives meanwhile stays as it is, and a key the source repeats counts once", async () => {
+    const at = `${shared}/course`
+    const pivot = tableau("course", 4)
+    const table = pivot.nodes[0].table
+    table.header.closed = false
+    table.rows.push({ key: "L2", set: { cle: "L2", rang: 22 } })
+    const args = (more: Record<string, unknown> = {}) => treeImportArgsSchema.parse({ source_url: "https://exemple.test/arbre.json", parent: shared, ...more }) as never
+    source = JSON.stringify({ ...pivot, nodes: [{ ...pivot.nodes[0], table: { ...table, rows: table.rows.slice(0, 1) } }] })
+    await nodeImportTree.run(context(), args())
+    const node = (await findNode(ada.db, ada.identity, at))!.node
+
+    // Une autre personne crée L1 entre la lecture des clés présentes et l'écriture des lignes.
+    let arrived = false
+    const spy = dbSpy(async (call) => {
+      if (arrived || call.op !== "insert" || !call.tables.includes("blocks")) return
+      arrived = true
+      await fx.admin`insert into platform.blocks (org_id, node_id, state, type, key, data) values (${o.org.id}, ${node.id}, 'published', 'row', 'L1', ${fx.admin.json({ cle: "L1", rang: 999 })})`
+    })
+    source = JSON.stringify(pivot)
+    const output = await nodeImportTree.run({ ...context(), db: spy.wrap(ada.db) }, args({ collision: "complete" }))
+    expect(arrived).toBe(true)
+    expect(output.data).toMatchObject({ refused: [] })
+    expect(output.text).toContain(`${at} (row L1): created by another write during this import; left as it is.`)
+    expect(output.text).not.toContain("999")
+    const rows = await fx.admin`select key, (data->>'rang')::int as rang from platform.blocks where node_id = ${node.id} and type = 'row' and state = 'published' order by key`
+    expect(rows.map(({ key, rang }) => [key, rang])).toEqual([["L0", 0], ["L1", 999], ["L2", 22], ["L3", 3]])
+  })
+
+  it("should never loosen the rules of a table already there, and say what it kept", async () => {
+    const at = `${shared}/regles`
+    const own = { column: "etat", states: ["ouvert", "pris", "clos"], working: "pris" }
+    const lifecycle = { ...own, working: "clos" }
+    const importing = async (rules: Record<string, unknown>, more: Record<string, unknown> = {}) => {
+      const header = { columns: [{ name: "cle", type: "text" }, { name: "etat", type: "enum", options: ["ouvert", "pris", "clos"] }], key: "cle", ...rules }
+      const nodes = [{ path: "regles", kind: "table", title: "Règles", summary: "Un tableau inventé.", table: { header, rows: [{ key: "A", set: { cle: "A" } }] } }]
+      source = JSON.stringify({ ...pivotOf([{ path: "regles" }]), nodes })
+      return nodeImportTree.run(context(), treeImportArgsSchema.parse({ source_url: "https://exemple.test/arbre.json", parent: shared, ...more }) as never)
+    }
+    await importing({ closed: true, proof: false })
+    expect(await headerOf(at)).toMatchObject({ header: { closed: true, proof: false } })
+    // Ce que le tableau n'a pas s'ajoute ; sa fermeture reste, et se dit.
+    const added = await importing({ lifecycle: own, closed: false, proof: true })
+    expect(added.text).toContain("kept its own rules where the source differs (closed)")
+    expect(await headerOf(at)).toMatchObject({ header: { closed: true, proof: true, lifecycle: own } })
+    // Un plafond propre déjà rangé, que toute écriture d'un cycle refuse, n'empêche pas d'ajouter une règle.
+    const capped = { ...own, max_unwritten_claims: 5 }
+    await fx.admin`update platform.nodes set meta = meta || ${fx.admin.json({ lifecycle: capped, proof: false })} where org_id = ${o.org.id} and path = ${at}`
+    expect((await importing({ lifecycle, closed: false, proof: true })).data).toMatchObject({ refused: [] })
+    expect(await headerOf(at)).toMatchObject({ header: { proof: true, lifecycle: capped } })
+    for (const collision of ["skip", "complete"]) {
+      const output = await importing({ lifecycle, closed: false, proof: false }, { collision })
+      expect(output.text).toContain("(closed, proof, work queue)")
+      expect(await headerOf(at)).toMatchObject({ header: { closed: true, proof: true, lifecycle: own } })
+    }
+    const over = await importing({ lifecycle, closed: false, proof: false }, { collision: "overwrite" })
+    expect(over.text).toContain("(closed, proof)")
+    expect(await headerOf(at)).toMatchObject({ header: { closed: true, proof: true, lifecycle } })
   })
 
   it("should say again, at every import, the rows the table refused", async () => {
