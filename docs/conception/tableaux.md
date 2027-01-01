@@ -62,6 +62,79 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 - E07-S02 N15 : le compte rendu nomme chaque valeur détruite : écrasée (avant → après), vidée (ancienne valeur), remplacée par `verified_empty` (ancienne valeur).
 - E07-S02 N20 : chaque fonction `table.*` rend dans son `FunctionOutput` le `teamId` de l'équipe propriétaire effective du tableau résolu, alias compris, que `call` journalise.
 
+### Dates et instants
+
+Conçu, pas codé. **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. L'écran montre « septembre 2026 », sans jour inventé.
+
+**Formes lues**, liste fermée. **Une date à barres ne se lit que dans un CSV** (`table.import`, l'écran, un ZIP) : la personne y apporte son fichier tel quel. `table.write`, une clé donnée à une fonction et un filtre ne lisent que les formes ISO ; l'assistant, qui voit la source, sait si elle met le jour ou le mois d'abord, le service non.
+
+| Écrit | Rangé en `date` | Rangé en `datetime` |
+|---|---|---|
+| `2026` (texte), `2026-09`, `2026-09-24` | tel quel | tel quel |
+| `09/2026`, `04/09/2026` (jour d'abord), CSV seul | `2026-09`, `2026-09-04` | de même |
+| `2026-09-24T14:30+02:00`, `2026-09-24 14:30:00+02`, et en CSV `24/09/2026 14:30 +0200` | refus 1 | `2026-09-24T12:30:00.000Z` |
+| `2026-09-24T14:30`, et en CSV `24/09/2026 14:30` | refus 1 | refus 2, sauf `time_zone` |
+| `46289`, `1790253000`, nombre ou texte | refus 3 | refus 3 |
+| `09/24/2026`, `24/09/26`, `4/9/2026` ; hors CSV, toute date à barres | refus 4 | refus 5 |
+
+1. `a date column holds no time: write 2026-09-24, or use a datetime column (not "2026-09-24T14:30").`
+2. `a time needs its time zone: write 2026-09-24T14:30:00+02:00, or pass time_zone, e.g. "Europe/Paris" (not "2026-09-24T14:30").`
+3. `a number is not read as a date: write 2026-09-24 (not 46289).`
+4. `expected a date, e.g. 2026-09-24, or 2026-09 or 2026 if that is all you know (not "09/24/2026").` En CSV, après `2026-09-24` : `or 24/09/2026 (day first)`.
+5. `expected a date and time, e.g. 2026-09-24T14:30:00+02:00, or 2026-09-24, 2026-09 or 2026 if that is all you know (not "24/09/26").`
+
+Ambigus : un nombre (`46289` est 2026 ou 2030 selon le tableur), un siècle omis, `4/9/2026` (aussi l'écriture américaine), une heure sans fuseau. Jour d'abord est une règle (HN-E10S01-9), et la réponse la dit : « Read day first: 2 value(s), e.g. 04/09/2026 → 2026-09-04. » L'écran le dit avant l'envoi.
+
+**Le texte rangé l'emporte.** Aucune valeur rangée n'est convertie ni devinée. Une cellule ou une clé envoyée identique au texte rangé désigne ce qui est rangé, même hors type ; la lecture ne vient qu'ensuite. Un export réimporté dans son tableau ne change donc aucune date et ne crée aucune ligne.
+
+- Partout où une fonction prend une clé (`table.write`, `table.delete_rows`, `table.release`, la revue), le texte rangé désigne sa ligne. Le contrôle de forme vient donc après la lecture des lignes : aujourd'hui il passe avant, et une ligne de clé `24/09/2026` ne peut être ni écrite, ni libérée, ni supprimée.
+- Dans un CSV, deux clés qui se lisent au même jour (`24/09/2026` et `2026-09-24`) sont un doublon, refusé avant toute lecture de lignes, comme aujourd'hui. Dans `table.write`, ce sont deux textes, donc deux lignes : rien ne se fusionne.
+- L'écran garde son contrôle du fichier entier avant l'envoi. Il ne connaît pas les textes rangés : une date illisible ou deux clés du même jour y arrêtent le fichier, même rangées ainsi ; corriger d'abord la ligne.
+- Un instant rangé avec un décalage se compare comme son instant ; rien à normaliser.
+- Un texte hors type (`04/09/2026`) se montre tel quel, répond à `ne` et `not_empty`, se trie après les dates. Qui a l'écriture le corrige par `set` ; une clé ne se renomme pas : créer la ligne juste, puis supprimer l'ancienne.
+
+**Fuseau.** Une valeur garde le sien ; sinon seul l'appel le fixe, par `time_zone` (nom IANA) de `table.write` ou `table.import`, et la réponse le dit : « Read in Europe/Paris: 3 value(s). » Sans lui, refus 2 ; un filtre ne le prend pas, et son refus ne le propose pas. L'import à l'écran annonce « Heures sans fuseau : lues à l'heure de Paris ». Au changement d'heure :
+
+- `02:30 happens twice on 2026-10-25 in Europe/Paris: write 2026-10-25T02:30:00+02:00 or 2026-10-25T02:30:00+01:00.`
+- `02:30 does not exist on 2026-03-29 in Europe/Paris: the clock goes from 02:00 to 03:00.`
+
+**Filtres.** Une valeur couvre une durée (un instant, aucune), et **une cellule répond quand tout ce qu'elle peut désigner répond** : `gte`, rien avant le début de la borne ; `lte`, rien après sa fin ; `gt`, tout après ; `lt`, tout avant ; `eq`, `gte` et `lte` ; `in`, un des `eq` ; `ne`, le contraire d'`eq`, vides compris.
+
+| Cellule | face à `2026-09-04` | face à `2026-09` |
+|---|---|---|
+| `2026-09-04` | `eq`, `gte`, `lte` | `eq`, `gte`, `lte` |
+| `2026-09` | `ne` seul | `eq`, `gte`, `lte` |
+| `2026-10` | `gt`, `gte`, `ne` | `gt`, `gte`, `ne` |
+
+**Une cellule incertaine se dit.** `2026-09` n'est ni avant ni après le 4 septembre : compter « avant » puis « après » perdrait la ligne sans bruit. `table.rows`, `table.aggregate` et `table.claim` comptent donc, après les autres clauses, les lignes qu'une borne ne sait pas classer, quand il y en a : « 3 row(s) left out: echeance is not precise enough to compare with 2026-09-04: Mairie de Valbrune, … », dix clés au plus. L'écran le dit au pied.
+
+Face à une heure, un jour, un mois ou une année se lit en UTC, côté cellule comme côté borne, et le tri fait de même : deux formes d'un même instant filtrent donc pareil.
+
+**Tri.** Par le début, en UTC, puis la moins précise d'abord : `2026`, `2026-01-01`, `2026-09`, `2026-09-01`. Décroissant : l'inverse. À égalité, la clé croissante.
+
+**Réécrire.** Deux formes d'un même instant : rien n'est écrit. Deux précisions du même jour : deux valeurs, donc une écriture, nommée au compte rendu ; `2026-09-24` n'est pas minuit.
+
+**CSV.** Chaque cellule se lit seule, formes mêlées admises ; un refus arrête l'appel et cite dix cellules au plus (ligne, colonne, valeur). À la création, une colonne devient `date` si tout s'y lit et qu'un jour au moins y figure, `datetime` avec un instant au moins ; sans fuseau, elle reste un texte, et la réponse le dit.
+
+**Ailleurs.**
+
+- **Clé** : en CSV, `24/09/2026` et `2026-09-24` désignent la même ligne, sauf si l'un des deux est rangé tel quel ; `2026-09`, une autre.
+- **Agrégat** : `group_by` réunit deux formes d'un même instant, pas deux précisions.
+- **Écran** : aucune cellule ne s'y modifie ; une heure double ou absente n'y filtre pas, et il le dit.
+- **Archive** : à l'identique. **Arborescence JSON** : des valeurs rangées, donc seules les quatre formes et un instant avec décalage ; `04/09/2026` est refusé et nommé. **ZIP** : des CSV, à leurs règles.
+- **Version précédente** : elle refuse une forme nouvelle, écrite ou transférée (en ZIP, le fichier, ou une colonne neuve en texte) : un mois, une année, ou un jour seul dans une colonne `datetime`. Elle doit la lire avant qu'on l'écrive : lots 3 et 4 dans deux versions servies l'une après l'autre. Un hôte qui saute la première perd ce retour : la note de version du lot 4 le dit. Au retour, le texte rangé l'emporte : la clé `2026-09` désigne encore sa ligne.
+
+**Lots** ; un refus ne propose que ce que son lot lit :
+
+1. Les formes qui donnent une valeur déjà connue, le texte rangé qui l'emporte (toutes les fonctions à clé), un texte hors type montré tel quel, à l'écran et sur la page publique.
+2. `time_zone`, l'annonce à l'écran, le changement d'heure.
+3. Formes nouvelles lues (mois, année, jour seul en `datetime`) : filtres et lignes incertaines, tri, groupes, affichage.
+4. Une version servie plus tard, ces formes écrites.
+
+Les lots 1 et 2 ne rangent aucune forme nouvelle. Les lots 3 et 4 changent ce qu'une cellule peut contenir : ils attendent l'accord du responsable du dépôt.
+
+Peut attendre : `time_zone` dans un filtre ; `2026/09/24`, `24.09.2026`, jusqu'à un fichier réel. Ne se fait pas : un nombre, un mois en lettres, un groupe par mois, un geste qui normalise une colonne (un texte hors type demande un jugement par ligne), un ordre jour et mois qui suit la langue de l'organisation (un fichier ne change pas de sens avec un réglage).
+
 ### Provenance
 
 - H94 : chaque cellule porte sa provenance (`origin`, `by`, `ctx?`, `at`, `comment?`, `link?`, `imported?`, `host?`, `worker?`) ; `host` est la signature du client MCP du `ctx`, `worker` le travailleur du bail (E11-S01) ; une valeur changée perd `comment` et `link`, une valeur identique ne change rien.
@@ -192,6 +265,15 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
   - Ranger dans `data` ou `provenance` : ni ordre par index ni type contrôlé, et des données de service mêlées à celles de la ligne.
   - Une mise de côté rangée (colonne ou état du cycle) : il faudrait une tâche pour la poser à l'expiration et la recalculer à chaque changement de plafond ; un état toucherait aux données. Le prix du calcul : aucune date de mise de côté, et relever le plafond remet des lignes dans la file.
   - Un trigger qui tient le compteur : il servirait aussi le paquet précédent, mais devrait deviner en base ce qui est une écriture ; le service le sait.
+- **Dates et instants** (2027-01-01, proposé). Écartés, avec leur prix :
+  - Une date à barres lue aussi par `table.write` : un assistant qui recopie une date américaine l'écrirait à l'envers, et la ligne resterait fausse. Le prix du refus : un second appel, et deux listes de formes.
+  - UTC supposé : « 14:30 » écrit à Paris se lirait 16:30, sans que rien ne le montre. Le prix du refus : un second appel.
+  - Un fuseau par colonne, tableau ou organisation : un réglage de plus, appliqué sans se voir. Le paquet n'en a aucun : écrans à l'heure de Paris, base en UTC.
+  - La précision dans un champ à part : deux choses à accorder, et rien en CSV.
+  - Comparer par le seul début : `lte 2026-09` perdrait le 15 septembre. Le prix : une cellule incertaine ne répond ni à `lt` ni à `gte`.
+  - Un jour lu au décalage de la borne : deux formes d'un même instant filtreraient autrement. Le prix d'UTC : `2026-09-24` ne répond pas à `lt 2026-09-25T00:00+02:00`, qui est 22:00 UTC la veille.
+  - L'écran qui laisse le service juger les dates lot par lot : un refus viendrait après des lignes écrites, ou un tableau créé. Le prix : un fichier portant une date rangée hors type se corrige avant de repasser par l'écran.
+  - Une migration des valeurs rangées : elle déciderait à la place d'une personne.
 
 ## Sécurité et confidentialité
 
@@ -206,10 +288,11 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - M56 : deux `table.write` qui prennent les mêmes lignes dans des ordres contraires peuvent s'interbloquer ; écrire les lignes d'un appel dans un ordre commun.
 - File de travail (§ File de travail : mémoire de service et plafond de reprises), ce qui reste à coder : la version N+1, qui laisse un tableau déclarer `lifecycle.max_unwritten_claims`, l'applique, et le garde quand l'écran change le réglage de la revue.
 - L'ancien index `idx_blocks_node_id_updated_at_key`, que l'ordre de la file est seul à lire, se retire une version plus tard, quand le paquet précédent ne sert plus.
+- Dates et instants : rien n'est codé. Aujourd'hui, `date` prend `AAAA-MM-JJ`, et `JJ/MM/AAAA` en CSV ; `datetime`, une forme ISO avec `T` et `Z` ou `±HH:MM`, rangée en UTC. L'écran et la page publique passent un texte hors type à `new Date` : `04/09/2026` s'y lit « 9 avril 2026 », `2026-09` « 1 septembre 2026 ». Un export réimporté réécrit une cellule `24/09/2026` et double une ligne dont c'est la clé ; aucune fonction n'accepte cette clé. `group_by` sépare deux formes d'un même instant.
 
 ## Questions ouvertes
 
-Aucune.
+- Ranger un mois ou une année, et un jour seul dans une colonne `datetime` (lots 3 et 4) ? Recommandé : oui, sans quoi un assistant invente le jour ou l'heure. À décider par le responsable du dépôt.
 
 ## Historique
 
@@ -228,3 +311,4 @@ Aucune.
 - 2027-01-01 : file de travail, mémoire de service et plafond de reprises sans écriture, conception seule ; un seul rang pour l'ordre, plafond ouvert en deux versions, borne 20, ni ordre explicite ni bouton de remise en file — décidé par le responsable du dépôt (source : ticket du chantier).
 - 2027-01-01 : la mémoire de service et le plafond de 3 sont dans le code, base et service (`20270101120000`) ; l'écran et la version N+1 restent à faire (source : ticket du chantier).
 - 2027-01-01 : l'écran du tableau dit les lignes mises de côté (compte et filtre au pied, motif dans la cellule clé) ; reste la version N+1 (source : ticket du chantier).
+- 2027-01-01 : dates et instants, conception seule, revue : dates à barres en CSV seulement, heures sans fuseau d'un fichier lues à l'heure de Paris à l'écran, lignes incertaines comptées ; lots 1 et 2 acceptés, lots 3 et 4 à décider. Ce document se découpe ensuite : la file de travail et les dates, chacune dans le sien (source : ticket du chantier).
