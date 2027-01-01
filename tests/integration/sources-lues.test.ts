@@ -10,6 +10,7 @@ import { runCall, runRead } from "../../packages/plateforme/server/calls"
 import { loadNode, nodeLinks, readPublicNode, shareNode } from "../../packages/plateforme/server/index"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { duplicateNode } from "../../packages/plateforme/server/nodes/duplicate"
+import { nodeCitedBy } from "../../packages/plateforme/server/nodes/cited-by"
 import { nodeHistory } from "../../packages/plateforme/server/nodes/history"
 import { readNode } from "../../packages/plateforme/server/nodes/read"
 import { restoreRevision } from "../../packages/plateforme/server/nodes/restore"
@@ -280,6 +281,34 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(JSON.stringify(seen)).not.toMatch(/caché|support\/faq|2026-01-02|brouillon|position/)
     const bare = await nodeLinks(dbOf("lea"), ref.identityOf("lea"), { path: (await page()).path })
     expect(Object.keys(bare).sort()).toEqual(["links_in", "links_in_total", "links_out", "links_out_total"])
+    await seed.admin`delete from platform.citations where node_id = ${hidden.id}`
+  })
+
+  it("should give the screen the rest of the citing pages by 20, the hidden ones neither listed nor counted, as citation.cited_by orders them", async () => {
+    const cited = await page()
+    const parent = await page()
+    const paths = Array.from({ length: 45 }, (_, at) => `${parent.path}/s${String(at).padStart(3, "0")}`)
+    // Semées à rebours : l'ordre rendu est celui du chemin, pas celui de l'écriture.
+    await ref.addNodes([...paths].reverse().map((path) => ({ path })))
+    await seed.admin`
+      insert into platform.citations (org_id, node_id, state, position, target_node_id)
+      select org_id, id, 'published', 1, ${cited.id} from platform.nodes where org_id = ${ref.org.id} and path = any(${paths})`
+    await plant(hidden.id, [{ page: cited.id }])
+    const rest = (person: Person, from: unknown) => nodeCitedBy(dbOf(person), ref.identityOf(person), { path: cited.path, continue_from: from })
+    const first = await nodeLinks(dbOf("lea"), ref.identityOf("lea"), { path: cited.path })
+    const [second, third, beyond] = [await rest("lea", "20"), await rest("lea", "40"), await rest("lea", "60")]
+    expect([first.cited_as_source_by_total, second.total, third.total]).toEqual([45, 45, 45])
+    expect([second.pages.length, second.continue_from, third.pages.length]).toEqual([20, 40, 5])
+    expect(third).not.toHaveProperty("continue_from")
+    expect(beyond).toEqual({ total: 45, pages: [] })
+    const shown = [...(first.cited_as_source_by ?? []), ...second.pages, ...third.pages]
+    expect(shown.map((one) => one.path)).toEqual(paths)
+    expect(second.pages[0]).toEqual({ id: ref.nodeId(paths[20]), kind: "page", path: paths[20], title: paths[20] })
+    expect(resultOf(await citedBy("lea", { path: cited.path })).pages.map((one) => one.path)).toEqual(paths)
+    // Ada lit la page que Léa ne lit pas : c'est bien le droit qui la tait.
+    expect((await rest("ada", 0)).total).toBe(46)
+    for (const from of ["-1", "x", "1.5"]) await expect(rest("lea", from)).rejects.toMatchObject({ code: "invalid_arguments" })
+    await expect(nodeCitedBy(dbOf("lea"), ref.identityOf("lea"), { path: hidden.path })).rejects.toMatchObject({ code: "not_found" })
     await seed.admin`delete from platform.citations where node_id = ${hidden.id}`
   })
 

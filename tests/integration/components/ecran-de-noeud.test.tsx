@@ -354,6 +354,70 @@ describe("EcranDeNoeud, le pied et les liens (refonte #217, #218 ; E11-S05, AC-e
     expect(screen.queryByRole("button", { name: /^Liens/ })).toBeNull()
   })
 
+  it("should read the rest of « Cité comme source par » on demand, one slice after the other, keep the button through a failure, and move the focus to the first line added", async () => {
+    const citantes = (de: number, a: number) => Array.from({ length: a - de }, (_, rang) => ({ id: `id:c${de + rang}`, kind: "procedure", path: `conseil/c${de + rang}`, title: `Citante ${de + rang}` }))
+    const donnees = { links_out: [], links_out_total: 0, links_in: [], links_in_total: 0, cited_as_source_by: citantes(0, 20), cited_as_source_by_total: 47 }
+    const reponse = (statut: number, corps: unknown) => new Response(JSON.stringify(corps), { status: statut })
+    const demandes: string[] = []
+    let servir: (lue: Response) => void = () => {}
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(async (adresse) => {
+        if (!String(adresse).includes("/nodes/cited-by?")) return sansFil()
+        demandes.push(String(adresse).split("?")[1])
+        return new Promise<Response>((resolve) => (servir = resolve))
+      }),
+    )
+    const repondre = (statut: number, corps: unknown) => act(async () => servir(reponse(statut, corps)))
+    const nom = "Cité comme source par"
+    const bouton = (libelle: string) => screen.getByRole("button", { name: libelle })
+    await act(async () => {
+      rendre({ liens: Promise.resolve({ data: donnees }) })
+    })
+    // Les lignes déjà servies d'abord, comme dans les autres colonnes : aucune lecture.
+    await waitFor(() => expect(colonnes()).toEqual(["Cité comme source par 47 contenus"]))
+    expect(colonne(nom).getAllByRole("link")).toHaveLength(5)
+    expect(screen.getByText("et 27 autres")).toBeInTheDocument()
+    bouton("Voir les 15 autres").focus()
+    fireEvent.click(bouton("Voir les 15 autres"))
+    expect(colonne(nom).getAllByRole("link")).toHaveLength(20)
+    expect(document.activeElement).toBe(colonne(nom).getByRole("link", { name: "Citante 5" }))
+    expect(screen.getByText("et 7 autres")).toBeInTheDocument()
+    expect(demandes).toEqual([])
+
+    // Une tranche demandée : dite, le bouton gardé avec le focus, un second clic sans effet ; puis un échec.
+    bouton("Voir les 20 autres").focus()
+    fireEvent.click(bouton("Voir les 20 autres"))
+    fireEvent.click(bouton("Voir les 20 autres"))
+    expect(demandes).toEqual(["path=ventes%2Fmodele_relance&continue_from=20"])
+    expect(screen.getByText("Lecture des liens…")).toHaveAttribute("role", "status")
+    expect(document.activeElement).toBe(bouton("Voir les 20 autres"))
+    expect(bouton("Voir les 20 autres")).toHaveAttribute("aria-busy", "true")
+    await repondre(500, { error: { code: "internal", message: "Internal error." } })
+    expect(screen.queryByText("Lecture des liens…")).toBeNull()
+    expect(screen.getAllByRole("alert").map((alerte) => alerte.textContent).join("")).not.toBe("")
+    expect(document.activeElement).toBe(bouton("Réessayer"))
+    expect(colonne(nom).getAllByRole("link")).toHaveLength(20)
+
+    // « Réessayer » relit la même tranche ; une page arrivée avant elle la décale : la ligne déjà montrée ne revient pas.
+    fireEvent.click(bouton("Réessayer"))
+    expect(demandes[1]).toBe(demandes[0])
+    await repondre(200, { data: { total: 48, pages: citantes(19, 39), continue_from: 40 } })
+    expect(colonne(nom).getAllByRole("link")).toHaveLength(39)
+    expect(document.activeElement).toBe(colonne(nom).getByRole("link", { name: "Citante 20" }))
+    expect(colonne(nom).getByRole("link", { name: "Citante 20" })).toHaveAttribute("href", "/n/conseil/c20")
+
+    // La dernière tranche : le bouton part, le focus suit.
+    expect(screen.queryByText(/^et \d+ autres?$/)).toBeNull()
+    bouton("Voir les 8 autres").focus()
+    fireEvent.click(bouton("Voir les 8 autres"))
+    expect(demandes[2]).toBe("path=ventes%2Fmodele_relance&continue_from=40")
+    await repondre(200, { data: { total: 48, pages: citantes(39, 47) } })
+    expect(colonne(nom).getAllByRole("link")).toHaveLength(47)
+    expect(document.activeElement).toBe(colonne(nom).getByRole("link", { name: "Citante 39" }))
+    expect(screen.queryByRole("button", { name: /^Voir l|^Réessayer/ })).toBeNull()
+  })
+
   it("should say « Lecture des liens… » while the links are read, then their failure with « Réessayer » at the foot, even without a sub-page (AC-e4)", async () => {
     let servir: (lu: { error: string }) => void = () => {}
     const lecture = new Promise<{ error: string }>((resolve) => (servir = resolve))

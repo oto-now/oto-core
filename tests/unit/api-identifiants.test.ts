@@ -87,6 +87,7 @@ describe.skipIf(!sqlConfigured)(portable("node reads by stable id through the HT
     const lectures: [Person, string, string][] = [
       ["claire", "nodes", "annonces"],
       ["claire", "nodes/links", "ventes/devis"],
+      ["claire", "nodes/cited-by", "ventes/devis"],
       ["claire", "nodes/export", "annonces"],
       ["claire", "nodes/revision", "annonces"],
       ["claire", "rules", "ventes/devis"],
@@ -102,7 +103,7 @@ describe.skipIf(!sqlConfigured)(portable("node reads by stable id through the HT
   it("should refuse an id the caller cannot read exactly as an unknown id, with the code of an unknown path, on every read", async () => {
     // Paul (Support) ne lit pas « ventes/devis » : son identifiant répond comme un identifiant que rien ne porte.
     const illisible = ref.nodeId("ventes/devis")
-    for (const ressource of ["nodes", "nodes/view", "nodes/links", "nodes/export", "nodes/revision", "rules", "trash/impact"]) {
+    for (const ressource of ["nodes", "nodes/view", "nodes/links", "nodes/cited-by", "nodes/export", "nodes/revision", "rules", "trash/impact"]) {
       const cache = await lire("paul", `${ressource}?id=${illisible}`)
       expect([ressource, sansIdentifiant(cache, illisible)]).toEqual([ressource, sansIdentifiant(await lire("paul", `${ressource}?id=${INCONNU}`), INCONNU)])
       expect([ressource, cache.status, cache.body.error.code]).toEqual([ressource, 404, "not_found"])
@@ -111,7 +112,7 @@ describe.skipIf(!sqlConfigured)(portable("node reads by stable id through the HT
   })
 
   it("should require exactly one of path and id, and a well-formed id", async () => {
-    for (const ressource of ["nodes", "nodes/view", "nodes/links", "nodes/export", "nodes/revision", "rules", "trash/impact"]) {
+    for (const ressource of ["nodes", "nodes/view", "nodes/links", "nodes/cited-by", "nodes/export", "nodes/revision", "rules", "trash/impact"]) {
       expect([ressource, (await lire("ada", `${ressource}?path=annonces&id=${ref.nodeId("annonces")}`)).status]).toEqual([ressource, 400])
       expect([ressource, (await lire("ada", `${ressource}?id=pas-un-uuid`)).status]).toEqual([ressource, 400])
       expect([ressource, (await lire("ada", ressource)).status]).toEqual([ressource, 400])

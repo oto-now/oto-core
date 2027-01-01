@@ -240,3 +240,9 @@ export type NodeLinksView = {
   cited_as_source_by?: { path: string; title: string; id: string; kind: NodeKind }[]
   cited_as_source_by_total?: number
 }
+
+/**
+ * Une tranche des pages qui citent un nœud comme source et que la personne lit (`GET nodes/cited-by`), après celles de
+ * `cited_as_source_by` : leur total, et `continue_from` quand d'autres suivent.
+ */
+export type NodeCitedByView = { total: number; pages: { path: string; title: string; id: string; kind: NodeKind }[]; continue_from?: number }

@@ -155,15 +155,16 @@ export async function readNodeChains(
   const ids = [...new Set(nodeIds)]
   if (ids.length === 0) return chains
   const { targets, byPath, rules } = await inTransaction(db, "access: node facts", (sql) => readChainFacts(sql, orgId, ids, options.trashed === true))
-  const facts = rules.map((row) => ruleFact(row.node_id, row))
+  // Rangées par nœud : relire toutes les règles pour chaque cible coûterait leur produit.
+  const rulesOf = new Map<string, RuleFact[]>(rules.map((row) => [row.node_id, []]))
+  for (const row of rules) rulesOf.get(row.node_id)?.push(ruleFact(row.node_id, row))
   for (const row of targets) {
     const paths = ancestorPaths(row.path)
     const ancestors = paths.flatMap((path) => byPath.get(path) ?? [])
-    const lineage = new Set([row.id, ...ancestors.map((node) => node.id)])
     chains.set(row.id, {
       node: nodeFact(row),
       ancestors,
-      rules: facts.filter((rule) => lineage.has(rule.targetId)),
+      rules: [row.id, ...ancestors.map((node) => node.id)].flatMap((id) => rulesOf.get(id) ?? []),
       complete: ancestors.length === paths.length,
     })
   }
