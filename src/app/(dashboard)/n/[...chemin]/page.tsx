@@ -227,7 +227,7 @@ async function assistantDuVide(db: PlatformDb, identity: Identity, lignes: Lectu
  */
 async function lireLeTableau(db: PlatformDb, identity: Identity, table: { path: string; entete: TableHeader; reglages: ReglagesLus }): Promise<LecturesDuTableau> {
   const { path, entete, reglages } = table
-  const selection = { table: path, filter: reglages.filtre, q: reglages.q }
+  const selection = { table: path, filter: reglages.filtre, q: reglages.q, setAside: reglages.misesDeCote }
   const tri = reglages.tri ? { column: reglages.tri.colonne, direction: reglages.tri.sens } : null
   const [lignes, resume, revue] = await Promise.all([
     resultatDe(tableGridRows(db, identity, { ...selection, sort: tri, limit: reglages.n }), MESSAGES_DU_TABLEAU),

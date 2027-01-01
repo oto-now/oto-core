@@ -11,10 +11,11 @@ import type { TableRowRead } from "@otomata_tech/oto_platform/schemas"
 import { loadNode } from "../../packages/plateforme/server/nodes/read"
 import type { RowBlock } from "../../packages/plateforme/server/tables/meta"
 import { tableGridRows, tableGridSummary, tableReviewQueue } from "../../packages/plateforme/server/tables/screen"
+import { tableWrite } from "../../packages/plateforme/server/tables/write"
 import type { ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { spyDb, type DbCall } from "../helpers/spy-tables"
 import { seedWithAdmin, type SeededData, sqlConfigured, portable } from "../helpers/sql"
-import { manyRows, PROSPECT_ROWS, PROSPECTS, TICKETS } from "../factories/table-fixture"
+import { manyRows, PROSPECT_ROWS, PROSPECTS, runFunction, TICKETS } from "../factories/table-fixture"
 import { seedTableFixture } from "../factories/table-fixture-sql"
 import { acmeIdentity, freshTable } from "../factories/table-publish-sql"
 
@@ -127,10 +128,73 @@ describe.skipIf(!sqlConfigured)(portable("the screen of a table"), { timeout: NE
           { state: "écarté", count: 0 },
         ],
         sums: [{ column: "montant_estime", total: 21_000 }],
+        set_aside_count: 0,
       })
       const cherche = await tableGridSummary(db, lea(), { table: PROSPECTS.path, filter: VALBRUNE, q: "atelier" })
       expect([cherche.states?.reduce((lignes, etat) => lignes + etat.count, 0), cherche.sums]).toEqual([1, [{ column: "montant_estime", total: 2_000 }]])
-      expect(await tableGridSummary(await ref.db("paul"), acmeIdentity(ref, "paul"), { table: TICKETS.path })).toEqual({ states: null, sums: [{ column: "numero", total: 19 }] })
+      expect(await tableGridSummary(await ref.db("paul"), acmeIdentity(ref, "paul"), { table: TICKETS.path })).toEqual({ states: null, sums: [{ column: "numero", total: 19 }], set_aside_count: null })
+    })
+  })
+
+  describe("rows set aside by the queue", () => {
+    const LIBRE = { claimed_by: null, claimed_by_user: null, lease_until: null }
+    const bail = (until: string) => ({ claimed_by: "claude-claire", claimed_by_user: PROSPECT_ROWS.find((row) => row.claimed_by_user)?.claimed_by_user ?? null, lease_until: until })
+    const PASSE = "2026-01-01T08:00:00.000Z"
+    const FUTUR = "2099-01-01T08:00:00.000Z"
+    const ligne = (index: number, given: Partial<RowBlock>, statut: string) => {
+      const [row] = manyRows(1, () => ({ entreprise: `Ligne ${index}`, statut, ville: index % 2 === 0 ? "Valbrune" : "Coudray", montant_estime: index }))
+      return { ...row, key: `Ligne ${index}`, ...LIBRE, unwritten_claims: 3, ...given }
+    }
+    const rows = [
+      ligne(1, {}, "à traiter"),
+      ligne(2, { unwritten_claims: 4 }, "à traiter"),
+      // Un bail passé, au plafond : de côté. Un bail en cours, au plafond : tenue, pas de côté.
+      ligne(3, bail(PASSE), "en cours"),
+      ligne(4, bail(FUTUR), "en cours"),
+      // Sous le plafond, ou hors de la file.
+      ligne(5, { unwritten_claims: 2 }, "à traiter"),
+      ligne(6, {}, "à revoir"),
+    ]
+    const ASIDE = ["Ligne 1", "Ligne 2", "Ligne 3"]
+
+    it("should count them and serve them alone, under the same search and filters, sort and limit, as setAsideReason says", async () => {
+      await freshTable(seed, ref, { rows })
+      const db = await ref.db("lea")
+      const read = async (selection: Record<string, unknown>, limit = 20) => {
+        const lu = await tableGridRows(db, lea(), { table: PROSPECTS.path, ...selection, setAside: true, limit })
+        return [keys(lu.rows), lu.total, lu.count]
+      }
+      const count = async (selection: Record<string, unknown> = {}) => (await tableGridSummary(db, lea(), { table: PROSPECTS.path, ...selection })).set_aside_count
+      expect(await read({})).toEqual([ASIDE, 3, 6])
+      expect([await count(), await count({ setAside: true }), await count({ filter: VALBRUNE }), await count({ q: "ligne 3" }), await count({ q: "ligne 4" })]).toEqual([3, 3, 1, 1, 0])
+      expect(await read({ filter: VALBRUNE })).toEqual([["Ligne 2"], 1, 6])
+      const sort = { column: "montant_estime", direction: "desc" }
+      expect([await read({ sort }, 2), await read({ sort }, 3)]).toEqual([[["Ligne 3", "Ligne 2"], 3, 6], [["Ligne 3", "Ligne 2", "Ligne 1"], 3, 6]])
+      // Sans le filtre, toutes les lignes, celles de côté avec leur motif.
+      const tout = await tableGridRows(db, lea(), { table: PROSPECTS.path, limit: 20 })
+      expect([tout.total, keys(tout.rows.filter((row) => row.set_aside !== undefined))]).toEqual([6, ASIDE])
+      // Le résumé filtré ne porte que sur ces lignes.
+      expect((await tableGridSummary(db, lea(), { table: PROSPECTS.path, setAside: true })).sums).toEqual([{ column: "montant_estime", total: 6 }])
+      // Un tableau sans file : aucune ligne de côté, et aucun compte.
+      const paul = await ref.db("paul")
+      expect((await tableGridRows(paul, acmeIdentity(ref, "paul"), { table: TICKETS.path, setAside: true, limit: 20 })).total).toBe(0)
+      expect((await tableGridSummary(paul, acmeIdentity(ref, "paul"), { table: TICKETS.path, setAside: true })).set_aside_count).toBeNull()
+    })
+
+    it("should drop a row from the count once it is written, and add no query to the grid", async () => {
+      await freshTable(seed, ref, { rows })
+      const { db, calls } = spyDb(await ref.db("lea"))
+      const sent = async (setAside: boolean) => {
+        const before = calls.length
+        await tableGridRows(db, lea(), { table: PROSPECTS.path, filter: VALBRUNE, setAside, limit: 20 })
+        const summary = await tableGridSummary(db, lea(), { table: PROSPECTS.path, filter: VALBRUNE, setAside })
+        return [calls.length - before, summary.set_aside_count]
+      }
+      const [plain, aside] = [await sent(false), await sent(true)]
+      expect(aside).toEqual(plain)
+      await runFunction(tableWrite, { db, identity: lea(), ctx: "WXYZ-2345", origin: "https://acme.test" }, { table: PROSPECTS.path, rows: [{ key: "Ligne 1", set: { notes: { value: "Rappelée", comment: "Appel du matin" } } }] })
+      expect((await tableGridSummary(db, lea(), { table: PROSPECTS.path })).set_aside_count).toBe(2)
+      expect(keys((await tableGridRows(db, lea(), { table: PROSPECTS.path, setAside: true, limit: 20 })).rows)).toEqual(["Ligne 2", "Ligne 3"])
     })
   })
 

@@ -60,6 +60,12 @@ export const GRILLE = {
   leFiltreDe: (colonne: string) => ` le filtre de ${colonne}`,
   /** Le bail en cours dans la cellule clé (AC2) : « en cours · claude-claire jusqu'à 14:05 ». */
   bail: (etat: string | undefined, travailleur: string, heure: string) => `${etat ?? "réservée"} · ${travailleur} jusqu'à ${heure}`,
+  /** Le motif d'une ligne mise de côté, à la place du bail : « mise de côté · prise 3 fois sans rien y écrire ». */
+  miseDeCote: (fois: number) => `mise de côté · prise ${nombreLisible(fois)} fois sans rien y écrire`,
+  /** Le compte du pied, qui est aussi un filtre : « Mises de côté : 2 ». */
+  misesDeCote: (n: number) => `Mises de côté : ${nombreLisible(n)}`,
+  /** Dit aux lecteurs d'écran après le compte, quand son filtre est posé. */
+  filtreActif: " (filtre actif)",
 } as const
 
 /** Les opérations d'un filtre de colonne (AC6), dans l'ordre du formulaire. */

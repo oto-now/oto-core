@@ -17,17 +17,23 @@ import { metricValue } from "./aggregate"
 import { matchesQuery, matchesRow, parseFilter, unknownColumns, unknownColumnsMessage, type FilterClause } from "./filters"
 import { loadTable, rowCells, type LoadedTable, type RowBlock } from "./meta"
 import { sortRows } from "./paging"
-import { countRows, FILTERED_ROWS_MAX, leaseEnd, loadRows, toReadRow, tooManyRows } from "./rows"
+import { countRows, FILTERED_ROWS_MAX, leaseEnd, loadRows, setAsideReason, toReadRow, tooManyRows } from "./rows"
 
-/** Ce qui choisit les lignes : le filtre de H95, le texte libre et le tri, tels que l'adresse les porte. */
-export type RowSelection = { filter?: unknown; q?: string | null; sort?: TableSort | null }
+/**
+ * Ce qui choisit les lignes : le filtre de H95, le texte libre et le tri, tels que l'adresse les porte ; `setAside` ne
+ * garde que les lignes mises de côté, à part du filtre, dont la grammaire est aussi celle des assistants.
+ */
+export type RowSelection = { filter?: unknown; q?: string | null; sort?: TableSort | null; setAside?: boolean }
+
+/** Ce que le résumé partage avec les lignes : tout sauf le tri. */
+type SummaryRequest = { table: string } & Omit<RowSelection, "sort">
 
 /** Un tableau déjà décidé par l'appelant (niveau 1 au moins) : son organisation, son nœud, son en-tête publié. */
 export type ReadableTable = { orgId: string; nodeId: string; path: string; header: TableHeader }
 
-type Checked = { clauses: FilterClause[]; q: string[] | null; sort: TableSort | undefined }
+type Checked = { clauses: FilterClause[]; q: string[] | null; sort: TableSort | undefined; setAside: boolean }
 
-type Entry = { block: RowBlock; cells: Map<string, CellValue> }
+type Entry = { block: RowBlock; cells: Map<string, CellValue>; setAside: boolean }
 
 function readable(identity: Identity, table: LoadedTable): ReadableTable {
   return { orgId: identity.org.id, nodeId: table.node.id, path: table.node.path, header: table.header }
@@ -42,16 +48,17 @@ function checkedSelection(header: TableHeader, selection: RowSelection): Checked
   if ("problems" in parsed) throw new PlatformError("invalid_arguments", boundedList(parsed.problems, " "))
   // Un `q` sans mot est ignoré par la grille (E11-S01, AC-c2), que `table.rows` refuse.
   const q = selection.q ? queryWords(selection.q) : []
-  return { clauses: parsed.clauses, q: q.length === 0 ? null : q, sort: selection.sort ?? undefined }
+  return { clauses: parsed.clauses, q: q.length === 0 ? null : q, sort: selection.sort ?? undefined, setAside: selection.setAside === true }
 }
 
-/** Les lignes du tableau qui répondent au filtre et à `q`, sur 5 000 lignes au plus (N6 d'E07-S01) ; au-delà, `too_large`. */
-async function matching(db: PlatformDb, table: ReadableTable, checked: Pick<Checked, "clauses" | "q">): Promise<Entry[]> {
+/** Les lignes du tableau qui répondent au filtre, à `q` et à `setAside`, sur 5 000 lignes au plus (N6 d'E07-S01) ; au-delà, `too_large`. */
+async function matching(db: PlatformDb, table: ReadableTable, checked: Omit<Checked, "sort">): Promise<Entry[]> {
   const rows = await loadRows(db, table.nodeId, FILTERED_ROWS_MAX)
   if (rows.length > FILTERED_ROWS_MAX) throw tooManyRows(table.path, rows.length)
+  const now = Date.now()
   return rows
-    .map((block) => ({ block, cells: rowCells(block, table.header) }))
-    .filter(({ cells }) => matchesRow(cells, checked.clauses) && (checked.q === null || matchesQuery(cells, table.header, checked.q)))
+    .map((block) => ({ block, cells: rowCells(block, table.header), setAside: setAsideReason(block, table.header, now) !== null }))
+    .filter(({ cells, setAside }) => (setAside || !checked.setAside) && matchesRow(cells, checked.clauses) && (checked.q === null || matchesQuery(cells, table.header, checked.q)))
 }
 
 type SelectRequest = RowSelection & { limit: number; provenance?: boolean; columns?: readonly string[] | null }
@@ -64,7 +71,7 @@ type SelectRequest = RowSelection & { limit: number; provenance?: boolean; colum
  */
 export async function selectRows(db: PlatformDb, table: ReadableTable, request: SelectRequest): Promise<TableGridRows> {
   const checked = checkedSelection(table.header, request)
-  const narrowed = checked.clauses.length > 0 || checked.q !== null || checked.sort !== undefined
+  const narrowed = checked.clauses.length > 0 || checked.q !== null || checked.sort !== undefined || checked.setAside
   const count = await countRows(db, table.nodeId)
   if (count > FILTERED_ROWS_MAX && narrowed) throw tooManyRows(table.path, count)
   let blocks: RowBlock[]
@@ -101,26 +108,28 @@ export async function tableGridRows(db: PlatformDb, identity: Identity, request:
 
 /**
  * Le résumé de la grille (AC8, H97) sous le même filtre et le même `q` : le compte de chaque état
- * déclaré, zéros compris, et la somme de chaque colonne nombre (règle de `table.aggregate`, seuls les
- * nombres s'additionnent) ; plus de 5 000 lignes : `too_large`, comme `table.aggregate`.
+ * déclaré, zéros compris, la somme de chaque colonne nombre (règle de `table.aggregate`, seuls les
+ * nombres s'additionnent) et le compte des lignes mises de côté (`null` sans file) ; plus de 5 000 lignes : `too_large`, comme `table.aggregate`.
  */
-export async function tableGridSummary(db: PlatformDb, identity: Identity, request: { table: string } & Pick<RowSelection, "filter" | "q">): Promise<TableGridSummary> {
+export async function tableGridSummary(db: PlatformDb, identity: Identity, request: SummaryRequest): Promise<TableGridSummary> {
   // Le tableau, son niveau et ses lignes dans une transaction (E05-S10, partie c).
   return inTransaction(db, "tables: grid summary", () => gridSummaryIn(db, identity, request))
 }
 
-async function gridSummaryIn(db: PlatformDb, identity: Identity, request: { table: string } & Pick<RowSelection, "filter" | "q">): Promise<TableGridSummary> {
+async function gridSummaryIn(db: PlatformDb, identity: Identity, request: SummaryRequest): Promise<TableGridSummary> {
   const table = await loadTable({ db, identity }, request.table)
   const checked = checkedSelection(table.header, request)
   const count = await countRows(db, table.node.id)
   if (count > FILTERED_ROWS_MAX) throw tooManyRows(table.node.path, count)
-  const cells = (await matching(db, readable(identity, table), checked)).map((entry) => entry.cells)
+  const entries = await matching(db, readable(identity, table), checked)
+  const cells = entries.map((entry) => entry.cells)
   const { columns, lifecycle } = table.header
   return {
     states: lifecycle ? lifecycle.states.map((state) => ({ state, count: cells.filter((row) => row.get(lifecycle.column) === state).length })) : null,
     sums: columns
       .filter((column) => column.type === "number")
       .map((column) => ({ column: column.name, total: metricValue({ op: "sum", column, name: `sum_${column.name}` }, cells) ?? 0 })),
+    set_aside_count: lifecycle ? entries.filter((entry) => entry.setAside).length : null,
   }
 }
 

@@ -115,7 +115,7 @@ beforeEach(() => {
   vi.mocked(listMembers).mockResolvedValue([])
   vi.mocked(listNodeRules).mockResolvedValue({ path: TABLEAU, title: "Suivi des prospects", owner: { kind: "org" }, viewerLevel: 2, rules: [] })
   vi.mocked(tableGridRows).mockResolvedValue({ rows: [{ key: "P-003", revision: 4, set: { ref: "P-003", ville: "Valbrune", montant_estime: 95000, statut: "à revoir" } }], total: 1, count: 10 })
-  vi.mocked(tableGridSummary).mockResolvedValue({ states: STATES.map((state) => ({ state, count: state === "à revoir" ? 1 : 0 })), sums: [{ column: "montant_estime", total: 95000 }] })
+  vi.mocked(tableGridSummary).mockResolvedValue({ states: STATES.map((state) => ({ state, count: state === "à revoir" ? 1 : 0 })), sums: [{ column: "montant_estime", total: 95000 }], set_aside_count: 0 })
   vi.mocked(tableReviewQueue).mockResolvedValue({ count: 3, rows: [{ key: "P-003", revision: 4, set: { ref: "P-003", statut: "à revoir" } }] })
 })
 
@@ -127,10 +127,10 @@ afterEach(() => {
 
 describe("/n/[...chemin] page of a table (AC1, AC4 à AC8, AC10)", () => {
   it("should read the rows, the summary and the queue with the settings of the address, and show the meta, the queue and the grid", async () => {
-    await montrer(await page(["ventes", "suivi_prospects"], { q: "valbrune", sort: "-montant_estime", f: "ville:contains:Valbrune", n: "40" }))
+    await montrer(await page(["ventes", "suivi_prospects"], { q: "valbrune", sort: "-montant_estime", f: "ville:contains:Valbrune", set_aside: "1", n: "40" }))
 
     const lecture = [SESSION.db, IDENTITE] as const
-    const selection = { table: TABLEAU, filter: { ville: { contains: "Valbrune" } }, q: "valbrune" }
+    const selection = { table: TABLEAU, filter: { ville: { contains: "Valbrune" } }, q: "valbrune", setAside: true }
     expect(tableGridRows).toHaveBeenCalledWith(...lecture, { ...selection, sort: { column: "montant_estime", direction: "desc" }, limit: 40 })
     expect(tableGridSummary).toHaveBeenCalledWith(...lecture, selection)
     expect(tableReviewQueue).toHaveBeenCalledWith(...lecture, { table: TABLEAU })

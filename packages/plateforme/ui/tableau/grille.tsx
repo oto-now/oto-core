@@ -2,7 +2,7 @@
 
 // Les lignes d'un tableau dans la table du design system (E07-S03, AC2 à AC4, AC6 ; H93, H96) : les colonnes
 // déclarées dans leur ordre, la clé en première cellule de la ligne, chaque
-// cellule au format de son type, le bail dans la cellule clé ; chaque en-tête trie (un bouton, `aria-sort`) et
+// cellule au format de son type, le bail ou la mise de côté dans la cellule clé ; chaque en-tête trie (un bouton, `aria-sort`) et
 // porte le filtre de sa colonne. Îlot client, parce que la table du design system rend ses cellules par des
 // fonctions et mesure leur débordement : il reçoit des données (en-tête, lignes, réglages, adresse), jamais
 // une fonction, et navigue par l'hôte (`useHote`). Le tri se fait par le service : l'adresse change, la page
@@ -50,11 +50,12 @@ function LienDeLaCellule({ href, className, children }: { href: string; classNam
 function rendu(ligne: TableRowRead, colonne: TableColumn, { entete, liens }: Ecran): ReactNode {
   const raisonDuVide = ligne.verified_empty?.find((vide) => vide.column === colonne.name)?.reason
   const cellule = contenuDeCellule({ colonne, valeur: valeurDe(ligne, colonne, entete.key), raisonDuVide, provenance: ligne.provenance?.[colonne.name], liens })
-  if (colonne.name !== entete.key || !ligne.claim) return cellule
+  if (colonne.name !== entete.key || (!ligne.claim && ligne.set_aside === undefined)) return cellule
   return (
     <>
       {cellule}
-      <Bail ligne={ligne} entete={entete} />
+      {/* Le motif va à la ligne comme un texte de cellule, sans élargir la clé. */}
+      {ligne.claim ? <Bail ligne={ligne} entete={entete} /> : <span className="oto-caption oto-cell-texte">{GRILLE.miseDeCote(ligne.unwritten_claims ?? 0)}</span>}
     </>
   )
 }
