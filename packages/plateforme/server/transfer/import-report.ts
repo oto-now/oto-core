@@ -81,7 +81,7 @@ const rowCount = (node: PlanNode): number => node.table?.rows.length ?? node.csv
 
 /** Un tableau laissé incomplet, et le geste : ce qu'`overwrite` remplace est dit, il vaut pour tout l'arbre. */
 export function incompleteLine({ path, present, wanted }: ImportReport["incomplete"][number]): string {
-  return `${path}: ${present} of the ${wanted} rows of the source. If an import was cut, run the same one with collision "overwrite": it writes the missing rows, and replaces the content of every node of the source already there. If rows were removed on purpose, leave it.`
+  return `${path}: ${present} of the ${wanted} rows of the source. If an import was cut, or refused rows, run the same one with collision "complete": it writes the missing rows, says those the table refuses, and leaves every other row and page already there. If rows were removed on purpose, leave it.`
 }
 
 /** Ce qu'un tableau de plus de 5 000 lignes ne sait plus faire à l'arrivée, dit avant l'import comme après. */

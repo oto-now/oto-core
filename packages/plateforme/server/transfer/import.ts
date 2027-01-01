@@ -28,12 +28,12 @@ import { importRows, inferredHeader } from "../tables/import"
 import { publishedHeader } from "../tables/meta"
 import { countRows } from "../tables/rows"
 import { arrivals, plannedArrival, type Arrival } from "./arrival"
-import { carryFiles } from "./files"
+import { carryFiles, stillMissing } from "./files"
 import type { ImportPlan, PlanNode } from "./formats"
 import { chunksOf, csvRows, destinationOf, rowWrite, sourcesAt, topOf, type Run } from "./import-content"
 import { decodeCursor, emptyReport, encodeCursor, longTables, refusalOf, steps, tooLong, type ImportRun } from "./import-report"
 import { keepOrigin, originsNote } from "./import-origins"
-import { rowsPresent, writeTableRows, type PlanRows } from "./import-rows"
+import { missingRows, writeMissingRows, writeTableRows, type PlanRows } from "./import-rows"
 
 export { reportLines, type ImportReport } from "./import-report"
 
@@ -210,23 +210,37 @@ async function removeShell(run: Run, destination: string, reason: string): Promi
   run.report.refused.push({ path: destination, reason: trashed ? `${reason} (the empty node created for it was put in the trash)` : `${reason} (an empty node stays at this path)` })
 }
 
+/** Un fichier que l'import d'avant n'a pas pu joindre, avec le geste ; l'import d'aujourd'hui garde la page. */
+const FILE_STILL_MISSING = `it did not arrive at an earlier import, and the page holds its mention only: attach it by hand, or import again with collision "overwrite", which replaces the content of every node of the source already there`
+
 /**
- * Un tableau déjà là, laissé tel quel, à qui il manque des lignes de la source : un import coupé en route, ou un tableau
- * changé depuis. Le rapport le dit avec le geste, et la passe 3 n'y touche pas : fermé, il refuserait les lignes à venir.
+ * Un nœud déjà là, avec du contenu, que l'import garde ; ce qui lui manque de la source se redit à chaque passage, pour que
+ * « déjà là » ne passe pas pour « complet ». Un tableau sans toutes les lignes de la source (un import coupé en route, des
+ * lignes refusées, un tableau changé depuis) : avec `complete`, rend faux, il reste à remplir ; sinon le rapport le dit avec
+ * le geste, et la passe 3 n'y touche pas : fermé, il refuserait les lignes à venir. Une page : ses fichiers jamais arrivés.
  */
-async function leftIncomplete(run: Run, node: PlanNode, found: { id: string; path: string }): Promise<boolean> {
-  if (!node.table) return false
-  const { present, wanted } = await rowsPresent(run.context, found.id, node.table.rows)
-  if (present === wanted) return false
-  run.cursor.incomplete.push(node.path)
-  run.report.incomplete.push({ path: found.path, present, wanted })
+async function kept(run: Run, node: PlanNode, found: NodeRow): Promise<boolean> {
+  const missing = node.table ? await missingRows(run.context, { destination: found.path, nodeId: found.id, rows: node.table.rows }) : null
+  if (missing && run.args.collision === "complete") return false
+  if (missing) {
+    run.cursor.incomplete.push(node.path)
+    run.report.incomplete.push({ path: found.path, ...missing })
+    return true
+  }
+  run.report.skipped.push({ path: found.path, reason: "already there, with content" })
+  if (node.files?.length) {
+    const names = stillMissing(await loadBlocks(run.context.db, found.id, "published"), node.files)
+    run.report.refused.push(...names.map((name) => ({ path: `${found.path} (file ${name})`, reason: FILE_STILL_MISSING })))
+  }
   return true
 }
 
 /** Les lignes d'un tableau du pivot à partir de `from` ; un arrêt au milieu se dit, avec la ligne atteinte. */
 async function fillTable(run: Run, table: { destination: string; nodeId: string }, rows: PlanRows, from: number): Promise<number | null> {
   const { destination } = table
-  const next = await writeTableRows(run.context, run.report, { ...table, rows, from, asWritten: (row) => rowWrite(run, row), outOfTime: run.outOfTime })
+  // Avec `complete`, seulement les lignes que le tableau n'a pas.
+  const writeRows = run.args.collision === "complete" ? writeMissingRows : writeTableRows
+  const next = await writeRows(run.context, run.report, { ...table, rows, from, asWritten: (row) => rowWrite(run, row), outOfTime: run.outOfTime })
   if (next !== null) run.report.notes.push(`${destination}: ${next} of ${rows.length} rows written so far; the next call goes on from there.`)
   return next
 }
@@ -239,7 +253,7 @@ async function fillFromCsv(run: Run, destination: string, csv: NonNullable<PlanN
 }
 
 /**
- * Passe 2 : le contenu d'un nœud ; un chemin pris garde le sien quand `skip` le dit et qu'il n'est pas vide. Rend la ligne
+ * Passe 2 : le contenu d'un nœud ; un chemin pris garde le sien s'il n'est pas vide, sauf avec `overwrite` (`kept`). Rend la ligne
  * d'où repartir quand le temps de l'appel s'achève au milieu d'un tableau, `null` sinon.
  */
 async function fill(run: Run, node: PlanNode, fromRow: number): Promise<number | null> {
@@ -257,10 +271,7 @@ async function fill(run: Run, node: PlanNode, fromRow: number): Promise<number |
   if (!found || kindOf(found.node) !== node.kind) return null
   const created = run.report.created.includes(destination)
   // Un tableau commencé par l'appel précédent (`fromRow`) se poursuit : ses lignes déjà là sont les siennes.
-  if (!created && fromRow === 0 && run.args.collision !== "overwrite" && !(await isEmpty(run, found.node))) {
-    if (!(await leftIncomplete(run, node, found.node))) run.report.skipped.push({ path: destination, reason: "already there, with content" })
-    return null
-  }
+  if (!created && fromRow === 0 && run.args.collision !== "overwrite" && !(await isEmpty(run, found.node)) && (await kept(run, node, found.node))) return null
   if (run.planned) {
     // Des entrées toutes laissées à la lecture n'écrivent rien.
     if (node.markdown.trim() !== "" || node.kind === "table" || (node.sources && sourcesAt(run, node.sources).entries.length > 0)) run.report.updated.push(destination)

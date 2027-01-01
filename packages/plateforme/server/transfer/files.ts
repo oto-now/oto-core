@@ -48,6 +48,12 @@ export function fileNote(name: string): PivotBlock {
   return { type: "paragraph", text: `(Fichier joint non transféré : ${name})`, data: {}, key: null }
 }
 
+/** Les fichiers de la source que la page ne porte que par leur mention : un import d'avant n'a pas pu les joindre. */
+export function stillMissing(blocks: readonly { type: string; text: string | null }[], files: readonly PivotFile[]): string[] {
+  const texts = new Set(blocks.map((block) => block.text))
+  return [...new Set(files.map((file) => file.name))].filter((name) => texts.has(fileNote(name).text))
+}
+
 type FileRow = { id: string; node_id: string; name: string; size: number }
 
 /**

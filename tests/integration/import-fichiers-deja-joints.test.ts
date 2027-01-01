@@ -32,6 +32,8 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
   let parent: string
   /** Les fichiers de la source : le nom et le texte de chacun, que chaque essai change entre deux imports. */
   let source: { id: string; name: string; text: string }[]
+  /** Le fichier de la source qui ne se télécharge pas, s'il y en a un. */
+  let missing: string | null = null
 
   const answer = (text: string, type: string): SourceAnswer => {
     const bytes = strToU8(text)
@@ -71,7 +73,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
         const address = String(url)
         if (address.includes("base.json")) return answer(pivot(), "application/json")
         const file = source.find(({ id }) => address.includes(id))
-        if (!file) throw new Error(`unknown address ${address}`)
+        if (!file || file.id === missing) throw new Error(`unknown address ${address}`)
         return answer(file.text, "text/plain")
       },
     })
@@ -129,5 +131,24 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const second = await importAgain()
     vi.restoreAllMocks()
     expect(second.cited).not.toEqual(first.cited)
+  })
+
+  it("should say again, at every import, a file that did not arrive, until the page holds it", async () => {
+    const lost = { id: "22222222-2222-4222-8222-222222222222", name: "plan_2026_final.txt", text: "perdu" }
+    source = [{ id: "11111111-1111-4111-8111-111111111111", name: "note.txt", text: "Salut" }, lost]
+    const refusedBy = async (more: Record<string, unknown>) => {
+      const called = await session.call("call", { ctx, function: "node.import_tree", arguments: { source_url: `https://${HOST}/base.json`, parent, space: "everyone", ...more } })
+      expect(called.isError, called.text).toBe(false)
+      return [...called.text.matchAll(/^- (\S+ \(file [^)]+\)): (.+)$/gm)].map(([, path, reason]) => ({ path, reason }))
+    }
+    missing = lost.id
+    const path = `${parent}/pieces (file ${lost.name})`
+    expect(await refusedBy({})).toEqual([{ path, reason: expect.stringContaining("could not download it") }])
+    for (const more of [{}, { check_only: true }, { collision: "complete" }]) {
+      expect(await refusedBy(more), JSON.stringify(more)).toEqual([{ path, reason: expect.stringContaining("did not arrive at an earlier import") }])
+    }
+    missing = null
+    expect(await refusedBy({ collision: "overwrite" })).toEqual([])
+    expect(await refusedBy({})).toEqual([])
   })
 })

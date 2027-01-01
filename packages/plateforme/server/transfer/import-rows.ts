@@ -80,15 +80,40 @@ export async function writeTableRows(context: FunctionContext, report: ImportRep
   return null
 }
 
-/** Combien de lignes de la source, par leur clé, sont dans le tableau `nodeId`, et combien elle en a. */
-export async function rowsPresent(context: FunctionContext, nodeId: string, rows: PlanRows): Promise<{ present: number; wanted: number }> {
-  const keys = [...new Set(rows.map((row) => row.key))]
-  let present = 0
+type TableRows = Pick<RowsWrite, "destination" | "nodeId" | "rows">
+
+/** La clé de chaque ligne de la source telle que le tableau la range (`7` pour `7.0`), et celles qu'il porte déjà. */
+async function rowsPresent(context: FunctionContext, { destination, nodeId, rows }: TableRows): Promise<{ keyOf: string[]; present: Set<string> }> {
+  const { header } = await loadTable(context, destination)
+  const keyOf = rows.map(({ key }) => {
+    const stored = rowKey(header, key)
+    return "key" in stored ? stored.key : String(key)
+  })
+  const keys = [...new Set(keyOf)]
+  const present = new Set<string>()
   for (let from = 0; from < keys.length; from += KEYS_PER_READ) {
-    const [counted] = await inTransaction(context.db, "import: rows present", (sql) => sql<{ count: number }[]>`
-      select count(*)::int as count from platform.blocks
+    const found = await inTransaction(context.db, "import: rows present", (sql) => sql<{ key: string }[]>`
+      select key from platform.blocks
        where node_id = ${nodeId} and state = ${"published"} and type = ${"row"} and key in ${sql(keys.slice(from, from + KEYS_PER_READ))}`)
-    present += counted?.count ?? 0
+    for (const { key } of found) present.add(key)
   }
-  return { present, wanted: keys.length }
+  return { keyOf, present }
+}
+
+/** Le compte d'un tableau à qui il manque des lignes de la source ; `null` s'il les a toutes. */
+export async function missingRows(context: FunctionContext, table: TableRows): Promise<{ present: number; wanted: number } | null> {
+  const { keyOf, present } = await rowsPresent(context, table)
+  const wanted = new Set(keyOf).size
+  return present.size === wanted ? null : { present: present.size, wanted }
+}
+
+/**
+ * `writeTableRows` réduit aux lignes que le tableau n'a pas (`collision: "complete"`) : aucune ligne déjà là n'est touchée.
+ * Rend aussi un rang de la source, où l'appel suivant reprend : les lignes écrites entre-temps ne décalent rien.
+ */
+export async function writeMissingRows(context: FunctionContext, report: ImportReport, write: RowsWrite): Promise<number | null> {
+  const { keyOf, present } = await rowsPresent(context, write)
+  const ranks = keyOf.flatMap((key, rank) => (rank >= write.from && !present.has(key) ? [rank] : []))
+  const next = await writeTableRows(context, report, { ...write, rows: ranks.map((rank) => write.rows[rank]), from: 0 })
+  return next === null ? null : ranks[next]
 }
