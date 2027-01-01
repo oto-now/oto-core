@@ -317,7 +317,7 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const output = await nodeImportTree.run({ ...context(), db: spy.wrap(ada.db) }, args({ collision: "complete" }))
     expect(arrived).toBe(true)
     expect(output.data).toMatchObject({ refused: [] })
-    expect(output.text).toContain(`${at} (row L1): created by someone else during this import; left as it is.`)
+    expect(output.text).toContain(`${at} (row L1): created by another write during this import; left as it is.`)
     expect(output.text).not.toContain("999")
     const rows = await fx.admin`select key, (data->>'rang')::int as rang from platform.blocks where node_id = ${node.id} and type = 'row' and state = 'published' order by key`
     expect(rows.map(({ key, rang }) => [key, rang])).toEqual([["L0", 0], ["L1", 999], ["L2", 22], ["L3", 3]])
@@ -339,6 +339,11 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const added = await importing({ lifecycle: own, closed: false, proof: true })
     expect(added.text).toContain("kept its own rules where the source differs (closed)")
     expect(await headerOf(at)).toMatchObject({ header: { closed: true, proof: true, lifecycle: own } })
+    // Un plafond propre déjà rangé, que toute écriture d'un cycle refuse, n'empêche pas d'ajouter une règle.
+    const capped = { ...own, max_unwritten_claims: 5 }
+    await fx.admin`update platform.nodes set meta = meta || ${fx.admin.json({ lifecycle: capped, proof: false })} where org_id = ${o.org.id} and path = ${at}`
+    expect((await importing({ lifecycle, closed: false, proof: true })).data).toMatchObject({ refused: [] })
+    expect(await headerOf(at)).toMatchObject({ header: { proof: true, lifecycle: capped } })
     for (const collision of ["skip", "complete"]) {
       const output = await importing({ lifecycle, closed: false, proof: false }, { collision })
       expect(output.text).toContain("(closed, proof, work queue)")

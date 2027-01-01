@@ -19,8 +19,8 @@ const ROWS_PER_WRITE = 50
 /** Clés par requête quand on compte celles qui sont déjà là. */
 const KEYS_PER_READ = 5_000
 
-/** Une ligne arrivée pendant l'import, d'une autre main : ni écrasée ni passée sous silence. */
-const CREATED_MEANWHILE = "created by someone else during this import; left as it is."
+/** Une ligne arrivée pendant l'import, par une autre écriture : ni écrasée ni passée sous silence. */
+const CREATED_MEANWHILE = "created by another write during this import; left as it is."
 
 export type RowsWrite = {
   destination: string
