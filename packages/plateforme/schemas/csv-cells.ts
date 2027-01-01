@@ -142,14 +142,17 @@ function* inferColumn(name: string, cells: readonly string[], zone: Zone | null 
   return longest > COLUMN_TEXT_MAX ? { name, type: "text", max_length: longest } : { name, type: "text" }
 }
 
-/** Les colonnes restées un texte parce que leurs heures n'ont pas de fuseau : `datetime` avec `time_zone`. */
-export function zonelessColumns(columns: readonly ImportColumn[], rows: readonly (readonly string[])[]): string[] {
+/** Les colonnes d'un tableau créé restées un texte parce que leurs heures n'ont pas de fuseau ; hors la clé, qui ne peut pas être `datetime`. */
+export function zonelessColumns({ columns, key }: InferredTable, rows: readonly (readonly string[])[]): string[] {
   const zone = zoneOf("UTC")
   return columns.flatMap(({ name, type }, index) => {
-    const cells = type === "text" ? rows.map((row) => row[index] ?? "").filter((cell) => cell.trim() !== "") : []
+    const cells = type === "text" && name !== key ? rows.map((row) => row[index] ?? "").filter((cell) => cell.trim() !== "") : []
     return cells.length > 0 && cells.every((cell) => fitsColumn("datetime", cell, zone)) ? [name] : []
   })
 }
+
+/** « Created as text because their times have no time zone: vu. » */
+export const zonelessText = (names: readonly string[]): string => `Created as text because their times have no time zone: ${names.join(", ")}.`
 
 /**
  * La clé d'une ligne telle que l'import la compare : sans blancs de bord, un nombre en écriture canonique, une date

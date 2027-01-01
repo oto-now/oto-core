@@ -114,7 +114,7 @@ Face à une heure, un jour, un mois ou une année se lit en UTC, côté cellule 
 
 **Réécrire.** Deux formes d'un même instant : rien n'est écrit. Deux précisions du même jour : deux valeurs, donc une écriture, nommée au compte rendu ; `2026-09-24` n'est pas minuit.
 
-**CSV.** Chaque cellule se lit seule, formes mêlées admises ; un refus arrête l'appel et cite dix cellules au plus (ligne, colonne, valeur). À la création, une colonne devient `date` si tout s'y lit et qu'un jour au moins y figure, `datetime` avec un instant au moins ; sans fuseau, elle reste un texte, et la réponse de `table.import` le dit en la nommant. Une heure double ou absente n'en fait pas un texte : elle est refusée.
+**CSV.** Chaque cellule se lit seule, formes mêlées admises ; un refus arrête l'appel et cite dix cellules au plus (ligne, colonne, valeur). À la création, une colonne devient `date` si tout s'y lit et qu'un jour au moins y figure, `datetime` avec un instant au moins ; sans fuseau, elle reste un texte, et la réponse de `table.import`, du dépôt par lien ou du ZIP le dit en la nommant, hors la clé, qui ne peut pas être `datetime`. « Convertir en tableau de données » (un tableau simple d'une page) la laisse aussi en texte, sans le dire. Une heure double ou absente n'en fait pas un texte : elle est refusée.
 
 **Ailleurs.**
 

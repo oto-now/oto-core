@@ -26,7 +26,7 @@ import {
   type TableHeader,
   type TableImportArgs,
 } from "../../schemas"
-import { boundsProblem, checkImportSteps, dayFirstOf, dayFirstText, inferTableSteps, readInOf, zonelessColumns, type CheckedImport, type DayFirst, type ImportBound } from "../../schemas/csv-cells"
+import { boundsProblem, checkImportSteps, dayFirstOf, dayFirstText, inferTableSteps, readInOf, zonelessColumns, zonelessText, type CheckedImport, type DayFirst, type ImportBound } from "../../schemas/csv-cells"
 import { readInText, zoneOf, type ReadIn, type Zone } from "../../schemas/table-dates"
 import { isRecord } from "../../schemas/tables"
 import { ACCESS_LEVELS, describeOwner, reservedTo } from "../access"
@@ -339,7 +339,7 @@ function importReport(outcome: ImportOutcome, created: ImportedHeader | undefine
     ...(ignored.length > 0 ? [`Ignored columns, not in the table or its state column: ${ignored.join(", ")}.`] : []),
     ...(dayFirst ? [dayFirstText(dayFirst)] : []),
     ...(readIn ? [readInText(readIn)] : []),
-    ...(zoneless.length > 0 ? [`Created as text because their times have no time zone: ${zoneless.join(", ")}. With time_zone, e.g. "Europe/Paris", such a column is created as datetime.`] : []),
+    ...(zoneless.length > 0 ? [`${zonelessText(zoneless)} With time_zone, e.g. "Europe/Paris", such a column is created as datetime.`] : []),
   ]
   const data = {
     table: path,
@@ -374,7 +374,7 @@ async function runImport(context: FunctionContext, validated: TableImportArgs): 
     lines: read.lines.slice(1),
     zone,
   })
-  return tableResult(outcome.table, importReport(outcome, header, header && !zone ? zonelessColumns(header.columns, rows).filter((name) => name !== header.key) : []), outcome.teamId)
+  return tableResult(outcome.table, importReport(outcome, header, header && !zone ? zonelessColumns(header, rows) : []), outcome.teamId)
 }
 
 export const tableImport = defineFunction({

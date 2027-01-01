@@ -98,6 +98,6 @@ export type UploadDone = {
   /** L'en-tête d'un `.md` ne se lit pas : il reste dans le texte de la page ; absent sinon. */
   front_matter_unread?: true
   file?: { id: string; name: string; size: number }
-  /** `day_first` : les dates à barres d'un CSV lues jour d'abord, combien et la première ; absent sans elles. */
-  rows?: { created: number; updated: number; unchanged: number; day_first?: DayFirst }
+  /** `day_first` : les dates à barres d'un CSV lues jour d'abord, combien et la première ; `times_without_zone` : les colonnes créées en texte parce que leurs heures n'ont pas de fuseau ; absents sans elles. */
+  rows?: { created: number; updated: number; unchanged: number; day_first?: DayFirst; times_without_zone?: string[] }
 }

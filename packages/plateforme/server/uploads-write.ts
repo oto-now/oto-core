@@ -10,7 +10,7 @@ import {
   type UploadMode,
   type WriteOpBody,
 } from "../schemas"
-import { dayFirstText } from "../schemas/csv-cells"
+import { dayFirstText, zonelessColumns, zonelessText } from "../schemas/csv-cells"
 import { fileSizeText } from "../schemas/files"
 import { sourcesOp, UNREAD_IN_TEXT } from "../schemas/sources"
 import { ACCESS_LEVELS, requireNodeLevel } from "./access"
@@ -277,7 +277,9 @@ async function writeCsv(db: PlatformDb, identity: Identity, ticket: UploadTicket
     },
   )
   const { created, updated, unchanged, dayFirst } = outcome
-  return { path: outcome.table.node.path, revision: outcome.table.node.revision, status: "published", rows: { created, updated, unchanged, ...(dayFirst ? { day_first: dayFirst } : {}) } }
+  const zoneless = header ? zonelessColumns(header, rows) : []
+  const counted = { created, updated, unchanged, ...(dayFirst ? { day_first: dayFirst } : {}), ...(zoneless.length > 0 ? { times_without_zone: zoneless } : {}) }
+  return { path: outcome.table.node.path, revision: outcome.table.node.revision, status: "published", rows: counted }
 }
 
 /** Le texte brut que lit `curl` (AC-f8) : chemin, révision, état, adresse, et ce que le type ajoute. */
@@ -293,6 +295,7 @@ function resultText(done: UploadDone, kind: UploadKind): string {
     ...(done.front_matter_unread ? [`${done.path}: ${UNREAD_IN_TEXT}.`] : []),
     ...(rows ? [`${rows.created} row(s) created, ${rows.updated} updated, ${rows.unchanged} unchanged.`] : []),
     ...(rows?.day_first ? [dayFirstText(rows.day_first)] : []),
+    ...(rows?.times_without_zone ? [zonelessText(rows.times_without_zone)] : []),
   ].join("\n")
 }
 

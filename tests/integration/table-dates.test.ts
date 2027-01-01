@@ -473,6 +473,24 @@ describe.skipIf(!sqlConfigured)(portable("dates and instants of a table"), { tim
     })
   })
 
+  it("should name the columns an upload link and a ZIP create as text for want of a time zone, and not the key", async () => {
+    const said = "Created as text because their times have no time zone: vu."
+    const text = (key: string) => strToU8(`${key};vu;note\n2026-09-24T14:30;24/09/2026 14:30;x\n2026-09-25T09:00;2026-09-25T09:00;y\n`)
+    const parent = PATH.split("/")[0]
+    const db = await clientOf(ref, CLAIRE)
+    const ticket = { userId: CLAIRE.user.id, email: null, ctx: null, kind: "csv", mode: "create", path: `${parent}/par_lien`, name: "f.csv", title: "Par lien", summary: "Un essai.", key: "debut", baseRevision: null, publish: null } as const
+    const sent = await writeUpload(db, CLAIRE, ticket, { bytes: text("debut"), origin: "https://acme.test" })
+    expect([sent.data.rows?.times_without_zone, sent.text.includes(said), sent.text.includes("time_zone")]).toEqual([["vu"], true, false])
+
+    const source = { source_url: "https://exemple.test/heures.zip", parent, source: "heures.zip" }
+    const plan = await importPlan("zip", zipSync({ "par_zip.csv": text("debut") }), "heures.zip")
+    const { report } = await runImport((await contextOf(CLAIRE)) as never, plan, source as never)
+    expect([report.refused, report.notes]).toEqual([[], [`${parent}/par_zip: ${said}`]])
+    // Un tableau déjà là n'est pas créé : rien ne se dit de ses colonnes.
+    const again = await runImport((await contextOf(CLAIRE)) as never, plan, { ...source, collision: "overwrite" } as never)
+    expect(again.report.notes).toEqual([])
+  })
+
   it("should import 5,000 dated rows with one read of the rows", { timeout: BIG_TABLE_TIMEOUT }, async () => {
     const day = (index: number) => new Date(Date.UTC(2000, 0, 1 + index)).toISOString().slice(0, 10)
     await place(Object.fromEntries(Array.from({ length: 5_000 }, (_, index) => [day(index), { data: { echeance: day(index) } }])))

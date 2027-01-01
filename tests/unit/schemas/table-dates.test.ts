@@ -126,6 +126,7 @@ describe("a time read in the time zone of the call", () => {
       tableImportBodySchema.safeParse({ ...body, time_zone }),
     ]
     expect(doors("Europe/Paris").map(({ success }) => success)).toEqual([true, true, true])
+    for (const parsed of doors("A".repeat(65))) expect(parsed.error?.issues[0]).toMatchObject({ code: "too_big", path: ["time_zone"] })
     for (const wrong of ["+02:00", "Paris", ""]) {
       for (const parsed of doors(wrong)) expect(parsed.error?.issues, wrong).toMatchObject([{ path: ["time_zone"], message: 'expected an IANA time zone name, e.g. "Europe/Paris" or "UTC" (an offset is not one)' }])
     }
@@ -172,7 +173,7 @@ describe("the dates of a CSV", () => {
     const names = ["a", "b", "c", "d", "e"]
     const types = (zone?: string) => inferTable(rows, names, [], zone === undefined ? null : zoneOf(zone)).columns.map(({ type }) => type)
     expect(types()).toEqual(["text", "text", "text", "text", "text"])
-    expect(zonelessColumns(inferTable(rows, names).columns, rows)).toEqual(["a", "b", "c"])
+    expect(zonelessColumns(inferTable(rows, names), rows)).toEqual(["b", "c"])
     // L'heure double ne fait pas un texte de sa colonne : le contrôle la refuse, en la nommant.
     expect(types("Europe/Paris")).toEqual(["datetime", "datetime", "datetime", "text", "text"])
   })

@@ -122,8 +122,11 @@ export const tableRowWriteSchema = z.strictObject({
 
 export type TableRowWrite = z.infer<typeof tableRowWriteSchema>
 
+/** Borne d'un nom de fuseau, lue avant `Intl` ; le plus long des noms IANA a 32 caractères. */
+const TIME_ZONE_MAX = 64
+
 /** Le fuseau des heures écrites sans le leur (`docs/conception/tableaux.md § Dates et instants`) : un nom IANA. */
-const timeZoneSchema = z.string().refine((name) => zoneOf(name) !== null, { error: 'expected an IANA time zone name, e.g. "Europe/Paris" or "UTC" (an offset is not one)' })
+const timeZoneSchema = z.string().max(TIME_ZONE_MAX, { abort: true }).refine((name) => zoneOf(name) !== null, { error: 'expected an IANA time zone name, e.g. "Europe/Paris" or "UTC" (an offset is not one)' })
 
 /** Ce que dit `time_zone`, à `table.write` et à `table.import`. */
 const TIME_ZONE_HELP = 'The time zone of the times written without one in the datetime columns, as an IANA name, e.g. Europe/Paris for 2026-09-24T14:30; a time with its own keeps it. The answer says how many were read so; an hour that happens twice or does not exist when the clocks change is refused (default: a time without a zone is refused'
