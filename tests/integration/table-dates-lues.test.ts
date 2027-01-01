@@ -290,7 +290,9 @@ describe.skipIf(!sqlConfigured)(portable("dates of a table read at their precisi
       expect((await grid({ filter: LATE, setAside: true })).left_out).toEqual(left("2001-01-02"))
       expect(await grid({})).not.toHaveProperty("left_out")
       const block = { id: "r1", ref: "r1", type: "reference", text: null, data: { path: PATH, view: { filter: LATE } }, key: null, position: 1, revision: 1, provenance: {} }
-      expect((await resolveReferencesForScreen(db, CLAIRE, [block])).r1).toMatchObject({ kind: "view", total: 1, left_out: left("2001-01-01", "2001-01-02") })
+      expect((await resolveReferencesForScreen(db, CLAIRE, [block])).r1).toMatchObject({ kind: "view", total: 1, left_out: left("2001-01-01", "2001-01-02"), leftOutColumns: [] })
+      const hidden = { ...block, data: { path: PATH, view: { filter: LATE, columns: ["note"] } } }
+      expect((await resolveReferencesForScreen(db, CLAIRE, [hidden])).r1).toMatchObject({ leftOutColumns: [{ name: "echeance" }] })
       expect((await tableGridSummary(db, CLAIRE, { table: PATH, filter: LATE })).states?.[0]).toEqual({ state: "à traiter", count: 1 })
     })
 

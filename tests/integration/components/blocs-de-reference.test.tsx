@@ -83,6 +83,12 @@ describe("referencesRendues (AC15, AC16)", () => {
     expect(screen.getByText("2 lignes écartées : leur date dans « Echeance » n'est pas assez précise pour être comparée à « septembre 2026 ».")).toBeInTheDocument()
   })
 
+  it("should name by its label a filtered column the view does not show", () => {
+    const vue = { ...VUE, left_out: [{ column: "date_echeance", bound: "2026-09", count: 1, keys: ["P-004"] }], leftOutColumns: [{ name: "date_echeance", type: "date", label: "Échéance" }] } as ScreenReference
+    render(<>{rendus({ data: { ...RESOLUTIONS, [BLOCS[0].id]: vue } })[BLOCS[0].id]}</>)
+    expect(screen.getByText("1 ligne écartée : sa date dans « Échéance » n'est pas assez précise pour être comparée à « septembre 2026 ».")).toBeInTheDocument()
+  })
+
   it("should render a card, say a target not found or an unreadable view, and keep the link beyond ten references", () => {
     const tous = rendus()
     render(<>{tous[BLOCS[1].id]}</>)

@@ -78,7 +78,8 @@ async function viewOf(db: PlatformDb, identity: Identity, reference: ReferenceBl
     const cited = view.columns ?? header.columns.map((column) => column.name)
     const names = cited.includes(header.key) ? cited : [header.key, ...cited]
     const columns = names.flatMap((name) => header.columns.filter((column) => column.name === name))
-    return { kind: "view", path: node.path, title: node.title, key: header.key, columns, rows, total, ...(left_out ? { left_out } : {}) }
+    const leftOutColumns = header.columns.filter((column) => !names.includes(column.name) && left_out?.some((one) => one.column === column.name))
+    return { kind: "view", path: node.path, title: node.title, key: header.key, columns, rows, total, ...(left_out ? { left_out, leftOutColumns } : {}) }
   } catch (error) {
     if (!isPlatformError(error) || (error.code !== "invalid_arguments" && error.code !== "too_large")) throw error
     return problem(reference, "invalid_arguments", error.code === "too_large" ? "too_large" : "filter")

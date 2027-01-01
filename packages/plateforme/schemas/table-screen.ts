@@ -113,8 +113,8 @@ export type ScreenReferenceProblem =
   | "sort"
   | "too_large"
 
-/** La vue d'un tableau (AC15) : ses colonnes, la clé d'abord, ses lignes lues (20 au plus), leur total, et `left_out` de `TableGridRows`. */
-export type ScreenView = { kind: "view"; path: string; title: string; key: string; columns: TableColumn[]; rows: TableRowRead[]; total: number; left_out?: LeftOutRows[] }
+/** La vue d'un tableau (AC15) : ses colonnes, la clé d'abord, ses lignes lues (20 au plus), leur total, et `left_out` de `TableGridRows` ; `leftOutColumns` : celles que `left_out` nomme et que la vue ne montre pas, pour les dire par leur libellé. */
+export type ScreenView = { kind: "view"; path: string; title: string; key: string; columns: TableColumn[]; rows: TableRowRead[]; total: number; left_out?: LeftOutRows[]; leftOutColumns?: TableColumn[] }
 
 /** La carte d'un nœud cité (AC16) ; `movedFrom` : le chemin cité, quand c'est un ancien chemin du nœud. */
 export type ScreenCard = { kind: "card"; path: string; title: string; nodeKind: NodeKind; summary: string; movedFrom?: string }

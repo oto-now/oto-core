@@ -47,7 +47,7 @@ export function VueDeTableau({ vue, Lien, hrefDuChemin }: VueDeTableauProps) {
           </TableServeur>
         </>
       )}
-      <LignesEcartees ecartees={vue.left_out} colonnes={vue.columns} />
+      <LignesEcartees ecartees={vue.left_out} colonnes={[...vue.columns, ...(vue.leftOutColumns ?? [])]} />
       <p className="flex flex-wrap gap-x-3 text-sm text-ink">
         <span>{lignesSur(vue.rows.length, vue.total)}</span>
         <Lien href={hrefDuChemin(vue.path)} className={LIEN}>
