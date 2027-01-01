@@ -189,11 +189,10 @@ export function connectorAccountForms(): ConnectorAccountForm[] {
 }
 
 /**
- * Les formulaires de `connectorAccountForms`, sans ceux d'un connecteur qui n'est pas ouvert à l'organisation de `identity`
- * (`openings.ts`), et ceux des connecteurs privés qui lui sont servis, sous
- * leur clé : ce que l'écran Connecteurs d'une organisation montre. Un privé à consentement dit aussi l'état de son
- * application OAuth (`application`) : seule `ready` laisse quelqu'un s'y connecter. `agreement` : le connecteur dont la personne
- * n'a pas encore accepté le texte (`agreementsDue`). Un connecteur privé ne révoque jamais (`consentOf`) : sans `revocable`.
+ * Les formulaires de `connectorAccountForms` ouverts à l'organisation de `identity` (`openings.ts`), sans `ready` si elle
+ * s'y connecte par sa propre application, et ceux des connecteurs privés qui lui sont servis, sous leur clé. Un privé à
+ * consentement dit l'état de son application OAuth (`application`) : seule `ready` laisse quelqu'un s'y connecter ; il ne
+ * révoque jamais (`consentOf`) : sans `revocable`. `agreement` : un texte reste à accepter (`agreementsDue`).
  */
 export async function orgConnectorAccountForms(db: PlatformDb, identity: Identity): Promise<ConnectorAccountForm[]> {
   const served = await servedPrivateConnectors(db, identity)
@@ -202,10 +201,10 @@ export async function orgConnectorAccountForms(db: PlatformDb, identity: Identit
     const application = applications.get(key)
     return connectorForms(key, connector).map((form) => ({ ...form, revocable: undefined, ...(application ? { application } : {}) }))
   }
-  const hidden = hiddenAmong(await loadOpenings(db, identity.org.id))
-  const opened = declaredConnectors().filter(({ definition }) => !hidden.has(definition.name))
-  const due = await agreementsDue(db, identity, [...opened, ...served.map(({ connector }) => connector)])
-  return [...connectorAccountForms().filter((form) => !hidden.has(form.connector)), ...served.flatMap(formsOf)].map((form) => (due.has(form.connector) ? { ...form, agreement: true as const } : form))
+  const openings = await loadOpenings(db, identity.org.id)
+  const hidden = hiddenAmong(openings)
+  const due = await agreementsDue(db, identity, [...declaredConnectors().filter(({ definition }) => !hidden.has(definition.name)), ...served.map(({ connector }) => connector)])
+  return [...connectorAccountForms().filter((form) => !hidden.has(form.connector)).map((form) => (openings.get(form.connector)?.application === "org" ? { ...form, ready: undefined } : form)), ...served.flatMap(formsOf)].map((form) => (due.has(form.connector) ? { ...form, agreement: true as const } : form))
 }
 
 /** L'échange peut remplacer le jeton de rafraîchissement saisi, et seul un compte garde le neuf : pas de sonde à blanc. */

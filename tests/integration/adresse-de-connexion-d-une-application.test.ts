@@ -7,7 +7,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import { orgOauthApplications, removeOrgOauthApplication } from "@otomata_tech/oto_platform/server"
-import { connectorForms } from "../../packages/plateforme/server/connectors/account-secret"
+import { connectorAccountForms, connectorForms, orgConnectorAccountForms } from "../../packages/plateforme/server/connectors/account-secret"
 import { declaredConnector } from "../../packages/plateforme/server/catalog/connector-source"
 import { openConnector } from "../../packages/plateforme/server/connectors/opening-changes"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
@@ -130,6 +130,15 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect(connectorForms(my.NAME, declaredConnector(my.NAME))[0].settings).toEqual([])
     const [shown] = await orgOauthApplications(here.ada.db, here.ada.identity, { origin: null })
     expect(shown).toMatchObject({ state: "ready", sentTo: ["acme.my.salesforce.com"], login: { label: "Login URL", address: ACME } })
+  })
+
+  it("should offer it to the organisation that opened it through its own application, the host having none", async () => {
+    const formOf = (forms: Awaited<ReturnType<typeof orgConnectorAccountForms>>) => forms.find((form) => form.connector === my.NAME)
+    expect(formOf(connectorAccountForms())).toMatchObject({ consent: true, ready: false })
+    for (const { db, identity } of [here.ada, here.lea]) {
+      const offered = formOf(await orgConnectorAccountForms(db, identity))
+      expect([offered?.consent, offered?.ready]).toEqual([true, undefined])
+    }
   })
 
   it("should refuse to open it with the host's application", async () => {

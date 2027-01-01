@@ -561,7 +561,8 @@ export type ConnectorAccountForm = {
   consent?: boolean
   /**
    * `false` pour le consentement d'un connecteur partagé dont l'hôte n'a pas fourni l'application OAuth : personne ne peut
-   * s'y connecter, l'écran ne le propose pas. Absent pour tout autre.
+   * s'y connecter, l'écran ne le propose pas. Absent pour tout autre, et pour une organisation qui le connecte par la sienne
+   * (`orgConnectorAccountForms`).
    */
   ready?: false
   /**
