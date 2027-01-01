@@ -20,6 +20,7 @@ import {
   type TableImportBody,
 } from "../../schemas"
 import { sourcesOp } from "../../schemas/sources"
+import { zoneOf } from "../../schemas/table-dates"
 import { appelerPlateforme, estUnInterblocage, type ErreurPlateforme } from "../api/client"
 
 /** L'encodage d'un CSV lu (AC-b1) : UTF-8 s'il se décode sans faute, sinon Windows-1252 ; modifiable. */
@@ -39,6 +40,9 @@ export const decoder = (octets: ArrayBuffer, encodage: Encodage) => new TextDeco
 
 /** Les réglages d'un tableau nouveau (AC-b1) : le type choisi d'une colonne, la clé choisie (`null` : générée). */
 export type Choix = { types: Readonly<Record<string, ColumnType>>; cle?: string | null }
+
+/** Le fuseau des heures d'un fichier qui n'ont pas le leur : celui des écrans (`format/dates.ts`). */
+const FUSEAU = zoneOf("Europe/Paris")
 
 /** Un plan d'import : ce que `checkImport` contrôle, les colonnes ignorées, et l'en-tête d'un tableau à créer. */
 export type PlanDuCsv = ImportPlan & {
@@ -65,7 +69,7 @@ function colonneChoisie(colonne: ImportColumn, type: ColumnType | undefined, opt
 /** Le plan d'un tableau nouveau (AC-b1, AC-b2) : noms, types et libellés déduits, types choisis, clé proposée, sinon `ligne` générée. */
 function planNouveau(entete: readonly string[], lignes: string[][], choix: Choix): PlanDuCsv {
   const noms = columnNames(entete)
-  const deduit = inferTable(lignes, noms, entete)
+  const deduit = inferTable(lignes, noms, entete, FUSEAU)
   const colonnes = deduit.columns.map((colonne, rang) => colonneChoisie(colonne, choix.types[colonne.name], () => valeursDe(lignes, rang)))
   const cle = choix.cle === undefined ? deduit.key : choix.cle
   if (cle !== null) return { columns: colonnes, key: cle, names: noms, rows: lignes, ignorees: [], entete: { columns: colonnes, key: cle }, cleGeneree: false, entetes: [...entete] }
@@ -96,7 +100,7 @@ function planExistant(entete: readonly string[], lignes: string[][], tableau: Ta
 export function planDuCsv(lu: CsvTable, cible: { tableau: TableHeader | null; choix: Choix }): PlanDuCsv {
   const [entete = [], ...lignes] = lu.rows
   const plan = cible.tableau ? planExistant(entete, lignes, cible.tableau) : planNouveau(entete, lignes, cible.choix)
-  return { ...plan, lines: lu.lines.slice(1) }
+  return { ...plan, lines: lu.lines.slice(1), zone: FUSEAU }
 }
 
 /**
@@ -130,6 +134,8 @@ export async function importerUnePage(fichier: { nom: string; texte: string }, a
 export type LotsDImport = {
   tableau: { chemin: string } | { adresses: readonly string[]; creation: NonNullable<TableImportBody["create"]> }
   source: { file_name: string } | { converted_from: string }
+  /** Le fuseau des heures sans le leur (`time_zone`), d'un fichier seulement. */
+  fuseau?: string
   colonnes: string[]
   lignes: string[][]
 }
@@ -158,7 +164,7 @@ function tableauCree(erreur: ErreurPlateforme): string | null {
  */
 async function creerAvec(lots: LotsDImport, lignes: string[][], essai: { adresses: readonly string[]; creation: NonNullable<TableImportBody["create"]> }): Promise<{ chemin: string } | { refus: Refus; cree: string | null }> {
   for (const adresse of essai.adresses) {
-    const reponse = await envoyerUnLot({ table: adresse, ...lots.source, create: essai.creation, columns: lots.colonnes, rows: lignes })
+    const reponse = await envoyerUnLot({ table: adresse, ...lots.source, time_zone: lots.fuseau, create: essai.creation, columns: lots.colonnes, rows: lignes })
     if (!reponse.erreur) return { chemin: reponse.data.path }
     const cree = tableauCree(reponse.erreur)
     if (cree !== null || !adressePrise(reponse.erreur)) return { refus: reponse.erreur, cree }
@@ -182,7 +188,7 @@ export async function envoyerLesLots(lots: LotsDImport, depuis: number, suivre: 
       if ("refus" in cree) return { refus: cree.refus, chemin: cree.cree, faites: debut }
       chemin = cree.chemin
     } else {
-      const reponse = await envoyerUnLot({ table: chemin ?? "", ...lots.source, columns: lots.colonnes, rows: lignes })
+      const reponse = await envoyerUnLot({ table: chemin ?? "", ...lots.source, time_zone: lots.fuseau, columns: lots.colonnes, rows: lignes })
       if (reponse.erreur) return { refus: reponse.erreur, chemin, faites: debut }
     }
     suivre(debut + lignes.length)

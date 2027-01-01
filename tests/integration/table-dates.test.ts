@@ -19,6 +19,7 @@ import { tableRows } from "../../packages/plateforme/server/tables/rows"
 import { tableWrite } from "../../packages/plateforme/server/tables/write"
 import { importPlan } from "../../packages/plateforme/server/transfer/formats"
 import { runImport } from "../../packages/plateforme/server/transfer/import"
+import { writeUpload } from "../../packages/plateforme/server/uploads-write"
 import type { ReferenceOrgSql } from "../helpers/reference-org-sql"
 import { dbSpy, type DbSpy } from "../helpers/spy-t1-c1a"
 import { portable, seedWithAdmin, sqlConfigured, type SeededData } from "../helpers/sql"
@@ -210,6 +211,7 @@ describe.skipIf(!sqlConfigured)(portable("dates and instants of a table"), { tim
         call(tableRelease, { key, worker: "w" }, PAUL, spy),
         call(tableDeleteRows, { keys: [key] }, PAUL, spy),
         call(tableImport, { csv: `jour;note\n${key};x` }, PAUL, spy),
+        clientOf(ref, PAUL, spy).then((db) => decideReview(db, PAUL, { table: PATH, key, revision: 1, decision: "approve" })),
       ]
       const said = await Promise.all(calls.map(refusal))
       expect(new Set(said).size).toBe(1)
@@ -260,7 +262,7 @@ describe.skipIf(!sqlConfigured)(portable("dates and instants of a table"), { tim
     it("should refuse what a CSV cannot read, once the rows are read, in the words of the check", async () => {
       await place({ "2026-09-24": { data: { echeance: "09/24/2026" } } })
       expect(await refusal(csv("jour;echeance;relance", "24/09/2026;09/24/2026;2026-09-24T14:30", "25/09/2026;09/25/2026;", "26.09.2026;;"))).toBe(
-        'Nothing was written: line 2, column relance: a time needs its time zone: write 2026-09-24T14:30:00+02:00 (not "2026-09-24T14:30"); ' +
+        'Nothing was written: line 2, column relance: a time needs its time zone: write 2026-09-24T14:30:00+02:00, or pass time_zone, e.g. "Europe/Paris" (not "2026-09-24T14:30"); ' +
           'line 3, column echeance: expected a date, e.g. 2026-09-24 or 24/09/2026 (day first) (not "09/25/2026"); ' +
           'line 4, column jour: expected a date, e.g. 2026-09-24 or 24/09/2026 (day first) (not "26.09.2026").',
       )
@@ -322,6 +324,171 @@ describe.skipIf(!sqlConfigured)(portable("dates and instants of a table"), { tim
         { empty: true, count: 1 },
       ])
     })
+  })
+
+  describe("the time zone of the call", () => {
+    const PARIS = { time_zone: "Europe/Paris" }
+    const DAY = "2026-09-24"
+    const NO_ZONE = (proposed: string) => `relance: a time needs its time zone: write 2026-09-24T14:30:00+02:00${proposed} (not "2026-09-24T14:30").`
+    const PROPOSED = ', or pass time_zone, e.g. "Europe/Paris"'
+    const relances = async () => Object.fromEntries((await stored()).map(({ key, data }) => [key, data.relance]))
+
+    it("should store in UTC the times written without one, leave the others theirs, say how many, and write nothing again", async () => {
+      await place({ [DAY]: {}, "2026-01-24": {}, "2026-09-25": {} })
+      const rows = [
+        { key: DAY, set: { relance: "2026-09-24T14:30" } },
+        { key: "2026-01-24", set: { relance: { value: "2026-01-24 14:30:00", comment: "vu" } } },
+        { key: "2026-09-25", set: { relance: "2026-09-24T14:30:00-04:00" } },
+      ]
+      const written = await write(rows, PARIS)
+      expect(written.text.split("\n").slice(0, 2)).toEqual([`${PATH}: 3 row(s) written (0 created, 3 updated), 0 unchanged, 0 refused.`, "Read in Europe/Paris: 2 value(s)."])
+      expect(written.data).toMatchObject({ read_in: { time_zone: "Europe/Paris", count: 2 } })
+      expect(await relances()).toEqual({ [DAY]: "2026-09-24T12:30:00.000Z", "2026-01-24": "2026-01-24T13:30:00.000Z", "2026-09-25": "2026-09-24T18:30:00.000Z" })
+      const before = await stored()
+      expect((await write(rows, PARIS)).data).toMatchObject({ written: 0, rows: [{ status: "unchanged" }, { status: "unchanged" }, { status: "unchanged" }] })
+      expect(await stored()).toEqual(before)
+    })
+
+    it("should say nothing when no value was read so, and not count a text sent as it is stored", async () => {
+      await place({ [DAY]: { data: { relance: "2026-09-24T14:30" } } })
+      for (const relance of ["2026-09-24T14:30", "2026-09-24T12:30:00Z"]) {
+        const written = await write([{ key: DAY, set: { relance } }], PARIS)
+        expect([written.text.includes("Read in"), written.data?.read_in]).toEqual([false, undefined])
+      }
+      await place({ [DAY]: { data: { relance: "2026-09-24T14:30" } } })
+      const again = await call(tableImport, { csv: `jour;relance\n${DAY};2026-09-24T14:30`, ...PARIS })
+      expect([again.text.includes("Read in"), again.data?.unchanged, await relances()]).toEqual([false, 1, { [DAY]: "2026-09-24T14:30" }])
+    })
+
+    it("should refuse its row only, in the words of the page, for an hour that happens twice or does not exist, and count no refused row", async () => {
+      await place({})
+      const written = await write([{ key: "2026-10-25", set: { relance: "2026-10-25T02:30" } }, { key: "2026-03-29", set: { relance: "2026-03-29T02:30", note: "x" } }, { key: DAY, set: { relance: "2026-09-24T14:30" } }, { key: "2026-09-25", set: { relance: "2026-09-25T14:30", echeance: "x" } }], PARIS)
+      expect(written.data).toMatchObject({
+        read_in: { count: 1 },
+        rows: [
+          { status: "refused", problems: ["relance: 02:30 happens twice on 2026-10-25 in Europe/Paris: write 2026-10-25T02:30:00+02:00 or 2026-10-25T02:30:00+01:00."] },
+          { status: "refused", problems: ["relance: 02:30 does not exist on 2026-03-29 in Europe/Paris: the clock goes from 02:00 to 03:00."] },
+          { status: "created" },
+          { status: "refused" },
+        ],
+      })
+      expect(Object.keys(await relances())).toEqual([DAY])
+    })
+
+    it("should merge two writings of one instant under one key, once read in the zone, and count them once", async () => {
+      await place({ [DAY]: {} })
+      const rows = ["2026-09-24T14:30", "2026-09-24T14:30"].map((relance, index) => ({ key: DAY, set: { relance: index === 0 ? relance : `${relance}+02:00` } }))
+      expect((await write(rows, PARIS)).data).toMatchObject({ read_in: { count: 1 }, rows: [{ status: "updated" }] })
+      expect(await refusal(write(rows, { time_zone: "UTC" }))).toMatch(/say different things of relance/)
+      expect(await relances()).toEqual({ [DAY]: "2026-09-24T12:30:00.000Z" })
+    })
+
+    it("should refuse, in either order, a text that designates the stored one beside the instant it would read as", async () => {
+      await place({ [DAY]: { data: { relance: "2026-09-24T14:30" } } })
+      const rows = ["2026-09-24T14:30", "2026-09-24T14:30+02:00"].map((relance) => ({ key: DAY, set: { relance } }))
+      for (const given of [rows, rows.toReversed()]) expect(await refusal(write(given, PARIS))).toMatch(/say different things of relance/)
+      expect(await relances()).toEqual({ [DAY]: "2026-09-24T14:30" })
+    })
+
+    it("should ignore a bare time equal to the stored instant on a table that requires the proof", async () => {
+      await place({ [DAY]: { data: { relance: "2026-09-24T12:30:00.000Z" } } })
+      await header(true)
+      try {
+        expect((await write([{ key: DAY, set: { relance: "2026-09-24T14:30" } }], PARIS)).data).toMatchObject({ rows: [{ status: "unchanged" }] })
+        expect(await refusal(write([{ key: DAY, set: { relance: "2026-09-24T14:31" } }], PARIS))).toMatch(/new value without its proof/)
+      } finally {
+        await header(false)
+      }
+    })
+
+    it("should propose time_zone by table.write and table.import, and by no other door", async () => {
+      await place({ [DAY]: {} })
+      const given = "2026-09-24T14:30"
+      expect((await write([{ key: DAY, set: { relance: given } }])).data).toMatchObject({ rows: [{ problems: [NO_ZONE(PROPOSED)] }] })
+      expect(await refusal(csv("jour;relance", `${DAY};${given}`))).toContain(`column ${NO_ZONE(PROPOSED)}`)
+
+      expect(await refusal(call(tableRows, { filter: { relance: { gte: given } } }))).toBe(`relance is a datetime column: ${NO_ZONE("").slice("relance: ".length)}`)
+      const lot = { table: PATH, file_name: "f.csv", columns: ["jour", "relance"], rows: [[DAY, given]] }
+      expect(await refusal(importLot(await contextOf(CLAIRE), lot))).toContain(`column ${NO_ZONE("")}`)
+      const [parent, name] = PATH.split("/")
+      const source = { source_url: "https://exemple.test/dates", parent, source: "dates", collision: "overwrite" }
+      const tree = { format: "oto-tree", version: 1, exported_at: "2026-12-30T00:00:00Z", source: { org: "source" }, roots: [{ path: name, name }], nodes: [{ path: name, kind: "table", title: "Dates", summary: "Un essai.", table: { header: { ...HEADER, lifecycle: undefined }, rows: [{ key: DAY, set: { relance: given } }] } }] }
+      const { report } = await runImport((await contextOf(CLAIRE)) as never, await importPlan("json", strToU8(JSON.stringify(tree)), "dates.json"), source as never)
+      expect(report.refused).toEqual([{ path: `${PATH} (row ${DAY})`, reason: NO_ZONE("") }])
+      const text = strToU8(`jour;relance\n${DAY};${given}\n`)
+      const zipped = await runImport((await contextOf(CLAIRE)) as never, await importPlan("zip", zipSync({ [`${name}.csv`]: text }), "dates.zip"), source as never)
+      expect(zipped.report.refused).toEqual([{ path: PATH, reason: expect.stringContaining(`column ${NO_ZONE("")}`) }])
+      const [{ revision }] = await seed.admin<{ revision: number }[]>`select revision from platform.nodes where id = ${ref.nodeId(PATH)}`
+      const ticket = { userId: CLAIRE.user.id, email: null, ctx: null, kind: "csv", mode: "merge", path: PATH, name: "f.csv", title: null, summary: null, key: null, baseRevision: revision, publish: null } as const
+      expect(await refusal(writeUpload(await clientOf(ref, CLAIRE), CLAIRE, ticket, { bytes: text, origin: "https://acme.test" }))).toContain(`column ${NO_ZONE("")}`)
+      expect(await relances()).toEqual({ [DAY]: undefined })
+    })
+
+    it("should read them in a CSV, by the function and by the lot of the screen, with one read of the rows", async () => {
+      await place({ [DAY]: {} })
+      const spy = dbSpy()
+      const text = ["jour;relance", "24/09/2026;24/09/2026 14:30", "25/09/2026;2026-09-25T14:30", "26/09/2026;2026-09-26T14:30Z"].join("\n")
+      const done = await call(tableImport, { csv: text, ...PARIS }, CLAIRE, spy)
+      expect(done.text.split("\n").slice(0, 3)).toEqual([`${PATH}: 2 row(s) created, 1 updated, 0 unchanged.`, "Read day first: 4 value(s), e.g. 24/09/2026 14:30 → 2026-09-24T12:30:00.000Z.", "Read in Europe/Paris: 2 value(s)."])
+      expect(done.data).toMatchObject({ read_in: { time_zone: "Europe/Paris", count: 2 } })
+      const before = await stored()
+      expect((await call(tableImport, { csv: text, ...PARIS })).data).toMatchObject({ created: 0, updated: 0, unchanged: 3 })
+      // Un export revient sans rien changer, lu dans un autre fuseau ou non.
+      const { content } = await exportTable(await clientOf(ref, CLAIRE), CLAIRE, { path: PATH })
+      const back = await call(tableImport, { csv: content, time_zone: "America/New_York" })
+      expect([back.data?.unchanged, back.data?.read_in, await stored()]).toEqual([3, undefined, before])
+      expect(rowReads(spy).filter(({ op }) => op === "select")).toHaveLength(1)
+
+      const lot = { table: PATH, file_name: "f.csv", columns: ["jour", "relance"], ...PARIS }
+      const sent = await importLot(await contextOf(CLAIRE), { ...lot, rows: [["2026-09-27", "27/09/2026 14:30"]] })
+      expect([sent.data.read_in, (await relances())["2026-09-27"]]).toEqual([{ time_zone: "Europe/Paris", count: 1 }, "2026-09-27T12:30:00.000Z"])
+      // Le service rejoue la règle du changement d'heure.
+      expect(await refusal(importLot(await contextOf(CLAIRE), { ...lot, rows: [["2026-03-29", "2026-03-29T02:30"]] }))).toBe("Nothing was written: line 2, column relance: 02:30 does not exist on 2026-03-29 in Europe/Paris: the clock goes from 02:00 to 03:00.")
+    })
+
+    it("should create a datetime column from such times with time_zone, and a text one it names without", async () => {
+      const text = (hour: string) => `nom;vu;note\nA;${hour};x\nB;25/09/2026 09:00;y`
+      const create = { title: "Heures", summary: "Un essai." }
+      const made = (path: string, extra: Record<string, unknown>, hour = "24/09/2026 14:30") => call(tableImport, { table: path, csv: text(hour), create, ...extra })
+      const values = (path: string) => seed.admin<{ vu: string }[]>`
+        select b.data->>'vu' as vu from platform.blocks b join platform.nodes n on n.id = b.node_id where n.org_id = ${ref.org.id} and n.path = ${path} and b.type = 'row' order by b.key`
+
+      const zoned = await made(`${PATH}_heures`, PARIS)
+      expect(zoned.data).toMatchObject({ columns: [{ name: "nom" }, { name: "vu", type: "datetime" }, { name: "note" }], read_in: { count: 2 } })
+      expect(zoned.data?.times_without_zone).toBeUndefined()
+      expect((await values(`${PATH}_heures`)).map(({ vu }) => vu)).toEqual(["2026-09-24T12:30:00.000Z", "2026-09-25T07:00:00.000Z"])
+
+      const bare = await made(`${PATH}_textes`, {})
+      expect(bare.text.split("\n").at(-1)).toBe('Created as text because their times have no time zone: vu. With time_zone, e.g. "Europe/Paris", such a column is created as datetime.')
+      expect(bare.data).toMatchObject({ columns: [{ name: "nom" }, { name: "vu", type: "text" }, { name: "note" }], times_without_zone: ["vu"] })
+      expect((await values(`${PATH}_textes`)).map(({ vu }) => vu)).toEqual(["24/09/2026 14:30", "25/09/2026 09:00"])
+
+      // La clé ne peut pas être `datetime` : rien ne propose de la lire ainsi.
+      const keyed = await made(`${PATH}_cle`, { key: "vu" })
+      expect([keyed.data?.key, keyed.data?.times_without_zone, keyed.text.includes("Created as text")]).toEqual(["vu", undefined, false])
+
+      // Une heure double refuse la création au lieu d'en faire un texte.
+      expect(await refusal(made(`${PATH}_double`, PARIS, "25/10/2026 02:30"))).toMatch(/^Nothing was written: line 2, column vu: 02:30 happens twice on 2026-10-25 in Europe\/Paris/)
+      expect(await seed.admin`select 1 from platform.nodes where org_id = ${ref.org.id} and path = ${`${PATH}_double`}`).toHaveLength(0)
+    })
+  })
+
+  it("should name the columns an upload link and a ZIP create as text for want of a time zone, and not the key", async () => {
+    const said = "Created as text because their times have no time zone: vu."
+    const text = (key: string) => strToU8(`${key};vu;note\n2026-09-24T14:30;24/09/2026 14:30;x\n2026-09-25T09:00;2026-09-25T09:00;y\n`)
+    const parent = PATH.split("/")[0]
+    const db = await clientOf(ref, CLAIRE)
+    const ticket = { userId: CLAIRE.user.id, email: null, ctx: null, kind: "csv", mode: "create", path: `${parent}/par_lien`, name: "f.csv", title: "Par lien", summary: "Un essai.", key: "debut", baseRevision: null, publish: null } as const
+    const sent = await writeUpload(db, CLAIRE, ticket, { bytes: text("debut"), origin: "https://acme.test" })
+    expect([sent.data.rows?.times_without_zone, sent.text.includes(said), sent.text.includes("time_zone")]).toEqual([["vu"], true, false])
+
+    const source = { source_url: "https://exemple.test/heures.zip", parent, source: "heures.zip" }
+    const plan = await importPlan("zip", zipSync({ "par_zip.csv": text("debut") }), "heures.zip")
+    const { report } = await runImport((await contextOf(CLAIRE)) as never, plan, source as never)
+    expect([report.refused, report.notes]).toEqual([[], [`${parent}/par_zip: ${said}`]])
+    // Un tableau déjà là n'est pas créé : rien ne se dit de ses colonnes.
+    const again = await runImport((await contextOf(CLAIRE)) as never, plan, { ...source, collision: "overwrite" } as never)
+    expect(again.report.notes).toEqual([])
   })
 
   it("should import 5,000 dated rows with one read of the rows", { timeout: BIG_TABLE_TIMEOUT }, async () => {

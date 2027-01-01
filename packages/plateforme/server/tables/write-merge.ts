@@ -5,6 +5,7 @@
 // compte rendu compterait deux lignes pour une.
 import type { TableHeader } from "../../schemas"
 import type { TableCellInput, TableRowWrite } from "../../schemas/table-write"
+import { readDate, type Zone } from "../../schemas/table-dates"
 import { isRecord } from "../../schemas/tables"
 import { invalidInput } from "../errors"
 import { columnOf } from "./header"
@@ -114,4 +115,28 @@ export function mergeRepeatedRows(header: TableHeader, rows: readonly TableRowWr
   }
   if (issues.length > 0) throw invalidInput({ issues })
   return merged
+}
+
+/**
+ * Les lignes d'un appel, leurs heures écrites sans fuseau lues dans `zone`, avant que les clés répétées fusionnent ; `read` :
+ * les colonnes ainsi lues de chaque ligne. Une heure double ou absente reste telle quelle, que sa ligne refuse ; un texte
+ * identique au texte rangé aussi, qui désigne ce qui est rangé (`stored` : les lignes lues).
+ */
+export function readInZone(header: TableHeader, rows: readonly TableRowWrite[], zone: Zone | null | undefined, stored?: ReadonlyMap<string, { data: unknown }>): { rows: readonly TableRowWrite[]; read: string[][] } {
+  const read = rows.map((): string[] => [])
+  if (!zone) return { rows, read }
+  const zoned = rows.map((row, index) => {
+    const keyed = rowKey(header, row.key)
+    const data = "key" in keyed ? stored?.get(keyed.key)?.data : undefined
+    const set = Object.entries(row.set ?? {}).map(([name, cell]): [string, TableCellInput] => {
+      const value = isRecord(cell) ? cell.value : cell
+      if (columnOf(header, name)?.type !== "datetime" || (isRecord(data) && data[name] === value)) return [name, cell]
+      const found = readDate("datetime", value, { zone })
+      if (!("value" in found) || !found.inZone) return [name, cell]
+      read[index].push(name)
+      return [name, isRecord(cell) ? { ...cell, value: found.value } : found.value]
+    })
+    return row.set ? { ...row, set: Object.fromEntries(set) } : row
+  })
+  return { rows: zoned, read }
 }

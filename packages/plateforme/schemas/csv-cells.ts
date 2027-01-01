@@ -8,7 +8,7 @@
 // (`security-patterns.md § Validation des inputs`).
 import { chars } from "./blocks"
 import { finished } from "./steps"
-import { isDateType, readDate, type DateType } from "./table-dates"
+import { isDateType, readDate, zoneOf, type ClockChange, type DateType, type ReadIn, type Zone } from "./table-dates"
 import { IMPORT_CELL_MAX, IMPORT_COLUMNS_MAX, IMPORT_ROWS_MAX, LINK_PATTERN } from "./table-write"
 import { COLUMN_TEXT_MAX, isEmail, KEY_COLUMN_TYPES, maxLengthOf, ROW_KEY_MAX, tableColumnSchema, type CellValue, type ColumnType } from "./tables"
 
@@ -23,8 +23,8 @@ function quote(value: string): string {
 /** Une colonne lue ou écrite par un import : celle d'un en-tête de tableau, ou déduite (`inferTable`). */
 export type ImportColumn = { name: string; label?: string; type: ColumnType; options?: string[]; max_length?: number }
 
-/** `dayFirst` : une date à barres, lue jour d'abord. `expected` d'une colonne `date` ou `datetime` est une phrase (`readDate`), pas un nom. */
-export type CellRead = { value: CellValue; dayFirst?: true } | { empty: true } | { expected: string }
+/** `dayFirst`, `inZone`, `clock` : ceux de `readDate`. `expected` d'une colonne `date` ou `datetime` est une phrase (`readDate`), pas un nom. */
+export type CellRead = { value: CellValue; dayFirst?: true; inZone?: true } | { empty: true } | { expected: string; clock?: ClockChange }
 
 const BOOLEANS = new Map<string, boolean>([
   ["true", true],
@@ -93,21 +93,22 @@ function typedValue(column: PlainColumn, text: string): CellValue | null {
 }
 
 /** Une date d'un CSV (`readDate`) ; un instant ISO reste tel qu'écrit, que l'écriture range en UTC (`normalizeValue`). */
-function dateCell(type: DateType, text: string): CellRead {
-  const read = readDate(type, text, { csv: true })
-  if ("refusal" in read) return { expected: read.refusal }
-  return read.dayFirst ? { value: read.value, dayFirst: true } : { value: text }
+function dateCell(type: DateType, text: string, zone: Zone | null | undefined): CellRead {
+  const read = readDate(type, text, { csv: true, zone })
+  if ("refusal" in read) return { expected: read.refusal, ...(read.clock ? { clock: read.clock } : {}) }
+  if (!read.dayFirst && !read.inZone) return { value: text }
+  return { value: read.value, ...(read.dayFirst ? { dayFirst: true } : {}), ...(read.inZone ? { inZone: true } : {}) }
 }
 
 /**
  * Une cellule lue selon le type de sa colonne (AC-b2) : vide (blancs seuls), sa valeur rangée, ou ce qu'elle
- * attendait. Un texte reste tel quel ; toute autre valeur se lit sans ses blancs de bord.
+ * attendait. Un texte reste tel quel ; toute autre valeur se lit sans ses blancs de bord. `zone` : celui de `readDate`.
  */
-export function readCell(column: ImportColumn, raw: string): CellRead {
+export function readCell(column: ImportColumn, raw: string, zone?: Zone | null): CellRead {
   const trimmed = raw.trim()
   if (trimmed === "") return { empty: true }
   const { type } = column
-  if (isDateType(type)) return dateCell(type, trimmed)
+  if (isDateType(type)) return dateCell(type, trimmed, zone)
   const plain = { ...column, type }
   const value = typedValue(plain, type === "text" ? raw : trimmed)
   return value === null ? { expected: expectedOf(plain) } : { value }
@@ -124,9 +125,15 @@ function mixedDecimals(values: readonly string[]): boolean {
   return seen.has(".") && seen.has(",")
 }
 
-function* inferColumn(name: string, cells: readonly string[]): Generator<void, ImportColumn> {
+/** Une cellule qu'une colonne de ce type lit ; une heure double ou absente compte, que le contrôle refuse en la nommant. */
+function fitsColumn(type: ColumnType, cell: string, zone: Zone | null | undefined): boolean {
+  const read = readCell({ name: "", type }, cell, zone)
+  return "value" in read || ("expected" in read && read.clock !== undefined)
+}
+
+function* inferColumn(name: string, cells: readonly string[], zone: Zone | null | undefined): Generator<void, ImportColumn> {
   const values = cells.filter((cell) => cell.trim() !== "")
-  const fits = (type: ColumnType) => values.every((value) => "value" in readCell({ name, type }, value))
+  const fits = (type: ColumnType) => values.every((value) => fitsColumn(type, value, zone))
   for (const type of values.length === 0 ? [] : INFERRED) {
     if (fits(type) && (type !== "number" || !mixedDecimals(values))) return { name, type }
     yield
@@ -134,6 +141,18 @@ function* inferColumn(name: string, cells: readonly string[]): Generator<void, I
   const longest = values.reduce((most, value) => Math.max(most, chars(value)), 0)
   return longest > COLUMN_TEXT_MAX ? { name, type: "text", max_length: longest } : { name, type: "text" }
 }
+
+/** Les colonnes d'un tableau créé restées un texte parce que leurs heures n'ont pas de fuseau ; hors la clé, qui ne peut pas être `datetime`. */
+export function zonelessColumns({ columns, key }: InferredTable, rows: readonly (readonly string[])[]): string[] {
+  const zone = zoneOf("UTC")
+  return columns.flatMap(({ name, type }, index) => {
+    const cells = type === "text" && name !== key ? rows.map((row) => row[index] ?? "").filter((cell) => cell.trim() !== "") : []
+    return cells.length > 0 && cells.every((cell) => fitsColumn("datetime", cell, zone)) ? [name] : []
+  })
+}
+
+/** « Created as text because their times have no time zone: vu. » */
+export const zonelessText = (names: readonly string[]): string => `Created as text because their times have no time zone: ${names.join(", ")}.`
 
 /**
  * La clé d'une ligne telle que l'import la compare : sans blancs de bord, un nombre en écriture canonique, une date
@@ -183,16 +202,17 @@ function withLabel(column: ImportColumn, header: string | undefined): ImportColu
  * Les types, les libellés et la clé d'un tableau tirés de ses lignes et de son en-tête (AC-b2) ; `enum` n'est jamais
  * déduit (HN-E10S01-3). `names` vient de `columnNames(headers)` ; l'écran, `table.import`, le dépôt par lien et la
  * conversion d'un tableau simple tirent ainsi les mêmes colonnes d'un même fichier. `headers` est facultatif parce
- * que `./schemas` l'exporte et que le paquet ne fait qu'ajouter (ADR-006) : sans lui, aucun libellé.
+ * que `./schemas` l'exporte et que le paquet ne fait qu'ajouter (ADR-006) : sans lui, aucun libellé. `zone` : celui de
+ * `readDate` ; sans fuseau, une colonne d'heures qui n'ont pas le leur reste un texte.
  */
-export function inferTable(rows: readonly (readonly string[])[], names: readonly string[], headers: readonly string[] = []): InferredTable {
-  return finished(inferTableSteps(rows, names, headers))
+export function inferTable(rows: readonly (readonly string[])[], names: readonly string[], headers: readonly string[] = [], zone?: Zone | null): InferredTable {
+  return finished(inferTableSteps(rows, names, headers, zone))
 }
 
 /** `inferTable` par étapes, pour un serveur qui répond à d'autres entre deux. */
-export function* inferTableSteps(rows: readonly (readonly string[])[], names: readonly string[], headers: readonly string[] = []): Generator<void, InferredTable> {
+export function* inferTableSteps(rows: readonly (readonly string[])[], names: readonly string[], headers: readonly string[] = [], zone?: Zone | null): Generator<void, InferredTable> {
   const columns: ImportColumn[] = []
-  for (const [index, name] of names.entries()) columns.push(withLabel(yield* inferColumn(name, rows.map((row) => row[index] ?? "")), headers[index]))
+  for (const [index, name] of names.entries()) columns.push(withLabel(yield* inferColumn(name, rows.map((row) => row[index] ?? ""), zone), headers[index]))
   return { columns, key: yield* proposedKey(columns, rows) }
 }
 
@@ -214,6 +234,8 @@ export type ImportProblem = {
   type?: ColumnType
   /** Pour une clé en double, la ligne qui la porte déjà. */
   first?: number
+  /** Pour une heure double ou absente, ce que le changement d'heure en fait. */
+  clock?: ClockChange
 }
 
 export type ImportPlan = {
@@ -229,10 +251,12 @@ export type ImportPlan = {
    * ligne (`dates`), jusqu'à la lecture des lignes ; l'écran, qui ne les connaît pas, le refuse aussitôt.
    */
   storedDates?: boolean
+  /** Le fuseau des heures écrites sans le leur (`readDate`). */
+  zone?: Zone | null
 }
 
-/** Une date dont le texte n'est pas la valeur lue : ce qui est écrit, sa valeur lue jour d'abord, ou son problème. */
-export type DateCell = { column: string; text: string; value?: string; problem?: ImportProblem }
+/** Une date dont le texte n'est pas la valeur lue : ce qui est écrit, sa valeur lue jour d'abord, si elle l'est dans le fuseau de l'appel, ou son problème. */
+export type DateCell = { column: string; text: string; value?: string; inZone?: true; problem?: ImportProblem }
 
 /** Une ligne contrôlée : sa clé telle que l'import la compare, et ses valeurs rangées par colonne. */
 export type ImportRow = { line: number; key: string; values: Record<string, CellValue> }
@@ -252,17 +276,17 @@ export function boundsProblem(plan: Pick<ImportPlan, "names" | "rows" | "lines">
   return { bound: "cell", text: `line ${plan.lines?.[at] ?? at + 2}: a cell of more than ${count(IMPORT_CELL_MAX)} characters; ${count(IMPORT_CELL_MAX)} at most` }
 }
 
-type RowCheck = { byName: ReadonlyMap<string, ImportColumn>; keyIndex: number; seen: Map<string, number>; problems: ImportProblem[]; storedDates: boolean }
+type RowCheck = { byName: ReadonlyMap<string, ImportColumn>; keyIndex: number; seen: Map<string, number>; problems: ImportProblem[]; storedDates: boolean; zone: Zone | null | undefined }
 
 /** Une ligne en cours de contrôle : sa place et ses dates. */
 type RowAt = { line: number; dates: DateCell[] }
 
 /** La valeur d'une cellule (AC-b2) ; `null` : vide, ou une date à comparer au texte rangé (`storedDates`) ; `undefined` : refusée. */
 function valueOf(check: RowCheck, column: ImportColumn, raw: string, at: RowAt): CellValue | null | undefined {
-  const read = readCell(column, raw)
+  const read = readCell(column, raw, check.zone)
   if ("empty" in read) return null
   if ("expected" in read) {
-    const problem: ImportProblem = { kind: "value", line: at.line, column: column.name, value: raw, expected: read.expected, type: column.type }
+    const problem: ImportProblem = { kind: "value", line: at.line, column: column.name, value: raw, expected: read.expected, type: column.type, ...(read.clock ? { clock: read.clock } : {}) }
     if (check.storedDates && isDateType(column.type)) {
       at.dates.push({ column: column.name, text: raw, problem })
       return null
@@ -271,7 +295,9 @@ function valueOf(check: RowCheck, column: ImportColumn, raw: string, at: RowAt):
     return undefined
   }
   // Un texte rangé hors type se reconnaît à ce qui est écrit, blancs de bord compris, jamais à ce qui s'y lit.
-  if (isDateType(column.type) && read.value !== raw) at.dates.push({ column: column.name, text: raw, ...(read.dayFirst ? { value: String(read.value) } : {}) })
+  if (isDateType(column.type) && read.value !== raw) {
+    at.dates.push({ column: column.name, text: raw, ...(read.dayFirst ? { value: String(read.value) } : {}), ...(read.inZone ? { inZone: true } : {}) })
+  }
   return read.value
 }
 
@@ -335,7 +361,7 @@ export function* checkImportSteps(plan: ImportPlan): Generator<void, CheckedImpo
   if (keyIndex === -1) {
     return { tooLarge: null, problems: [{ kind: "key_missing", line: null, column: plan.key, value: "", expected: "the key column" }], rows: [], dates: [] }
   }
-  const check: RowCheck = { byName: new Map(plan.columns.map((column) => [column.name, column])), keyIndex, seen: new Map(), problems: [], storedDates: plan.storedDates === true }
+  const check: RowCheck = { byName: new Map(plan.columns.map((column) => [column.name, column])), keyIndex, seen: new Map(), problems: [], storedDates: plan.storedDates === true, zone: plan.zone }
   const rows: ImportRow[] = []
   const dates: DateCell[][] = []
   for (const [index, row] of plan.rows.entries()) {
@@ -355,8 +381,8 @@ const PROBLEMS_SHOWN = 10
 function problemText(problem: ImportProblem): string {
   if (problem.kind === "cells") return `line ${problem.line}: ${problem.value} cells; the header line has ${problem.expected}`
   if (problem.kind === "key_missing") return `column ${problem.column}: missing from the header line; it is the key of the table`
-  // Le refus d'une date est une phrase (`readDate`) ; celui d'un autre type, un nom.
-  if (problem.type !== undefined && isDateType(problem.type)) return `line ${problem.line}, column ${problem.column}: ${problem.expected} (not ${quote(problem.value)})`
+  // Le refus d'une date est une phrase (`readDate`), qui dit déjà l'heure double ou absente ; celui d'un autre type, un nom.
+  if (problem.type !== undefined && isDateType(problem.type)) return `line ${problem.line}, column ${problem.column}: ${problem.expected}${problem.clock ? "" : ` (not ${quote(problem.value)})`}`
   return `line ${problem.line}, column ${problem.column}: ${quote(problem.value)} is not ${problem.expected}`
 }
 
@@ -373,6 +399,12 @@ export type DayFirst = { count: number; text: string; value: string }
 export function dayFirstOf(dates: readonly (readonly DateCell[])[]): DayFirst | null {
   const read = dates.flat().flatMap(({ text, value }) => (value === undefined ? [] : [{ text: text.trim(), value }]))
   return read.length === 0 ? null : { count: read.length, ...read[0] }
+}
+
+/** Ce qu'un import a lu dans le fuseau de l'appel ; `null` sans aucune heure écrite sans le sien. */
+export function readInOf(dates: readonly (readonly DateCell[])[], zone: Zone | null | undefined): ReadIn | null {
+  const read = dates.reduce((sum, cells) => sum + cells.filter(({ inZone }) => inZone).length, 0)
+  return zone && read > 0 ? { time_zone: zone.name, count: read } : null
 }
 
 /** « Read day first: 2 value(s), e.g. 04/09/2026 → 2026-09-04. » */

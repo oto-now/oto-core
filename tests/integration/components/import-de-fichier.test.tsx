@@ -132,6 +132,68 @@ describe("ImportDeFichier — a CSV (AC-b1 to AC-b4)", () => {
     expect(screen.queryByText(/Jour lu d'abord/)).toBeNull()
   })
 
+  const ANNONCE = "Heures sans fuseau : lues à l'heure de Paris."
+
+  it("should say before sending that the times without a zone are read in Paris, and send that zone", async () => {
+    const envoyes = simulerLesEnvois()
+    ouvrir(SOUS)
+    await choisirLeFichier(csv(["Nom;Vu", "Atelier;24/09/2026 14:30", "Forge;2026-01-24T14:30"]), "heures.csv")
+    expect(liste(IMPORT.type("vu")).textContent).toBe(IMPORT.types.datetime)
+    expect(screen.getByText(ANNONCE)).toBeInTheDocument()
+    expect(screen.getByText("Jour lu d'abord : 1 date, par exemple 24/09/2026 14:30 → 24 septembre 2026 à 14:30.")).toBeInTheDocument()
+    expect(envoyes).toEqual([])
+    await act(async () => {
+      fireEvent.click(bouton(IMPORT.importer))
+    })
+    await waitFor(() => expect(termine).toHaveBeenCalled())
+    // Le service relit les textes du fichier : l'écran n'en convertit aucun.
+    expect(envoyes.map(({ corps }) => [corps?.time_zone, corps?.rows])).toEqual([["Europe/Paris", [["Atelier", "24/09/2026 14:30"], ["Forge", "2026-01-24T14:30"]]]])
+  })
+
+  it("should say nothing of the zone without such a time in a datetime column", async () => {
+    simulerLesEnvois()
+    ouvrir(SOUS)
+    await choisirLeFichier(csv(["Nom;Vu", "Atelier;24/09/2026 14:30 +0200", "Forge;2026-01-24T14:30Z"]), "heures.csv")
+    expect(liste(IMPORT.type("vu")).textContent).toBe(IMPORT.types.datetime)
+    expect(screen.queryByText(ANNONCE)).toBeNull()
+    cleanup()
+    ouvrir(SOUS)
+    await choisirLeFichier(csv(["Nom;Vu", "Atelier;24/09/2026 14:30"]), "heures.csv")
+    expect(screen.getByText(ANNONCE)).toBeInTheDocument()
+    choisirDansLaListe(liste(IMPORT.type("vu")), IMPORT.types.text)
+    expect(screen.queryByText(ANNONCE)).toBeNull()
+  })
+
+  it("should tell a screen reader how it reads the dates, and in an existing table what to correct in the file", async () => {
+    simulerLesEnvois()
+    const lecture = () => screen.getAllByRole("status").find((une) => une.id !== "" && une.id === bouton(IMPORT.importer).getAttribute("aria-describedby"))
+    ouvrir(SOUS)
+    await choisirLeFichier(csv(["Nom;Vu", "Atelier;24/09/2026 14:30"]), "heures.csv")
+    const region = lecture()
+    expect(region?.textContent).toBe(`Jour lu d'abord : 1 date, par exemple 24/09/2026 14:30 → 24 septembre 2026 à 14:30.${ANNONCE}`)
+    expect(screen.getByRole("table", { name: "Aperçu : 1 ligne sur 1" })).toBeInTheDocument()
+    // La région reste la même, vide : ce qui y revient s'annonce.
+    choisirDansLaListe(liste(IMPORT.type("vu")), IMPORT.types.text)
+    expect([lecture() === region, region?.childNodes.length]).toEqual([true, 0])
+    cleanup()
+    const vu = { columns: [{ name: "nom", type: "text" as const }, { name: "vu", type: "datetime" as const }], key: "nom", closed: false, proof: false }
+    ouvrir({ genre: "tableau", chemin: "ventes/visites", nom: "Visites", entete: vu })
+    await choisirLeFichier(csv(["Nom;Vu", "Atelier;24/09/2026 14:30"]), "heures.csv")
+    expect(lecture()?.textContent).toContain("à 14:30. Si le fichier met le mois d'abord, corrigez-le avant l'envoi.")
+    expect(lecture()?.textContent).toContain(`${ANNONCE} Si elles sont d'un autre fuseau, écrivez-le dans le fichier avant l'envoi (par exemple 2026-09-04T10:00+01:00).`)
+  })
+
+  it("should list an hour that happens twice or does not exist as a problem of the file, and send nothing", async () => {
+    const envoyes = simulerLesEnvois()
+    ouvrir(SOUS)
+    await choisirLeFichier(csv(["Nom;Vu", "Atelier;25/10/2026 02:30", "Forge;2026-03-29T02:30", "Halle;2026-09-24T14:30"]), "heures.csv")
+    const alerte = screen.getAllByRole("alert").find((un) => un.textContent?.includes(IMPORT.problemes))
+    expect(alerte?.textContent).toContain("Ligne 2, colonne vu : 02:30 le 25 octobre 2026 à Paris existe deux fois (changement d'heure) ; dans le fichier, écrivez 2026-10-25T02:30+02:00 pour la première (heure d'été) ou 2026-10-25T02:30+01:00 pour la seconde (heure d'hiver).")
+    expect(alerte?.textContent).toContain("Ligne 3, colonne vu : 02:30 le 29 mars 2026 à Paris n'existe pas (changement d'heure, l'horloge passe de 02:00 à 03:00) ; dans le fichier, écrivez une heure avant 02:00 ou à partir de 03:00.")
+    expect(bouton(IMPORT.importer).getAttribute("aria-disabled")).toBe("true")
+    expect(envoyes).toEqual([])
+  })
+
   it("should list the first ten problems then « et N autres », and send nothing", async () => {
     const envoyes = simulerLesEnvois()
     ouvrir(TABLEAU)

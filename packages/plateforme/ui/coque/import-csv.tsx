@@ -6,7 +6,7 @@
 // le fichier, un aperçu des 20 premières lignes (`Table`), puis l'envoi par lots de 500 avec sa progression et la
 // reprise d'un lot refusé. Le fichier est lu par le navigateur, jamais téléversé : seules partent les lignes, en
 // JSON. Fichier à part du dialogue (`import-de-fichier.tsx`) pour la borne de 300 lignes d'ESLint.
-import { useMemo, useState, type ReactNode } from "react"
+import { useId, useMemo, useState, type ReactNode } from "react"
 import {
   checkImport,
   CSV_SEPARATORS,
@@ -21,7 +21,8 @@ import {
   type ImportProblem,
   type TableHeader,
 } from "../../schemas"
-import { dayFirstOf } from "../../schemas/csv-cells"
+import { dayFirstOf, readInOf } from "../../schemas/csv-cells"
+import type { ClockChange } from "../../schemas/table-dates"
 import { COLUMN_TYPES, KEY_COLUMN_TYPES } from "../../schemas/tables"
 import { messageDErreur } from "../api/messages"
 import { Field } from "../ds/react/forms"
@@ -41,12 +42,23 @@ const PROBLEMES_MONTRES = 10
 /** Une valeur citée par un problème : coupée à 50 caractères (AC-b4). */
 const coupee = (valeur: string) => (Array.from(valeur).length > 50 ? `${Array.from(valeur).slice(0, 49).join("")}…` : valeur)
 
+/** Une heure que le changement d'heure rend double ou absente : ses deux écritures, ou le saut de l'horloge. */
+function changementDHeure(ligne: number, colonne: string, change: ClockChange): string {
+  const cellule = IMPORT.celluleSituee(ligne, colonne)
+  const quand = `${change.time} le ${dateLisible(change.day) ?? change.day} à Paris`
+  if (change.kind === "absent") return IMPORT.heureAbsente(cellule, quand, change.from, change.to)
+  // Sans les secondes nulles : « 02:30+02:00 », qui se recopie. La première des deux est celle d'été, à Paris.
+  const [ete, hiver] = change.written.map((ecriture) => ecriture.replace(/:00(?=[+-])/, ""))
+  return IMPORT.heureDouble(cellule, quand, ete, hiver)
+}
+
 /** La phrase d'un problème, en français, par sa nature (le texte anglais est servi au modèle). */
 export function phraseDuProbleme(probleme: ImportProblem): string {
   const ligne = probleme.line ?? 0
   const colonne = probleme.column ?? ""
   if (probleme.kind === "cells") return IMPORT.cellules(ligne, probleme.value, probleme.expected)
   if (probleme.kind === "key_missing") return IMPORT.cleAbsente(colonne)
+  if (probleme.clock) return changementDHeure(ligne, colonne, probleme.clock)
   if (probleme.kind === "value") return IMPORT.cellule(ligne, colonne, coupee(probleme.value), IMPORT.attendus[probleme.type ?? "text"])
   if (probleme.first !== undefined) return IMPORT.cleEnDouble(ligne, colonne, coupee(probleme.value), probleme.first)
   return probleme.value.trim() === "" ? IMPORT.cleVide(ligne, colonne) : IMPORT.cleInvalide(ligne, colonne, coupee(probleme.value))
@@ -63,12 +75,30 @@ function Problemes({ problemes }: { problemes: readonly ImportProblem[] }) {
   )
 }
 
-/** Ce que l'import lit jour d'abord, dit avant l'envoi ; le mois en lettres, que personne ne lit à l'envers. */
-function JourDAbord({ controle }: { controle: CheckedImport }) {
-  const lues = controle.problems.length === 0 ? dayFirstOf(controle.dates) : null
+/** Ce que l'import lit jour d'abord ; le mois en lettres, que personne ne lit à l'envers. */
+function phraseDuJour(controle: CheckedImport): string | null {
+  const lues = dayFirstOf(controle.dates)
   if (!lues) return null
   const lue = (lues.value.includes("T") ? dateEtHeureLisibles(lues.value) : dateLisible(lues.value)) ?? lues.value
-  return <p className="text-sm text-mute">{IMPORT.jourDAbord(lues.count, nombreLisible(lues.count), lues.text, lue)}</p>
+  return IMPORT.jourDAbord(lues.count, nombreLisible(lues.count), lues.text, lue)
+}
+
+/**
+ * Comment les dates et les heures sont lues, dit avant l'envoi ; dans un tableau existant, dont les types ne se changent
+ * pas ici, ce qu'il faut corriger dans le fichier. La région reste montée, même vide, pour qu'un lecteur d'écran annonce
+ * ce qui y change ; le bouton d'envoi la reprend en description, pour qui arrive dessus sans l'avoir entendue.
+ */
+function LectureDesDates({ id, plan, controle }: { id: string; plan: PlanDuCsv | null; controle: CheckedImport | null }) {
+  const lisible = plan !== null && controle !== null && controle.problems.length === 0
+  const existant = plan?.entete === null
+  const jour = lisible ? phraseDuJour(controle) : null
+  const heures = lisible && readInOf(controle.dates, plan.zone) !== null
+  return (
+    <div id={id} role="status" className="flex flex-col gap-1 text-sm text-mute empty:absolute">
+      {jour && <p>{existant ? `${jour} ${IMPORT.moisDAbord}` : jour}</p>}
+      {heures && <p>{existant ? `${IMPORT.heuresSansFuseau} ${IMPORT.autreFuseau}` : IMPORT.heuresSansFuseau}</p>}
+    </div>
+  )
 }
 
 const optionsDesTypes = COLUMN_TYPES.map((type) => ({ value: type, label: IMPORT.types[type] }))
@@ -142,7 +172,7 @@ function useEnvoi({ nom, tableau, adresses, termine, occuper }: Proprietes, plan
     const titre = fileBaseName(nom).slice(0, NODE_HEAD_MAX) || nom.slice(0, NODE_HEAD_MAX)
     const creation = plan.entete ? { title: titre, summary: IMPORT.resumeDuTableau(nom, nombreLisible(lignes.length)).slice(0, NODE_HEAD_MAX), header: plan.entete } : null
     const cible = tableau?.chemin ?? dejaCree
-    const lots = { tableau: cible !== null || !creation ? { chemin: cible ?? "" } : { adresses: adresses(segmentOf(nom)), creation }, source: { file_name: nom }, colonnes, lignes }
+    const lots = { tableau: cible !== null || !creation ? { chemin: cible ?? "" } : { adresses: adresses(segmentOf(nom)), creation }, source: { file_name: nom }, fuseau: plan.zone?.name, colonnes, lignes }
     setArret(null)
     setProgression({ faites: depuis, total: lignes.length })
     occuper(true)
@@ -169,10 +199,11 @@ export function ReglagesDuCsv(proprietes: Proprietes) {
   const plan = useMemo(() => ("unclosedQuote" in lu ? null : planDuCsv(lu, { tableau: tableau?.entete ?? null, choix })), [lu, tableau, choix])
   const controle = useMemo(() => (plan ? checkImport(plan) : null), [plan])
   const envoi = useEnvoi(proprietes, plan)
+  const lecture = useId()
   const pret = controle !== null && controle.tooLarge === null && controle.problems.length === 0 && envoi.progression === null
   const total = plan ? nombreLisible(plan.rows.length) : "0"
   const action = (
-    <Button variant="primary" disabled={!pret} loading={envoi.progression !== null} onClick={() => void envoi.envoyer(0, null)}>
+    <Button variant="primary" aria-describedby={lecture} disabled={!pret} loading={envoi.progression !== null} onClick={() => void envoi.envoyer(0, null)}>
       {envoi.progression ? IMPORT.envoi : IMPORT.importer}
     </Button>
   )
@@ -196,7 +227,7 @@ export function ReglagesDuCsv(proprietes: Proprietes) {
       {plan && plan.ignorees.length > 0 && <p className="text-sm text-mute">{IMPORT.ignorees(plan.ignorees.join(", "))}</p>}
       {controle?.tooLarge && <Alert tone="fail">{IMPORT.tropGrand}</Alert>}
       {controle && <Problemes problemes={controle.problems} />}
-      {controle && <JourDAbord controle={controle} />}
+      <LectureDesDates id={lecture} plan={plan} controle={controle} />
       {plan && <Apercu plan={plan} />}
       {/* La progression de l'envoi (AC-b3). */}
       {envoi.progression && <Progress label={IMPORT.progression} value={envoi.progression.faites} max={envoi.progression.total} />}
