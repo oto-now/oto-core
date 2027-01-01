@@ -61,7 +61,7 @@ export type PlatformHandlerOptions = {
   links?: OrgLinks
   /** Le widget routeur dans la conversation (`handleMcpPost`) ; éteint par défaut. */
   widgets?: boolean
-  /** Le point de création d'organisation de l'hôte, pour `admin_org create` du MCP admin. */
+  /** Le point de création d'organisation de l'hôte, pour `admin_org create` et `add_host` du MCP admin. */
   orgCreation?: OrgCreationHook
   /** L'inscription libre (`POST /api/platform/signup`) ; absente, la route n'existe pas. */
   signup?: SignupOptions

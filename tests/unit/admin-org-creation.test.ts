@@ -5,14 +5,14 @@
 // l'espion de ses requêtes (`recordRequests`, AC-x3). Chaque organisation qu'un test fait
 // créer a un slug jetable (`createdOrgs`) dont ses adresses dérivent : deux passages en même temps sur
 // le projet ne se croisent pas. Une adresse prise l'est dans la base : le refus vient du service, avant
-// `create_org`. En suite portable (`sqlConfigured`) : le projet, ou le Postgres nu du job `bare-postgres`.
+// `create_org`. `admin_org add_host` passe par le même point : ses cas suivent. En suite portable (`sqlConfigured`) : le projet, ou le Postgres nu du job `bare-postgres`.
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
-import { createOrg, PlatformError, type OrgCreationHook, type StaffCaller } from "@otomata_tech/oto_platform/server"
+import { addHost, createOrg, PlatformError, resolveAdminOrg, type OrgCreationHook, type StaffCaller } from "@otomata_tech/oto_platform/server"
 import { ADMIN_ORIGIN, connectAdminMcp, ORGS, type AdminPerson } from "../helpers/mcp-admin"
 import { seedAdminFixture, type AdminFixtureSql } from "../helpers/mcp-admin-sql"
 import { loggedText } from "../helpers/logs"
 import { sqlConfigured, seedWithAdmin, type SeededData, portable } from "../helpers/sql"
-import { createdOrgs, recordRequests, type RecordedRequest } from "../helpers/spy-t1-d2a"
+import { createdOrgs, recordRequests, requestedWrites, type RecordedRequest } from "../helpers/spy-t1-d2a"
 
 const NETWORK_TIMEOUT = 60_000
 const SETUP_TIMEOUT = 180_000
@@ -286,6 +286,97 @@ describe.skipIf(!sqlConfigured)(
       })
       expect(createOrgRequests(sam.requests)).toEqual([])
       expect(point.created).not.toHaveBeenCalled()
+    })
+
+    describe("add_host on an existing organisation", () => {
+      /** `admin_org add_host` de Sam sur une organisation neuve, créée sans adresse ni point ; ses requêtes, et son slug. */
+      async function attaching(point?: OrgCreationHook) {
+        const deps = await admin.deps("sam")
+        const slug = orgs.slug()
+        await createOrg(deps.db, staff("sam"), { org: slug, name: "Acme", prefix: slug, ...setUp(), confirm: true }, { origin: ADMIN_ORIGIN })
+        const spy = recordRequests(deps.db)
+        const session = await connectAdminMcp({ ...deps, db: spy.db, orgCreation: point })
+        const { code } = await session.openAdmin()
+        const attach = (host = otherOf(slug)) => session.call("admin_org", { ctx: code, op: "add_host", org: slug, host })
+        return { spy, slug, attach }
+      }
+      const domainWrites = (requests: readonly RecordedRequest[]) => requests.filter((request) => request.write && request.objects.includes("org_domains"))
+      const attached = (host: string, slug: string) => `Address ${host} now opens ${slug}. Its DNS record and its domain on the hosting side are set outside the platform.`
+
+      it("should serve the refusal of the application as is and write nothing", async () => {
+        const reserved = "This address is reserved. Choose another address."
+        const point = hook({
+          addresses: vi.fn<OrgCreationHook["addresses"]>(() => {
+            throw new PlatformError("invalid_arguments", reserved)
+          }),
+        })
+        const { spy, slug, attach } = await attaching(point)
+        expect(await attach()).toMatchObject({ isError: true, text: reserved })
+        expect(domainWrites(spy.requests)).toEqual([])
+        expect(await hostsOf(slug)).toEqual([])
+      })
+
+      it("should add the accepted address alone, not those the application returns, and not hand over", async () => {
+        const point = hook()
+        const { spy, slug, attach } = await attaching(point)
+        expect(await attach(otherOf(slug).toUpperCase())).toMatchObject({ isError: false, text: attached(otherOf(slug), slug) })
+        expect(point.addresses).toHaveBeenCalledTimes(1)
+        expect(point.addresses).toHaveBeenCalledWith({ slug, hosts: [otherOf(slug)] })
+        expect(domainWrites(spy.requests)).toHaveLength(1)
+        expect(await hostsOf(slug)).toEqual([otherOf(slug)])
+        // L'adresse que rend le point ouvre déjà l'organisation : elle n'empêche pas d'en rattacher une autre.
+        expect((await attach(cellOf(slug))).isError).toBe(false)
+        expect((await attach(`app.${otherOf(slug)}`)).isError).toBe(false)
+        expect(await hostsOf(slug)).toEqual([`app.${otherOf(slug)}`, cellOf(slug), otherOf(slug)].sort())
+        expect(point.created).not.toHaveBeenCalled()
+      })
+
+      it("should serve any other failure of the application as the constant internal error and write nothing", async () => {
+        const failures: Record<string, OrgCreationHook["addresses"]> = {
+          error: async () => {
+            throw new Error("detail known to the application only")
+          },
+          "another platform refusal": () => {
+            throw new PlatformError("forbidden", "detail known to the application only")
+          },
+          "not an address": () => ["detail known to the application only"],
+        }
+        for (const [name, addresses] of Object.entries(failures)) {
+          const { slug, attach } = await attaching(hook({ addresses: vi.fn<OrgCreationHook["addresses"]>(addresses) }))
+          expect(await attach(), name).toMatchObject({ isError: true, text: INTERNAL })
+          expect(await hostsOf(slug), name).toEqual([])
+        }
+        expect(loggedText(vi.mocked(console.error))).not.toContain("detail known to the application only")
+      })
+
+      it("should check the format and the right before the application, and the application before an address already taken", async () => {
+        const { acme, other } = admin.orgs
+        const point = hook()
+        const ada = recordRequests((await admin.deps("ada")).db)
+        const identity = await resolveAdminOrg(ada.db, staff("ada"), acme.slug)
+        await expect(addHost(ada.db, identity, { host: otherOf(acme.slug) }, { orgCreation: point })).rejects.toMatchObject({ code: "forbidden" })
+        expect(requestedWrites(ada.requests)).toEqual([])
+        const sam = (await admin.deps("sam")).db
+        const administers = await resolveAdminOrg(sam, staff("sam"), acme.slug)
+        await expect(addHost(sam, administers, { host: "not an address" }, { orgCreation: point })).rejects.toMatchObject({ code: "invalid_arguments" })
+        expect(point.addresses).not.toHaveBeenCalled()
+
+        const taken = { host: other.host }
+        await expect(addHost(sam, administers, taken, { orgCreation: point })).rejects.toMatchObject({ code: "conflict" })
+        expect(point.addresses).toHaveBeenCalledTimes(1)
+        const refusing = hook({
+          addresses: vi.fn<OrgCreationHook["addresses"]>(() => {
+            throw new PlatformError("invalid_arguments", "Reserved.")
+          }),
+        })
+        await expect(addHost(sam, administers, taken, { orgCreation: refusing })).rejects.toMatchObject({ code: "invalid_arguments", message: "Reserved." })
+      })
+
+      it("should add the address as before without a hook", async () => {
+        const { slug, attach } = await attaching()
+        expect(await attach()).toMatchObject({ isError: false, text: attached(otherOf(slug), slug) })
+        expect(await hostsOf(slug)).toEqual([otherOf(slug)])
+      })
     })
   },
 )
