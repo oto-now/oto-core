@@ -58,7 +58,7 @@ function setAsideLine(count: number, keys: readonly (string | number)[]): string
   if (count === 0) return []
   const more = count - keys.length
   const listed = [...keys, ...(more > 0 ? [`… and ${more} more`] : [])].join(", ")
-  return [`Set aside: ${count} row(s) claimed too many times without a write: ${listed}. A write puts a row back in the queue.`]
+  return [`Set aside: ${count} row(s) claimed too many times without a write: ${listed}. A write that changes a row puts it back in the queue.`]
 }
 
 type Claim = { worker: string; actor: RowActor; until: string; lifecycle: TableLifecycle }

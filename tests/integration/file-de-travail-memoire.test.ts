@@ -16,6 +16,7 @@ import { decideReview } from "../../packages/plateforme/server/tables/review"
 import { tableRows } from "../../packages/plateforme/server/tables/rows"
 import { tableSchema } from "../../packages/plateforme/server/tables/schema"
 import { tableWrite } from "../../packages/plateforme/server/tables/write"
+import { collectTree } from "../../packages/plateforme/server/transfer/collect"
 import { importPlan } from "../../packages/plateforme/server/transfer/formats"
 import { adminAsCaller } from "../helpers/admin-sql"
 import { nodeId } from "../helpers/reference-org"
@@ -134,7 +135,7 @@ describe.skipIf(!sqlConfigured)(portable("work queue: service memory and limit o
       const empty = await claim()
       expect(empty.text.split("\n")).toEqual([
         `No row « à traiter » left to claim in ${PROSPECTS.path}.`,
-        "Set aside: 1 row(s) claimed too many times without a write: A. A write puts a row back in the queue.",
+        "Set aside: 1 row(s) claimed too many times without a write: A. A write that changes a row puts it back in the queue.",
       ])
       expect(empty.data).toMatchObject({ claimed: [], left: 0, set_aside_count: 1, set_aside_keys: ["A"] })
       expect(await fixture.row("A")).toEqual(before)
@@ -167,7 +168,7 @@ describe.skipIf(!sqlConfigured)(portable("work queue: service memory and limit o
       await goRound("A", 1)
       await claim()
       const aside = await release("A")
-      expect(aside.text.split("\n")[1]).toBe(`Note: A is set aside: ${SET_ASIDE}. A write puts it back in the queue.`)
+      expect(aside.text.split("\n")[1]).toBe(`Note: A is set aside: ${SET_ASIDE}. A write that changes a row puts it back in the queue.`)
       expect(aside.data).toMatchObject({ unwritten_claims: 3, set_aside: SET_ASIDE })
 
       await queue({ B: { unwritten_claims: 2 } })
@@ -186,7 +187,7 @@ describe.skipIf(!sqlConfigured)(portable("work queue: service memory and limit o
       expect(output.data).toMatchObject({ claimed: [{ key: "Libre" }], left: 0, set_aside_count: 13, set_aside_keys: first })
       expect(output.text.split("\n").slice(-2)).toEqual([
         "Left in the queue: 0 row(s) to process.",
-        `Set aside: 13 row(s) claimed too many times without a write: ${first.join(", ")}, … and 3 more. A write puts a row back in the queue.`,
+        `Set aside: 13 row(s) claimed too many times without a write: ${first.join(", ")}, … and 3 more. A write that changes a row puts it back in the queue.`,
       ])
     })
   })
@@ -223,6 +224,21 @@ describe.skipIf(!sqlConfigured)(portable("work queue: service memory and limit o
       await call(tableImport, { csv: "entreprise;statut\nA;à traiter" })
       expect(await fixture.row("A")).toEqual(before)
       expect(await served()).toEqual([])
+    })
+
+    it("should count a pass written with its time, not the same date written again", async () => {
+      const pass = (value: string) => write("A", { notes: { value, comment: "Passage de veille" } })
+      await queue({ A: {} })
+      await pass("2027-01-01")
+      await goRound("A", 3)
+      await pass("2027-01-01")
+      expect(await fixture.row("A")).toMatchObject({ unwritten_claims: 3 })
+      expect(await served()).toEqual([])
+      await pass("2027-01-01 14:00")
+      expect(await fixture.row("A")).toMatchObject({ unwritten_claims: 0 })
+      await goRound("A", 1)
+      await pass("2027-01-01 18:00")
+      expect(await fixture.row("A")).toMatchObject({ unwritten_claims: 0 })
     })
 
     it("should reset the count by an import that changes the row and by a decision of the review, the date kept", async () => {
@@ -333,6 +349,11 @@ describe.skipIf(!sqlConfigured)(portable("work queue: service memory and limit o
   })
 
   describe("a limit declared by a table", () => {
+    const parsed = (meta: unknown) => {
+      const read = parseTableHeader(meta)
+      if (!("header" in read)) throw new Error("the stored header was not read")
+      return read.header
+    }
     const declared = (limit: number) => ({ ...PROSPECTS_HEADER, lifecycle: { ...PROSPECTS_HEADER.lifecycle, max_unwritten_claims: limit } })
 
     it("should read a stored header that carries it, from 1 to 20, without using it nor naming it", async () => {
@@ -345,6 +366,19 @@ describe.skipIf(!sqlConfigured)(portable("work queue: service memory and limit o
         expect(schema.text).toContain("A row is set aside after 3 claim(s) without a write, until a write.")
         expect(JSON.stringify(schema)).not.toContain("max_unwritten_claims")
         expect(keysOf(await claim())).toEqual(["A"])
+      } finally {
+        await seed.admin`update platform.nodes set meta = ${seed.admin.json(PROSPECTS_HEADER)} where id = ${table}`
+      }
+    })
+
+    it("should leave it out of an exported tree, which this version imports again", async () => {
+      const table = ref.nodeId(PROSPECTS.path)
+      await seed.admin`update platform.nodes set meta = ${seed.admin.json(declared(5))} where id = ${table}`
+      try {
+        const { pivot } = await collectTree(await clientOf(ref, CLAIRE), CLAIRE, [PROSPECTS.path], { store: null })
+        expect(pivot.nodes[0].table?.header).toEqual(parsed(PROSPECTS_HEADER))
+        const plan = await importPlan("json", new TextEncoder().encode(JSON.stringify(pivot)), "suivi.json")
+        expect(plan.nodes).toHaveLength(1)
       } finally {
         await seed.admin`update platform.nodes set meta = ${seed.admin.json(PROSPECTS_HEADER)} where id = ${table}`
       }

@@ -70,7 +70,7 @@ async function release(context: FunctionContext, row: StoredRow, change: { colum
 
 /** La note d'une ligne rendue au premier état sans rien d'écrit depuis une réservation au moins (AC25, N13) : elle revient, ou elle est mise de côté. */
 function unwrittenNote(key: string, state: string, row: StoredRow, setAside: string | null): string[] {
-  if (setAside !== null) return [`Note: ${key} is set aside: ${setAside}. A write puts it back in the queue.`]
+  if (setAside !== null) return [`Note: ${key} is set aside: ${setAside}. A write that changes a row puts it back in the queue.`]
   if (row.unwritten_claims === 0) return []
   return [`Note: ${key} goes back to « ${state} » after ${unwrittenText(row.unwritten_claims)}. Release it to another state if you are done with it.`]
 }
@@ -112,7 +112,7 @@ export const tableRelease = defineFunction({
   class: "write",
   origin: "paquet",
   description:
-    "Frees a row you claimed with table.claim and sets its next state (default: the first state of the work queue). Use it when you are done with a claimed row, with the same worker name; the working state is set only by table.claim, and the decisions of a review only by a person, unless the table lets assistants decide (table.schema says it). A release is not a write. A row claimed three times with nothing written to it is set aside, and the table says so. If you regularly go over the same rows, write the date of your pass in the row.",
+    "Frees a row you claimed with table.claim and sets its next state (default: the first state of the work queue). Use it when you are done with a claimed row, with the same worker name; the working state is set only by table.claim, and the decisions of a review only by a person, unless the table lets assistants decide (table.schema says it). A release is not a write. A row claimed three times with nothing written to it is set aside, and the table says so. If you regularly go over the same rows, write the date and time of your pass in the row: writing the same value again is not a write.",
   schema: tableReleaseArgsSchema,
   examples: [{ table: "ventes/suivi_prospects", key: "Mairie de Valbrune", worker: "claude-claire", state: "à revoir" }],
   refusals: [

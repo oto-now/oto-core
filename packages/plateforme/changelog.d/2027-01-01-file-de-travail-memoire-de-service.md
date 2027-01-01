@@ -1,5 +1,5 @@
 ### Assistants
-- Une ligne prise trois fois sans rien y écrire est mise de côté, et le tableau le dit. Si vous repassez régulièrement sur les mêmes lignes, faites écrire à l'assistant la date de son passage.
+- A row claimed three times with nothing written to it is set aside, and the table says so. If you regularly go over the same rows, have the assistant write the date and time of its pass: writing the same value again is not a write.
 - `table.claim` serves the rows served least recently first, a new row ranking by its creation; a row whose lease expired no longer comes first.
 - `table.claim` counts and names the rows set aside; `table.rows` and `table.release` return `unwritten_claims` and `set_aside`.
 ### Hosts
