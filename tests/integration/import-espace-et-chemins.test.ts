@@ -8,6 +8,7 @@ import { strToU8 } from "fflate"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import { resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { formatResult } from "../../packages/plateforme/mcp/result"
+import { tableWriteArgsSchema } from "../../packages/plateforme/schemas/table-write"
 import { treeImportArgsSchema } from "../../packages/plateforme/schemas/tree-transfer"
 import { nodeLevel } from "../../packages/plateforme/server/access"
 import { findNode } from "../../packages/plateforme/server/nodes/lookup"
@@ -17,6 +18,7 @@ import { importPlan } from "../../packages/plateforme/server/transfer/formats"
 import { nodeImportTree, setTreeFetchDeps } from "../../packages/plateforme/server/transfer/functions"
 import { runImport } from "../../packages/plateforme/server/transfer/import"
 import { nodeTree } from "../../packages/plateforme/server/transfer/inspect"
+import { tableWrite } from "../../packages/plateforme/server/tables/write"
 import type { SourceAnswer } from "../../packages/plateforme/server/uploads-fetch"
 import { hex } from "../helpers/plateforme"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
@@ -208,12 +210,82 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     for (const output of [await relaunch({ check_only: true }), await relaunch({})]) {
       expect(output.data?.incomplete).toEqual([{ path: `${shared}/coupe`, present, wanted: 120 }])
       expect(output.text).toContain(`${shared}/coupe: ${present} of the 120 rows of the source.`)
-      expect(output.text).toContain('collision "overwrite"')
+      expect(output.text).toContain('collision "complete"')
     }
     expect(await headerOf(`${shared}/coupe`)).toMatchObject({ header: { closed: false } })
     const done = await relaunch({ collision: "overwrite" })
     expect([done.data?.incomplete, done.data?.refused, await rowsOf(`${shared}/coupe`)]).toEqual([[], [], 120])
     expect((await relaunch({})).data).toMatchObject({ incomplete: [], skipped: [{ path: `${shared}/coupe`, reason: "already there, with content" }] })
+  })
+
+  it("should add only the missing rows with complete, over several calls, and leave every row and page already there", async () => {
+    // Un tableau coupé à 50 lignes sur 230, dont une changée depuis, et une page retouchée : `continue_from` est perdu.
+    const at = `${shared}/complet`
+    const pivot = (count: number, closed: boolean) => {
+      const table = tableau("complet/lignes", count).nodes[0]
+      return { ...pivotOf([{ path: "complet", text: "Le texte de la source." }]), nodes: [...pivotOf([{ path: "complet", text: "Le texte de la source." }]).nodes, { ...table, table: { ...table.table, header: { ...table.table.header, closed } } }] }
+    }
+    const importing = async (count: number, closed: boolean, more: Record<string, unknown> = {}) => {
+      source = JSON.stringify(pivot(count, closed))
+      return nodeImportTree.run(context(), treeImportArgsSchema.parse({ source_url: "https://exemple.test/arbre.json", parent: shared, ...more }) as never)
+    }
+    await importing(50, false)
+    await tableWrite.run(context(), tableWriteArgsSchema.parse({ table: `${at}/lignes`, rows: [{ key: "L3", set: { rang: 999 } }] }) as never)
+    const page = await findNode(ada.db, ada.identity, at)
+    await write({ path: at, base_revision: page?.node.revision, ops: [{ op: "set_markdown", text: "Retouché depuis." }] })
+    const revision = (await findNode(ada.db, ada.identity, at))?.node.revision
+
+    const skipped = await importing(230, true)
+    expect([skipped.data?.incomplete, await rowsOf(`${at}/lignes`)]).toEqual([[{ path: `${at}/lignes`, present: 50, wanted: 230 }], 50])
+    expect(skipped.text).toContain('collision "complete"')
+    const blank = await importing(230, true, { collision: "complete", check_only: true })
+    expect([blank.data?.updated, blank.data?.incomplete, await rowsOf(`${at}/lignes`)]).toEqual([[`${at}/lignes`], [], 50])
+
+    let clock = 0
+    let next: string | null | undefined
+    const counts: number[] = []
+    const plan = await planOf(pivot(230, true))
+    do {
+      next = (await runImport(context(), plan, { source_url: "https://exemple.test/x", parent: shared, source: "x", collision: "complete", ...(next ? { continue_from: next } : {}) }, () => (clock += 30_000))).next
+      counts.push(await rowsOf(`${at}/lignes`))
+    } while (next && counts.length < 30)
+    expect(counts.filter((count) => count > 50 && count < 230).length).toBeGreaterThan(0)
+    expect(counts.at(-1)).toBe(230)
+    const [changed] = await fx.admin`select b.data from platform.blocks b join platform.nodes n on n.id = b.node_id where n.org_id = ${o.org.id} and n.path = ${`${at}/lignes`} and b.key = 'L3' and b.state = 'published'`
+    expect(changed.data).toMatchObject({ rang: 999 })
+    expect(await headerOf(`${at}/lignes`)).toMatchObject({ header: { closed: true } })
+    expect((await findNode(ada.db, ada.identity, at))?.node.revision).toBe(revision)
+    expect((await importing(230, true, { collision: "complete" })).data).toMatchObject({ updated: [], incomplete: [], refused: [] })
+  })
+
+  it("should know again the rows of a table whose key is a number, however the source writes it", async () => {
+    const numbered = (keys: (string | number)[]) => {
+      const table = { header: { columns: [{ name: "numero", type: "number" }, { name: "rang", type: "number" }], key: "numero" }, rows: keys.map((key, rang) => ({ key, set: { rang } })) }
+      return { ...pivotOf([{ path: "numeros" }]), nodes: [{ path: "numeros", kind: "table", title: "Numéros", summary: "Un tableau inventé.", table }] }
+    }
+    const again = async (keys: (string | number)[], more: Record<string, unknown> = {}) => {
+      source = JSON.stringify(numbered(keys))
+      return (await nodeImportTree.run(context(), treeImportArgsSchema.parse({ source_url: "https://exemple.test/arbre.json", parent: shared, ...more }) as never)).data
+    }
+    expect(await again([1, 2])).toMatchObject({ refused: [] })
+    expect(await again(["1.0", 2])).toMatchObject({ refused: [], incomplete: [] })
+    expect(await again([1, "2", 3])).toMatchObject({ incomplete: [{ path: `${shared}/numeros`, present: 2, wanted: 3 }] })
+    expect(await again([1, "2", 3], { collision: "complete" })).toMatchObject({ refused: [], incomplete: [] })
+    expect(await rowsOf(`${shared}/numeros`)).toBe(3)
+  })
+
+  it("should say again, at every import, the rows the table refused", async () => {
+    const pivot = tableau("refus", 3)
+    Object.assign(pivot.nodes[0].table.rows[1].set, { rang: "pas un nombre" })
+    const refused = [{ path: `${shared}/refus (row L1)`, reason: expect.any(String) }]
+    const again = async (more: Record<string, unknown> = {}) => {
+      source = JSON.stringify(pivot)
+      return (await nodeImportTree.run(context(), treeImportArgsSchema.parse({ source_url: "https://exemple.test/arbre.json", parent: shared, ...more }) as never)).data
+    }
+    expect(await again()).toMatchObject({ refused, incomplete: [] })
+    expect(await again()).toMatchObject({ refused: [], incomplete: [{ path: `${shared}/refus`, present: 2, wanted: 3 }] })
+    expect(await again({ collision: "complete" })).toMatchObject({ refused, incomplete: [] })
+    expect(await rowsOf(`${shared}/refus`)).toBe(2)
   })
 
   it("should tell before the import what a table of more than 5 000 rows will not do", async () => {

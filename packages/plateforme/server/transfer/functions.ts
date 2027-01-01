@@ -35,6 +35,12 @@ function section(title: string, items: readonly string[]): string[] {
   return items.length === 0 ? [] : [`${title} (${items.length}):`, ...reportLines(items).map((item) => `- ${item}`)]
 }
 
+/** Les listes que les données coupent aussi, avec leur longueur entière ; rien quand elles tiennent. */
+function cutLists(data: Record<string, unknown>): string[] {
+  const cut = Object.entries((data.cut as Record<string, number> | undefined) ?? {})
+  return cut.length === 0 ? [] : [`Lists cut in the data of this answer too (whole length): ${cut.map(([name, length]) => `${name} ${length}`).join(", ")}.`]
+}
+
 /** Dite à chaque export, sans nombre : elle ne montre pas si une page exportée en cite une. */
 const SOURCES_LEFT = "Sources you cannot read do not travel."
 
@@ -77,15 +83,17 @@ async function runExport(context: FunctionContext, args: { paths: string[]; form
     bytes: bytes.byteLength,
     expires_in_seconds: TREE_EXPORT_URL_SECONDS,
     roots: pivot.roots,
-    orphans: report.orphans,
-    skipped: report.skipped,
     unreadable: report.unreadable,
     files: pivot.files?.length ?? 0,
-    files_left: report.files,
   }
   // Au-delà du plafond, la porte omettrait toutes les données, l'adresse comprise.
-  const data = fittedData(fixed, [["sources_not_carried", report.sources]])
-  return { text: exportText(url, pivot, format, report), data, next: ["node.import_tree"] }
+  const data = fittedData(fixed, [
+    ["skipped", report.skipped],
+    ["files_left", report.files],
+    ["sources_not_carried", report.sources],
+    ["orphans", report.orphans],
+  ])
+  return { text: [exportText(url, pivot, format, report), ...cutLists(data)].join("\n"), data, next: ["node.import_tree"] }
 }
 
 export const nodeExportTree = defineFunction({
@@ -176,9 +184,7 @@ function checkText(run: Awaited<ReturnType<typeof runImport>>, args: TreeImportA
 
 /** Où relire la suite des listes que la réponse a coupées ; les identifiants par `node.tree`, page par page. */
 function cutLines(data: Record<string, unknown>, roots: readonly string[]): string[] {
-  const cut = Object.entries((data.cut as Record<string, number> | undefined) ?? {})
-  if (cut.length === 0) return []
-  return [`Lists cut in the data of this answer too (whole length): ${cut.map(([name, length]) => `${name} ${length}`).join(", ")}. node.tree on ${roots.join(", ")} lists every node with its id, page by page.`]
+  return cutLists(data).map((line) => `${line} node.tree on ${roots.join(", ")} lists every node with its id, page by page.`)
 }
 
 function importText(run: Awaited<ReturnType<typeof runImport>>, args: TreeImportArgs, checked: { problems: readonly string[]; notes: readonly string[] }, source: Tally): string {
@@ -277,7 +283,7 @@ export const nodeImportTree = defineFunction({
   class: "write",
   origin: "paquet",
   description:
-    "Imports a tree under an existing page, from an https address the platform downloads itself: the address node.export_tree gave on another Oto platform (json, faithful: blocks, table headers, rows and proofs, attached files), or a .zip (folders become parent pages, .md files pages, .csv files tables; a folder's page is <folder>.md next to it or <folder>/index.md), a single .md (one page) or a single .csv (one table, columns inferred); or the address of a file attached to a page of this platform, as read gives it. Links between imported pages follow their new paths, and so do their sources (the sources: key of a .md front matter; an entry that cannot be a source here is left out and counted). A path already taken: skip (default) keeps it unless it is empty, overwrite updates it (same kind), suffix puts the imported root next to it. Use it after node.export_tree, or to bring a folder of markdown files; for a file on the person's disk, attach it to a page first (on screen, or upload.link kind file), then pass the address of that file. A long import answers continue_from: call again with it. Under the shared space, what it creates goes to your private space unless space says everyone; the answer says who sees the tree. check_only: true first, on a large tree: it writes nothing and tells who would see it, the paths too long, the paths taken, and what the source holds, to compare with node.count afterwards. In French: importer, restaurer, greffer une arborescence.",
+    "Imports a tree under an existing page, from an https address the platform downloads itself: the address node.export_tree gave on another Oto platform (json, faithful: blocks, table headers, rows and proofs, attached files), or a .zip (folders become parent pages, .md files pages, .csv files tables; a folder's page is <folder>.md next to it or <folder>/index.md), a single .md (one page) or a single .csv (one table, columns inferred); or the address of a file attached to a page of this platform, as read gives it. Links between imported pages follow their new paths, and so do their sources (the sources: key of a .md front matter; an entry that cannot be a source here is left out and counted). A path already taken: skip (default) keeps it unless it is empty, complete does the same and adds the rows a table already there lacks, overwrite updates it (same kind), suffix puts the imported root next to it. Use it after node.export_tree, or to bring a folder of markdown files; for a file on the person's disk, attach it to a page first (on screen, or upload.link kind file), then pass the address of that file. A long import answers continue_from: call again with it; if it is lost, call again with collision complete. Under the shared space, what it creates goes to your private space unless space says everyone; the answer says who sees the tree. check_only: true first, on a large tree: it writes nothing and tells who would see it, the paths too long, the paths taken, and what the source holds, to compare with node.count afterwards. In French: importer, restaurer, greffer une arborescence.",
   schema: treeImportArgsSchema,
   examples: [
     { source_url: "https://storage.example.com/exports/sav.json?X-Amz-Signature=…", parent: "csm_sav" },

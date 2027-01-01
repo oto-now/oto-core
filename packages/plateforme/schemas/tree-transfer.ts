@@ -32,7 +32,7 @@ export const TREE_IMPORT_FORMATS = ["auto", "json", "zip", "md", "csv"] as const
 export type TreeImportFormat = (typeof TREE_IMPORT_FORMATS)[number]
 
 /** Ce que fait l'import d'un chemin déjà pris à la destination. */
-export const TREE_COLLISIONS = ["overwrite", "skip", "suffix"] as const
+export const TREE_COLLISIONS = ["overwrite", "skip", "complete", "suffix"] as const
 export type TreeCollision = (typeof TREE_COLLISIONS)[number]
 
 export const treeExportArgsSchema = z.strictObject({
@@ -64,7 +64,7 @@ export const treeImportArgsSchema = z.strictObject({
   collision: z
     .enum(TREE_COLLISIONS)
     .optional()
-    .describe("A path already taken: overwrite updates it (same kind only), skip leaves it as it is, suffix creates the node next to it (_2, _3…) (default skip, which also resumes an interrupted import)."),
+    .describe("A path already taken: overwrite updates it (same kind only), skip leaves it as it is unless it is empty, complete does the same and adds to a table already there the rows of the source it lacks, suffix creates the node next to it (_2, _3…) (default skip). An import that was cut goes on with continue_from; without it, use complete."),
   format: z.enum(TREE_IMPORT_FORMATS).optional().describe("The format of the source, when its address does not say it (default auto)."),
   continue_from: z
     .string()

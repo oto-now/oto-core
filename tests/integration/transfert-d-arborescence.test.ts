@@ -9,6 +9,7 @@ import { strToU8, zipSync } from "fflate"
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest"
 import { resolveIdentity, type Identity, type PlatformDb } from "@otomata_tech/oto_platform/server"
 import { treeExportArgsSchema, treeImportArgsSchema, treePivotSchema } from "../../packages/plateforme/schemas/tree-transfer"
+import { formatResult } from "../../packages/plateforme/mcp/result"
 import { tableWriteArgsSchema } from "../../packages/plateforme/schemas/table-write"
 import { FILES_ROUTE } from "../../packages/plateforme/schemas/files"
 import { memoryFileStore, type MemoryFileStore } from "../../packages/plateforme/server/files/memory"
@@ -122,6 +123,17 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     const output = await exportTree({ paths: [root] })
     return String(output.data?.url)
   }
+
+  it("should keep the address and the counts of an export in its data when its lists are long", async () => {
+    const at = `liens_${hex(3)}`
+    const links = Array.from({ length: 250 }, (_, rank) => `[[ailleurs/${"x".repeat(50)}/page_${rank}]]`)
+    await write({ path: at, kind: "page", title: at, summary: "Des liens hors de l'export.", ops: [{ op: "set_markdown", text: links.join("\n\n") }] })
+    const output = await exportTree({ paths: [at] })
+    const served = formatResult(output, () => false).structuredContent as Record<string, unknown>
+    expect(served).toMatchObject({ url: output.data?.url, nodes: 1, unreadable: 0, files: 0, cut: { orphans: 250 } })
+    expect((served.orphans as unknown[]).length).toBeGreaterThan(0)
+    expect(output.text).toContain("Lists cut in the data of this answer too (whole length): orphans 250.")
+  })
 
   it("should export the readable tree as a valid pivot, its table with header, rows and proofs, and list the links outside it", async () => {
     const output = await exportTree({ paths: [root] })
