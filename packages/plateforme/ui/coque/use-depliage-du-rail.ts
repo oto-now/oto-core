@@ -3,15 +3,12 @@
 // Les branches ouvertes de l'arbre du rail (E05-S10, partie b, AC-b2) : un clic sur un nœud qui a des
 // sous-nœuds l'ouvre (sa page) ET le déplie ; les ancêtres de la page ouverte se déplient à chaque
 // navigation, d'où qu'elle vienne (fil, palette, lien dans un bloc) ; la bascule garde son geste. Sans lui,
-// une branche ne se dépliait qu'au montage du rail (`defaultExpanded`), jamais au clic sur son nom.
-import { createContext, useCallback, useContext, useState } from "react"
-
-/** Les chemins des ancêtres d'un chemin : `a/b/c` → `a`, `a/b`. */
-function ancetres(chemin: string | null): string[] {
-  if (!chemin) return []
-  const segments = chemin.split("/")
-  return segments.slice(0, -1).map((_segment, rang) => segments.slice(0, rang + 1).join("/"))
-}
+// une branche ne se dépliait qu'au montage du rail (`defaultExpanded`), jamais au clic sur son nom. Une branche
+// repliée à la main le reste jusqu'à l'ouverture d'une autre page : ni un renommage ni l'arbre relu ne la rouvrent.
+// Tenues par l'identifiant du contenu, que son chemin suive son titre ou un déplacement.
+import { createContext, useCallback, useContext, useMemo, useState } from "react"
+import type { TreeNode } from "../../schemas"
+import { aplatir } from "./freres"
 
 /** Le chemin d'un nœud dans une adresse de l'hôte, sous le préfixe de ses pages ; `null` hors de l'arbre. */
 function cheminDans(adresse: string, prefixe: string): string | null {
@@ -21,7 +18,7 @@ function cheminDans(adresse: string, prefixe: string): string | null {
 }
 
 export type DepliageDuRail = {
-  /** Les branches ouvertes, par chemin. */
+  /** Les chemins des branches ouvertes, dans l'arbre montré. */
   ouverts: ReadonlySet<string>
   /** La bascule d'une branche (son chevron). */
   basculer: (chemin: string, ouvert: boolean) => void
@@ -29,29 +26,43 @@ export type DepliageDuRail = {
   deplier: (adresse: string) => void
 }
 
-export function useDepliageDuRail(adresseCourante: string, prefixe: string): DepliageDuRail {
-  const courant = cheminDans(adresseCourante, prefixe)
-  const [ouverts, setOuverts] = useState<ReadonlySet<string>>(() => new Set(ancetres(courant)))
-  const [vu, setVu] = useState(courant)
-  // Une navigation : les ancêtres de la page ouverte se déplient, ce qui était ouvert le reste.
-  if (vu !== courant) {
-    setVu(courant)
-    setOuverts((avant) => new Set([...avant, ...ancetres(courant)]))
+type Lecture = {
+  /** L'adresse de l'hôte, qui ne change qu'à une navigation. */
+  page: string
+  /** Les chemins des lignes au-dessus de celle de la page ouverte, dans l'arbre montré ; aucune quand il ne la montre pas. */
+  ancetres: readonly string[]
+  arbre: readonly TreeNode[]
+  prefixe: string
+}
+
+export function useDepliageDuRail({ page, ancetres, arbre, prefixe }: Lecture): DepliageDuRail {
+  const noeuds = useMemo(() => aplatir(arbre), [arbre])
+  const idParChemin = useMemo(() => new Map(noeuds.map((noeud) => [noeud.path, noeud.id])), [noeuds])
+  const idsDesAncetres = ancetres.flatMap((chemin) => idParChemin.get(chemin) ?? [])
+  // Par identifiant : vrai, la branche est ouverte ; faux, repliée à la main depuis que cette page est ouverte.
+  const [plis, setPlis] = useState<ReadonlyMap<string, boolean>>(() => new Map(idsDesAncetres.map((id) => [id, true])))
+  const cle = idsDesAncetres.join(" ")
+  const [vu, setVu] = useState({ page, cle })
+  // Une navigation, ou un arbre qui place autrement la page : ses ancêtres se déplient, ce qui était ouvert le reste.
+  if (vu.page !== page || vu.cle !== cle) {
+    const gardes = [...plis].filter(([, ouvert]) => ouvert || vu.page === page)
+    setVu({ page, cle })
+    setPlis(new Map([...idsDesAncetres.map((id) => [id, true] as const), ...gardes]))
   }
-  const basculer = useCallback((chemin: string, ouvert: boolean) => {
-    setOuverts((avant) => {
-      const suivants = new Set(avant)
-      if (ouvert) suivants.add(chemin)
-      else suivants.delete(chemin)
-      return suivants
-    })
-  }, [])
+  const ouverts = useMemo(() => new Set(noeuds.filter((noeud) => plis.get(noeud.id)).map((noeud) => noeud.path)), [noeuds, plis])
+  const basculer = useCallback(
+    (chemin: string, ouvert: boolean) => {
+      const id = idParChemin.get(chemin)
+      if (id !== undefined) setPlis((avant) => (avant.get(id) === ouvert ? avant : new Map(avant).set(id, ouvert)))
+    },
+    [idParChemin],
+  )
   const deplier = useCallback(
     (adresse: string) => {
       const chemin = cheminDans(adresse, prefixe)
-      if (chemin) setOuverts((avant) => (avant.has(chemin) ? avant : new Set([...avant, chemin])))
+      if (chemin) basculer(chemin, true)
     },
-    [prefixe],
+    [prefixe, basculer],
   )
   return { ouverts, basculer, deplier }
 }
