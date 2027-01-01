@@ -16,7 +16,7 @@ Avant, déplacer une base d'une organisation à l'autre passait par l'assistant,
 - Objectif : copier un ou plusieurs sous-arbres d'une plateforme Oto vers une autre, fidèlement (blocs, fichiers joints, en-têtes et lignes des tableaux, preuves, statuts des procédures), sous les droits de la personne de chaque côté.
 - Objectif : importer aussi ce qu'une personne a sous la main : un dossier de `.md` et de `.csv` zippé, un `.md` seul, un CSV seul.
 - Objectif : un import interrompu se reprend sans doublon ni stockage de reprise.
-- Hors objectif : les fichiers joints d'un export ZIP (leur mention seule) ; l'historique des versions, les brouillons, les droits, les alias, les partages publics et les commentaires (la description de l'export et chacune de ses réponses nomment les commentaires, les liens de partage, les règles d'accès et l'historique) ; une synchronisation continue entre deux plateformes ; un outil MCP de plus (ADR-002 : tout passe par `call`).
+- Hors objectif : les fichiers joints d'un export ZIP (leur mention seule) ; l'historique des versions, les brouillons, les droits, les alias, les partages publics et les commentaires (la description de l'export et chacune de ses réponses nomment les brouillons, les commentaires, les liens de partage, les règles d'accès et l'historique) ; une synchronisation continue entre deux plateformes ; un outil MCP de plus (ADR-002 : tout passe par `call`).
 
 ## Conception
 

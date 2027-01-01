@@ -39,10 +39,10 @@ function section(title: string, items: readonly string[]): string[] {
 const SOURCES_LEFT = "Sources you cannot read do not travel."
 
 /**
- * Dite à chaque export, et dans la description de `node.export_tree` : ce que `collectTree` ne lit pas. « Comment threads »,
+ * Dite à chaque export, et dans la description de `node.export_tree` : ce que `collectTree` ne lit pas. « comment threads »,
  * pas « comments » : le commentaire qui prouve la valeur d'une cellule voyage.
  */
-const NOT_IN_FILE = "Comment threads, share links, access rules and history are not in the file."
+const NOT_IN_FILE = "Unpublished drafts, comment threads, share links, access rules and history are not in the file."
 
 /** Dite quand le fichier porte des sources : une plateforme qui ne lit pas cette version refuse le fichier. */
 const CARRIES_SOURCES = `This file carries sources (version ${TREE_FORMAT_VERSION_SOURCES} of the format): the platform that imports it must read that version.`
