@@ -1,11 +1,11 @@
 # Tableaux
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-12-31
+- **Dernière révision** : 2027-01-01
 
 ## Résumé
 
-Un tableau est un nœud `table` dont l'en-tête typé vit dans `nodes.meta` et dont chaque ligne est un bloc `row` publié, à clé unique. Les assistants le lisent et l'écrivent par les fonctions `table.*` derrière `call`, les écrans par la grille ; un CSV s'importe en tableau et s'exporte, sans que le CSV soit un type de contenu. La réservation des lignes, la preuve et la revue sont dans [file de travail et revue](file-de-travail-et-revue.md).
+Un tableau est un nœud `table` dont l'en-tête typé vit dans `nodes.meta` et dont chaque ligne est un bloc `row` publié, à clé unique. Les assistants le lisent et l'écrivent par les fonctions `table.*` derrière `call`, les écrans par la grille ; un CSV s'importe en tableau et s'exporte, sans que le CSV soit un type de contenu. La réservation des lignes, la preuve et la revue sont dans [file de travail et revue](file-de-travail-et-revue.md) ; ce que la file retient d'une ligne servie, et le plafond de ses reprises sans écriture, sont conçus ici.
 
 ## Contexte
 
@@ -16,6 +16,7 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 - Une ligne lue a la forme d'une ligne écrite ; chaque cellule dit d'où vient sa valeur.
 - Un assistant n'écrase jamais une ligne sans le savoir, et ne détruit rien sans que le compte rendu le nomme.
 - Un CSV entre en un geste, à l'écran comme par un assistant, et ressort tel qu'il se relit.
+- Une file sert ses lignes à tour de rôle ; une ligne reprise sans écriture s'arrête au plafond, avec son motif, sans perdre une valeur.
 - Hors objectif : l'historique des valeurs d'une cellule (une table de versions de lignes, plus tard) ; une clé auto-incrémentée (FB-0001 : `create_only` seul, D132) ; l'import de fichiers Excel (`.xlsx`) : un CSV exporté d'Excel suffit ; l'export en flux (plus tard).
 
 ## Conception
@@ -61,11 +62,164 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 - E07-S02 N15 : le compte rendu nomme chaque valeur détruite : écrasée (avant → après), vidée (ancienne valeur), remplacée par `verified_empty` (ancienne valeur).
 - E07-S02 N20 : chaque fonction `table.*` rend dans son `FunctionOutput` le `teamId` de l'équipe propriétaire effective du tableau résolu, alias compris, que `call` journalise.
 
+### Dates et instants
+
+Les lots 1 et 2 sont dans le code, les lots 3 et 4 sont conçus (« Lots », plus bas). **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. Le rangement est en ISO, l'affichage à part : l'écran montre « septembre 2026 », sans jour inventé.
+
+**Formes lues**, liste fermée. **Une date à barres ne se lit que dans un CSV** (`table.import`, l'écran, un ZIP) : la personne y apporte son fichier tel quel. `table.write`, une clé donnée à une fonction et un filtre ne lisent que les formes ISO ; l'assistant, qui voit la source, sait si elle met le jour ou le mois d'abord, le service non.
+
+| Écrit | Rangé en `date` | Rangé en `datetime` |
+|---|---|---|
+| `2026` (texte), `2026-09`, `2026-09-24` | tel quel | tel quel |
+| `09/2026`, `04/09/2026` (jour d'abord), CSV seul | `2026-09`, `2026-09-04` | de même |
+| `2026-09-24T14:30+02:00`, `2026-09-24 14:30:00+02`, et en CSV `24/09/2026 14:30 +0200` | refus 1 | `2026-09-24T12:30:00.000Z` |
+| `2026-09-24T14:30`, et en CSV `24/09/2026 14:30` | refus 1 | refus 2, sauf `time_zone` |
+| `46289`, `1790253000`, nombre ou texte | refus 3 | refus 3 |
+| `09/24/2026`, `24/09/26`, `4/9/2026` ; hors CSV, toute date à barres | refus 4 | refus 5 |
+
+1. `a date column holds no time: write 2026-09-24, or use a datetime column (not "2026-09-24T14:30").`
+2. `a time needs its time zone: write 2026-09-24T14:30:00+02:00, or pass time_zone, e.g. "Europe/Paris" (not "2026-09-24T14:30").`
+3. `a number is not read as a date: write 2026-09-24 (not 46289).`
+4. `expected a date, e.g. 2026-09-24, or 2026-09 or 2026 if that is all you know (not "09/24/2026").` En CSV, après `2026-09-24` : `or 24/09/2026 (day first)`.
+5. `expected a date and time, e.g. 2026-09-24T14:30:00+02:00, or 2026-09-24, 2026-09 or 2026 if that is all you know (not "24/09/26").`
+
+Ambigus : un nombre (`46289` est 2026 ou 2030 selon le tableur), un siècle omis, `4/9/2026` (aussi l'écriture américaine), une heure sans fuseau. Jour d'abord est une règle (HN-E10S01-9), et la réponse la dit : « Read day first: 2 value(s), e.g. 04/09/2026 → 2026-09-04. » L'écran le dit avant l'envoi.
+
+**Le texte rangé l'emporte.** Aucune valeur rangée n'est convertie ni devinée. Une cellule ou une clé envoyée identique au texte rangé désigne ce qui est rangé, même hors type ; la lecture ne vient qu'ensuite. Un export réimporté dans son tableau ne change donc aucune date et ne crée aucune ligne.
+
+- Partout où une fonction prend une clé (`table.write`, `table.delete_rows`, `table.release`, la revue), le texte rangé désigne sa ligne. Le droit se décide d'abord, puis les lignes se lisent, puis la forme se contrôle : une ligne de clé `24/09/2026` s'écrit, se libère, se décide et se supprime.
+- Dans un CSV, deux clés qui se lisent au même jour (`24/09/2026` et `2026-09-24`) sont un doublon, refusé avant toute lecture de lignes, comme aujourd'hui. Dans `table.write`, ce sont deux textes, donc deux lignes : rien ne se fusionne.
+- L'écran garde son contrôle du fichier entier avant l'envoi. Il ne connaît pas les textes rangés : une date illisible ou deux clés du même jour y arrêtent le fichier, même rangées ainsi ; corriger d'abord la ligne.
+- Un instant rangé avec un décalage se compare comme son instant ; rien à normaliser.
+- Un texte hors type (`04/09/2026`) se montre tel quel, répond à `ne` et `not_empty`, se trie après les dates. Qui a l'écriture le corrige par `set` ; une clé ne se renomme pas : créer la ligne juste, puis supprimer l'ancienne.
+
+**Fuseau.** Une valeur garde le sien ; sinon seul l'appel le fixe, par `time_zone` (nom IANA) de `table.write` ou `table.import`, et la réponse le dit : « Read in Europe/Paris: 3 value(s). » Un nom IANA seulement : un décalage ou une abréviation hors IANA (`BST`, `IST`, que plusieurs pays écrivent) refuse l'appel. Sans `time_zone`, refus 2 ; un filtre, un ZIP, l'arborescence et le dépôt par lien ne le prennent pas, et leur refus ne le propose pas. L'import à l'écran envoie `Europe/Paris` et annonce « Heures sans fuseau : lues à l'heure de Paris ». Dans un tableau existant, il ajoute de corriger d'abord un fichier qui met le mois d'abord ou dont les heures sont d'un autre fuseau. Au changement d'heure :
+
+- `02:30 happens twice on 2026-10-25 in Europe/Paris: write 2026-10-25T02:30:00+02:00 or 2026-10-25T02:30:00+01:00.`
+- `02:30 does not exist on 2026-03-29 in Europe/Paris: the clock goes from 02:00 to 03:00.`
+
+**Filtres.** Une valeur couvre une durée (un instant, aucune), et **une cellule répond quand tout ce qu'elle peut désigner répond** : `gte`, rien avant le début de la borne ; `lte`, rien après sa fin ; `gt`, tout après ; `lt`, tout avant ; `eq`, `gte` et `lte` ; `in`, un des `eq` ; `ne`, le contraire d'`eq`, vides compris.
+
+| Cellule | face à `2026-09-04` | face à `2026-09` |
+|---|---|---|
+| `2026-09-04` | `eq`, `gte`, `lte` | `eq`, `gte`, `lte` |
+| `2026-09` | `ne` seul | `eq`, `gte`, `lte` |
+| `2026-10` | `gt`, `gte`, `ne` | `gt`, `gte`, `ne` |
+
+**Une cellule incertaine se dit.** `2026-09` n'est ni avant ni après le 4 septembre : compter « avant » puis « après » perdrait la ligne sans bruit. `table.rows`, `table.aggregate` et `table.claim` comptent donc, après les autres clauses, les lignes qu'une borne ne sait pas classer, quand il y en a : « 3 row(s) left out: echeance is not precise enough to compare with 2026-09-04: Mairie de Valbrune, … », dix clés au plus. L'écran le dit au pied.
+
+Face à une heure, un jour, un mois ou une année se lit en UTC, côté cellule comme côté borne, et le tri fait de même : deux formes d'un même instant filtrent donc pareil.
+
+**Tri.** Par le début, en UTC, puis la moins précise d'abord : `2026`, `2026-01-01`, `2026-09`, `2026-09-01`. Décroissant : l'inverse. À égalité, la clé croissante.
+
+**Réécrire.** Deux formes d'un même instant : rien n'est écrit. Deux précisions du même jour : deux valeurs, donc une écriture, nommée au compte rendu ; `2026-09-24` n'est pas minuit.
+
+**CSV.** Chaque cellule se lit seule, formes mêlées admises ; un refus arrête l'appel et cite dix cellules au plus (ligne, colonne, valeur). À la création, une colonne devient `date` si tout s'y lit et qu'un jour au moins y figure, `datetime` avec un instant au moins ; sans fuseau, elle reste un texte, et la réponse de `table.import`, du dépôt par lien ou du ZIP le dit en la nommant, hors la clé, qui ne peut pas être `datetime`. « Convertir en tableau de données » (un tableau simple d'une page) la laisse aussi en texte, sans le dire. Une heure double ou absente n'en fait pas un texte : elle est refusée.
+
+**Ailleurs.**
+
+- **Clé** : en CSV, `24/09/2026` et `2026-09-24` désignent la même ligne, sauf si l'un des deux est rangé tel quel ; `2026-09`, une autre.
+- **Agrégat** : `group_by` réunit deux formes d'un même instant, pas deux précisions.
+- **Écran** : aucune cellule ne s'y modifie ; une heure double ou absente n'y filtre pas, et il le dit.
+- **Archive** : à l'identique. **Arborescence JSON** : des valeurs rangées, donc seules les quatre formes et un instant avec décalage ; `04/09/2026` est refusé et nommé. **ZIP** : des CSV, à leurs règles.
+- **Version précédente** : elle refuse une forme nouvelle, écrite ou transférée (en ZIP, le fichier, ou une colonne neuve en texte) : un mois, une année, ou un jour seul dans une colonne `datetime`. Elle doit la lire avant qu'on l'écrive : lots 3 et 4 dans deux versions servies l'une après l'autre. Un hôte qui saute la première perd ce retour : la note de version du lot 4 le dit. Au retour, le texte rangé l'emporte : la clé `2026-09` désigne encore sa ligne.
+
+**Lots** ; un refus ne propose que ce que son lot lit :
+
+1. Les formes qui donnent une valeur déjà connue, le texte rangé qui l'emporte (toutes les fonctions à clé), un texte hors type montré tel quel, à l'écran et sur la page publique.
+2. `time_zone`, l'annonce à l'écran, le changement d'heure.
+3. Formes nouvelles lues (mois, année, jour seul en `datetime`) : filtres et lignes incertaines, tri, groupes, affichage.
+4. Une version servie plus tard, ces formes écrites.
+
+Les lots 1 et 2 ne rangent aucune forme nouvelle. Les lots 3 et 4 changent ce qu'une cellule peut contenir : décidés par le responsable du dépôt, ils restent à faire.
+
+Peut attendre : `time_zone` dans un filtre ; `2026/09/24`, `24.09.2026`, jusqu'à un fichier réel. Ne se fait pas : un nombre, un mois en lettres, un groupe par mois, un geste qui normalise une colonne (un texte hors type demande un jugement par ligne), un ordre jour et mois qui suit la langue de l'organisation (un fichier ne change pas de sens avec un réglage).
+
 ### Provenance
 
 - H94 : chaque cellule porte sa provenance (`origin`, `by`, `ctx?`, `at`, `comment?`, `link?`, `imported?`, `host?`, `worker?`) ; `host` est la signature du client MCP du `ctx`, `worker` le travailleur du bail (E11-S01) ; une valeur changée perd `comment` et `link`, une valeur identique ne change rien.
 - E07-S02 N21 : la provenance d'une cellule écrite par un assistant est `{ origin, by, ctx, at }`, `ctx` étant le code de la conversation (nul sans code). HN-E11S01-5 : `host` et `worker` se rangent à l'écriture ; `host` est la signature de `ctx.host` telle que rangée.
 - HN-E10S01-22 : la provenance `import` passe par `RowActor.origin` : toute cellule écrite par un import, clé et état d'entrée d'une file compris, porte `origin: "import"` ; le commentaire va aux valeurs posées.
+
+### File de travail : mémoire de service et plafond de reprises
+
+La base, le service et l'écran sont codés ; le plafond propre à un tableau reste à faire (§ Écart avec le code). La réservation elle-même (baux, quota, droits, revue) reste dans [file de travail et revue](file-de-travail-et-revue.md).
+
+**Règles.**
+
+- **Ordre** : un seul rang, la date du dernier service ou, pour une ligne jamais servie, celle de sa création ; la plus ancienne d'abord ; à égalité, `updated_at` puis la clé. Une ligne relâchée revient donc même si des lignes neuves arrivent sans cesse : elles se rangent derrière elle. Une ligne au bail expiré prend son rang, plus la tête. `table.claim` ne prend pas d'ordre explicite.
+- **Mémoire** : chaque réservation pose sa date, l'instant dont part son bail. Relâchement, expiration et écriture la laissent. Aucune fonction ne renouvelle un bail ; un renouvellement, s'il en vient un, ne déplacerait que son échéance.
+- **Compteur** : les réservations depuis la dernière écriture, celle en cours comprise. Une écriture le remet à 0.
+- **Écriture** : ce qui change la ligne par `table.write`, un import ou une décision de revue, un commentaire ou un lien de preuve compris. Une personne qui remet l'état à « à traiter » par `table.write` fait une écriture : le compteur repart à 0. Une valeur identique ne compte pas, ni un relâchement, même vers un autre état, ni la purge d'une colonne retirée.
+- **Plafond** : 3, et il ne se désactive pas : une ligne est servie trois fois sans écriture, pas quatre. Un tableau pourra déclarer le sien par `lifecycle.max_unwritten_claims`, entier de 1 à 20. `lifecycle` se remplace entier : un patch qui omet l'attribut revient à 3.
+- **Plafond en deux versions** : la version N, celle du code, applique 3 à tous les tableaux ; elle lit un en-tête qui porte l'attribut, sans s'en servir, et refuse de l'écrire. La version N+1 permet de le déclarer et l'applique. Revenir de N+1 à N ne demande ainsi de modifier aucun tableau : le plafond y redevient 3, et les réglages de l'écran y marchent. Celui de la revue réécrit le cycle sans l'attribut rangé, qui se perd alors.
+- **Mise de côté** : une ligne que la file servirait (premier état, ou état de travail au bail expiré) et dont le compteur atteint le plafond. `table.claim` la passe ; ses valeurs, son état et sa révision ne changent pas. Une écriture la remet dans la file, à son rang ; aucun bouton ne le fait à sa place. Un nouveau plafond vaut dès l'appel suivant.
+- **Progression** : le plafond n'arrête que les reprises sans écriture. Une ligne écrite à chaque passage revient tant qu'elle répond au filtre et retourne au premier état. Elle en sort par une valeur écrite dans la colonne filtrée, ou par un relâchement vers un autre état. `verified_empty` est une écriture, mais la cellule reste vide pour `empty`.
+
+**En base.** Deux colonnes de `platform.blocks`, à côté du bail, sans reprise de données : au départ, une ligne existante prend le rang de sa création, baux expirés compris.
+
+| Colonne | Type | Lignes existantes et nouvelles |
+|---|---|---|
+| `last_claimed_at` | `timestamptz`, nul admis | nul : jamais servie, son rang est `created_at` |
+| `unwritten_claims` | `integer not null default 0`, `check (unwritten_claims >= 0)` | 0 |
+
+- La mise de côté se calcule (compteur, plafond, état, bail) et ne se range pas : une expiration n'écrit rien en base.
+- Index `idx_blocks_node_id_last_claimed_at` : `(node_id, (coalesce(last_claimed_at, created_at)), updated_at, key)`, sur les lignes `row` publiées. Une seule requête lit les candidats ; état, bail et compteur s'y filtrent. La base range, avec ou sans filtre : le service ne retrie pas, ses dates s'arrêtent à la milliseconde et ses textes suivent un autre ordre.
+- Sur 50 000 lignes, sous les droits d'une personne, le plan suit cet index, sans tri ; sur quelques milliers, la base peut préférer lire la table et trier en mémoire. Les lignes hors file placées devant sont lues puis écartées ; au pire (file vide), toutes le sont.
+- Droits : `update` des deux colonnes à `authenticated`, dont `platform_server` hérite ; pas d'`insert`, une ligne naît jamais servie. Policies et triggers inchangés ; `droits/platform.json` suit.
+
+**Concurrence.** Aucun verrou nouveau.
+
+| Geste | Verrous de lignes, dans l'ordre | Effet sur la mémoire |
+|---|---|---|
+| `table.claim` | une à une, dans l'ordre de la file ; une ligne tenue est passée, jamais attendue (`skip locked`) | date et compteur + 1, dans la mise à jour qui pose le bail |
+| `table.write`, import | une à une, dans l'ordre de l'appel ou du fichier ; attend | compteur à 0, dans la mise à jour de la ligne |
+| décision de revue | sa ligne ; attend | compteur à 0 |
+| `table.release` | sa ligne ; attend | aucun |
+| `table.delete_rows` | ses lignes, en une requête ; attend | la ligne part |
+
+- Les candidats se lisent sans verrou, avant la transaction. Chaque mise à jour est gardée par la révision lue, et tout ce qui change le compteur avance la révision : le compteur lu est le bon, ou rien ne s'écrit.
+- Quand une réservation et une écriture se croisent, la première validée l'emporte. La réservation perdante passe à la ligne suivante. Un `table.write` sans `revision` est relu et réappliqué, deux fois au plus, ou sa ligne refusée si une autre personne la tient désormais.
+- Les autres écritures perdantes ne se réappliquent pas, et le compteur reste : avec `revision`, la ligne est refusée (`stale_revision`) ; un import est refusé en entier (`conflict`) ; une décision de revue est sautée (`skipped`).
+
+**Ce que rendent les portes.** Une ligne lue gagne deux champs, absents quand ils n'ont rien à dire : `unwritten_claims` (dès 1) et `set_aside`, le motif chiffré : `"3 claim(s) without a write (limit 3)"`. Les textes servis reprennent ce motif.
+
+| Porte | Ce qui change |
+|---|---|
+| `table.claim` | Chaque ligne servie porte `unwritten_claims`. `left` ne compte plus les lignes mises de côté ; `set_aside_count` les compte, dans la même requête, sur toute la file, sans le filtre. S'il y en a, file vide comprise, `set_aside_keys` donne leurs clés, 10 au plus, dans l'ordre de la file, et le texte ajoute : « Set aside: 2 row(s) claimed too many times without a write: Atelier 2, Atelier 7. A write that changes a row puts it back in the queue. » Au-delà de 10, il finit la liste par « … and 3 more ». |
+| `table.release` | Rend `unwritten_claims` et, s'il y a lieu, `set_aside`. Vers le premier état, si le compteur vaut au moins 1, la note devient, sous le plafond : « Note: Atelier 2 goes back to « à traiter » after 2 claim(s) without a write (limit 3). Release it to another state if you are done with it. » ; au plafond : « Note: Atelier 2 is set aside: 3 claim(s) without a write (limit 3). A write that changes a row puts it back in the queue. » Le compteur décide seul : `claim_revision` ne s'écrit plus. |
+| `table.rows`, et la ligne actuelle rendue par un refus de `table.write` | Les deux champs, avec la ligne. |
+| `table.write`, `table.import`, `table.delete_rows` | Compte rendu inchangé. |
+| `table.schema`, `read` d'un tableau | Après la ligne de `table.claim`, avec le plafond en vigueur : « A row is set aside after 3 claim(s) without a write, until a write. » Le cycle rendu par `table.schema` tait un plafond propre déjà rangé : il n'a pas d'effet et ne s'écrit pas. |
+| Écran du tableau | Le résumé du pied, sa vue de suivi, compte les lignes mises de côté sous la même recherche et les mêmes filtres (`set_aside_count`, nul sans file) : « Mises de côté : 2 ». Ce nombre est un filtre : un clic ne montre que ces lignes, un second les montre toutes ; l'adresse le porte (`set_aside=1`), à part du `filter` des assistants. Aucun bouton ne remet une ligne en file. La cellule clé dit le motif, à la place du bail : « mise de côté · prise 3 fois sans rien y écrire ». |
+
+Les descriptions servies suivent. Celle de `table.claim` dit le nouvel ordre, le plafond et la **condition de progression**, que l'aide de `filter` reprend : « Filter on a column your processing writes, so that a processed row leaves the filter: e.g. {"contact": {"empty": true}} when you write a contact. verified_empty leaves the column empty: release such a row to another state. A row written but still in the filter comes back each time; only a row claimed too many times without a write (3 by default) is set aside. » Le défaut de `filter` devient « the rows served least recently, a new row ranking by its creation ». Celle de `table.release` dit qu'un relâchement n'est pas une écriture et, comme la note de version :
+
+> Une ligne prise trois fois sans rien y écrire est mise de côté, et le tableau le dit. Si vous repassez régulièrement sur les mêmes lignes, faites écrire à l'assistant la date et l'heure de son passage : réécrire la même valeur n'est pas une écriture.
+
+**Copier, sortir, entrer, effacer.**
+
+- **Duplication** : la copie part de zéro, comme pour le bail ; `duplicate_subtree` nomme ses colonnes et ne change pas. Le plafond suit l'en-tête.
+- **CSV et transfert d'arborescence** : ni la mémoire ni le compteur ne sortent. Un plafond propre déjà rangé ne sort pas non plus : l'import le refuserait. À la version N+1, il suivra l'en-tête du transfert JSON, qu'une plateforme plus ancienne refusera alors. Un CSV n'en porte pas. À l'import, une ligne nouvelle part de zéro ; une ligne changée remet son compteur à 0 et garde sa date.
+- **Archive d'une organisation** : les deux colonnes partent et reviennent avec la ligne. L'import lit 0 quand le compteur manque : une archive de la version précédente reste lisible.
+- **Effacement** : une ligne supprimée part avec sa mémoire, et la même clé recréée part de zéro. L'effacement d'une personne vide `claimed_by_user` et laisse la date et le compteur, qui ne nomment personne.
+
+**Base migrée, paquet précédent.** La migration ne fait qu'ajouter et s'applique avant que le nouveau code serve. Elle tient en une transaction : lectures et écritures de `blocks` attendent que l'index soit créé. `SET LOCAL lock_timeout = '5s'` : si le verrou ne vient pas en 5 secondes, rien n'est changé et elle se rejoue.
+
+Durée de toute la migration, contrôle de la contrainte compris, sur des lignes inventées d'environ 1 Ko (Postgres 16, 3 cœurs, 3 Go, médiane de trois passages) :
+
+| Lignes de `blocks` | Durée |
+|---|---|
+| 50 000 | 0,06 s |
+| 200 000 | 0,2 s |
+| 500 000 | 0,45 s |
+
+La durée suit le nombre de lignes. Avant la mise en ligne, le nombre de lignes de la base visée se compare à ce tableau ; au-delà, la mesure se refait à ce volume, toujours sur des lignes inventées.
+
+- Le paquet précédent réserve, écrit, rend et importe sur la base migrée comme avant ; il ne tient ni la date ni le compteur.
+- Le passage se fait d'un trait : tant que les deux versions servent ensemble, une écriture du paquet précédent ne remet pas le compteur à 0, et la ligne peut rester de côté jusqu'à la prochaine écriture du nouveau.
+- Retour en arrière de N+1 à N : aucun tableau à modifier. De N à la version d'avant : aucun non plus, puisque N n'a laissé écrire l'attribut nulle part.
+- `org export` du paquet précédent refuse une base aux colonnes inconnues, et son `grants check` y voit deux droits en trop : règle commune, paquet et base à la même version.
 
 ### Importer et exporter (CSV et markdown)
 
@@ -103,6 +257,23 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - **Une clé répétée dans un appel fusionne, et le dit** (2026-10-06) : écarté, le refus de l'appel entier, règle de l'import CSV et correctif d'oto 1 ; écartée aussi, la fusion muette d'avant, qui comptait les lignes envoyées et non les lignes écrites. Une contradiction sur une colonne reste refusée : la fusion ne choisit jamais entre deux valeurs.
 - **Pas de type liste** (2026-12-31) : un journal de longueur libre se tient dans un second tableau, une ligne par entrée. Exemple, une file d'appels : le tableau des contacts, et celui des appels (contact, date, auteur, issue). L'ajout est une création de ligne, atomique avec `create_only` ; le compte par jour ou par auteur se lit par `table.aggregate`, avec `where` et `group_by`. Écarté : une colonne liste, avec ses opérations d'ajout et de retrait et un comptage par élément à apprendre à chaque lecteur.
 - **Calcul dans le service plutôt qu'en SQL** (E07-S01 N6) : la colonne d'état et les types sont propres à chaque tableau ; la borne de 5 000 lignes garde le coût.
+- **Mémoire de service et plafond de la file** (2026-12-31). Écartés, avec leur prix :
+  - `updated_at` seul : toute écriture déplace la ligne, et une réservation ne s'y distingue pas d'une correction.
+  - « Jamais servie d'abord » : tant que des lignes neuves arrivent, une ligne relâchée ne reviendrait pas.
+  - Garder les baux expirés en tête : une ligne qui n'aboutit pas passerait avant les autres jusqu'au plafond.
+  - Une table à part : une jointure à chaque réservation, aucun index commun pour l'ordre, une seconde ligne à verrouiller, des policies de plus. Le prix des deux colonnes : un index de plus à tenir sur `blocks`, et leur présence sur des blocs qui ne sont pas des lignes.
+  - Ranger dans `data` ou `provenance` : ni ordre par index ni type contrôlé, et des données de service mêlées à celles de la ligne.
+  - Une mise de côté rangée (colonne ou état du cycle) : il faudrait une tâche pour la poser à l'expiration et la recalculer à chaque changement de plafond ; un état toucherait aux données. Le prix du calcul : aucune date de mise de côté, et relever le plafond remet des lignes dans la file.
+  - Un trigger qui tient le compteur : il servirait aussi le paquet précédent, mais devrait deviner en base ce qui est une écriture ; le service le sait.
+- **Dates et instants** (2027-01-01, décidé par le responsable du dépôt). Écartés, avec leur prix :
+  - Une date à barres lue aussi par `table.write` : un assistant qui recopie une date américaine l'écrirait à l'envers, et la ligne resterait fausse. Le prix du refus : un second appel, et deux listes de formes.
+  - UTC supposé : « 14:30 » écrit à Paris se lirait 16:30, sans que rien ne le montre. Le prix du refus : un second appel.
+  - Un fuseau par colonne, tableau ou organisation : un réglage de plus, appliqué sans se voir. Le paquet n'en a aucun : écrans à l'heure de Paris, base en UTC.
+  - La précision dans un champ à part : deux choses à accorder, et rien en CSV.
+  - Comparer par le seul début : `lte 2026-09` perdrait le 15 septembre. Le prix : une cellule incertaine ne répond ni à `lt` ni à `gte`.
+  - Un jour lu au décalage de la borne : deux formes d'un même instant filtreraient autrement. Le prix d'UTC : `2026-09-24` ne répond pas à `lt 2026-09-25T00:00+02:00`, qui est 22:00 UTC la veille.
+  - L'écran qui laisse le service juger les dates lot par lot : un refus viendrait après des lignes écrites, ou un tableau créé. Le prix : un fichier portant une date rangée hors type se corrige avant de repasser par l'écran.
+  - Une migration des valeurs rangées : elle déciderait à la place d'une personne.
 
 ## Sécurité et confidentialité
 
@@ -115,10 +286,13 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - M77 : une panne de la relecture du propriétaire que `writeNode` fait après `publish_node` fait sortir `createTable` sans `details.created`, le tableau déjà publié (HN-E10S01-21).
 - M78 : les 5 000 lignes d'un `table.import` s'écrivent une requête à la fois ; un import complet reste à mesurer contre `maxDuration`.
 - M56 : deux `table.write` qui prennent les mêmes lignes dans des ordres contraires peuvent s'interbloquer ; écrire les lignes d'un appel dans un ordre commun.
+- File de travail (§ File de travail : mémoire de service et plafond de reprises), ce qui reste à coder : la version N+1, qui laisse un tableau déclarer `lifecycle.max_unwritten_claims`, l'applique, et le garde quand l'écran change le réglage de la revue.
+- L'ancien index `idx_blocks_node_id_updated_at_key`, que l'ordre de la file est seul à lire, se retire une version plus tard, quand le paquet précédent ne sert plus.
+- Dates et instants : restent les lots 3 et 4 : un mois, une année, un jour seul en `datetime`, les lignes incertaines, les règles de filtre et de tri. D'ici là, aucun refus ne propose ces formes ; en `datetime`, le refus 3 propose `2026-09-24T14:30:00+02:00`, un jour seul n'y étant pas lu.
 
 ## Questions ouvertes
 
-Aucune.
+Aucune à ce jour.
 
 ## Historique
 
@@ -134,3 +308,10 @@ Aucune.
 - 2026-11-30 : tout import qui crée un tableau tire le libellé de chaque colonne de l'en-tête du fichier (`inferTable`) ; la grille de l'écran d'un tableau montre ses en-têtes en casse de phrase, les autres tableaux du design system gardent la mono capitales — décidé par JB (source : arbitrage relayé par le pilote du lot).
 - 2026-12-30 : la fusion d'une clé répétée dans un `table.write` est dans le code ; l'import CSV garde son refus des doublons (source : ticket du chantier).
 - 2026-12-31 : pas de type liste, un second tableau suffit (#50) — décidé par le responsable du dépôt.
+- 2027-01-01 : file de travail, mémoire de service et plafond de reprises sans écriture, conception seule ; un seul rang pour l'ordre, plafond ouvert en deux versions, borne 20, ni ordre explicite ni bouton de remise en file — décidé par le responsable du dépôt (source : ticket du chantier).
+- 2027-01-01 : la mémoire de service et le plafond de 3 sont dans le code, base et service (`20270101120000`) ; l'écran et la version N+1 restent à faire (source : ticket du chantier).
+- 2027-01-01 : l'écran du tableau dit les lignes mises de côté (compte et filtre au pied, motif dans la cellule clé) ; reste la version N+1 (source : ticket du chantier).
+- 2027-01-01 : dates et instants, conception seule, revue : dates à barres en CSV seulement, heures sans fuseau d'un fichier lues à l'heure de Paris à l'écran, lignes incertaines comptées ; lots 1 et 2 acceptés, lots 3 et 4 à décider. Ce document se découpe ensuite : la file de travail et les dates, chacune dans le sien (source : ticket du chantier).
+- 2027-01-01 : dates et instants, le lot 1 est dans le code ; restent les lots 2 à 4 (source : ticket du chantier).
+- 2027-01-01 : dates et instants, le lot 2 est dans le code (`time_zone`, changement d'heure, annonce à l'écran) ; restent les lots 3 et 4 (source : ticket du chantier).
+- 2027-01-01 : dates et instants, lots 3 et 4 acceptés : une valeur se range en ISO à sa précision (année, mois, jour, instant), et l'affichage en est distinct ; pas d'instant pour un jour seul, qui changerait de jour avec le fuseau — décidé par le responsable du dépôt (source : ticket du chantier).

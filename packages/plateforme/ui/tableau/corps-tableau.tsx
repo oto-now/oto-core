@@ -22,7 +22,7 @@ import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
 import { EmptyState } from "../ds/react/empty-state"
 import { IslandBody, IslandFoot } from "../ds/react/island"
-import { sansFiltres, sansRecherche, type Reglages } from "./adresse"
+import { estFiltre, sansFiltres, sansRecherche, type Reglages } from "./adresse"
 import { BarreDuTableau } from "./barre-du-tableau"
 import { Grille } from "./grille"
 import { IlotDuTableau } from "./ilot-du-tableau"
@@ -53,7 +53,7 @@ export type CorpsTableauProps = Navigation & {
  */
 function TableauVide({ lu, reglages, Lien, hrefDuTableau, assistant }: Navigation & { lu: TableGridRows; assistant?: string }) {
   if (lu.count === 0) return <EmptyState title={GRILLE.vide}>{GRILLE.videTexte(nomDeLAssistant(assistant))}</EmptyState>
-  const filtres = reglages.clauses.length > 0
+  const filtres = estFiltre(reglages)
   const recherche = reglages.q !== null
   // Le geste qui répare retire tout ce qui vide l'écran : ne défaire que la recherche d'un tableau aussi filtré le laisserait vide.
   const [texte, suite]: [string, Reglages] =
@@ -73,7 +73,7 @@ function Barre({ lu, avis, adresse, ...navigation }: Navigation & { lu: TableGri
     <IslandBody flush>
       <div className="px-4 pt-4">
         <BarreDuTableau reglages={reglages} adresse={adresse} lignes={lu?.count ?? null}>
-          {reglages.clauses.length > 0 && (
+          {estFiltre(reglages) && (
             <LienBouton Lien={Lien} href={hrefDuTableau(sansFiltres(reglages))} variante="ghost">
               {GRILLE.retirerLesFiltres}
             </LienBouton>
@@ -99,7 +99,7 @@ export function CorpsTableau(props: CorpsTableauProps) {
     )
   }
   const lu = lignes.data
-  const cherche = reglages.q !== null || reglages.clauses.length > 0
+  const cherche = reglages.q !== null || estFiltre(reglages)
   return (
     <IlotDuTableau titre={titre}>
       <Barre lu={lu} avis={avis} adresse={adresse} {...navigation} />

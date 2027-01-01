@@ -1,7 +1,7 @@
 // Le pied d'un tableau (E07-S03, AC7, AC8 ; H97) : les lignes affichées sur celles qui répondent, et le
 // geste pour en avoir plus — « Charger plus », 20 lignes de plus jusqu'à 200, puis « Affinez… » —, puis le
 // résumé sous la même recherche et les mêmes filtres (le compte de chaque état, la somme de chaque colonne
-// nombre) ; un résumé en échec se dit à sa place, avec « Réessayer » (`ErreurDeLecture`, M49), sans casser la
+// nombre, et les lignes mises de côté par la file, un lien qui filtre sur elles) ; un résumé en échec se dit à sa place, avec « Réessayer » (`ErreurDeLecture`, M49), sans casser la
 // grille. Server Component : « Charger plus » et « Réessayer » sont des liens de l'hôte, habillés en boutons
 // du design system (un bouton qui navigue casse le clic milieu et l'ouverture dans un onglet).
 //
@@ -14,22 +14,39 @@ import type { Resultat } from "../api/resultat"
 import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
 import { nombreLisible } from "../format/nombres"
-import { auMaximum, avecPlus, type Reglages } from "./adresse"
+import { auMaximum, avecPlus, basculerMisesDeCote, type Reglages } from "./adresse"
 import { affichees, GRILLE, libelleDuNom } from "./libelles"
 import { LienBouton } from "./lien-bouton"
 
 type Navigation = { reglages: Reglages; Lien: LienDeLHote; hrefDuTableau: (reglages: Reglages) => string }
 
+/**
+ * « Mises de côté : 2 » : un lien qui ne montre que ces lignes, puis les montre toutes, dessiné comme la puce des
+ * invitations en attente ; un lien ne prend pas `aria-pressed`, son état se dit donc en toutes lettres.
+ */
+function MisesDeCote({ nombre, reglages, Lien, hrefDuTableau }: Navigation & { nombre: number }) {
+  const pose = reglages.misesDeCote === true
+  return (
+    <p className="pt-1.5">
+      <Lien href={hrefDuTableau(basculerMisesDeCote(reglages))} className="oto-tag focus-visible:ring-2 focus-visible:ring-ink" data-interactive="" data-selected={pose ? "" : undefined}>
+        <span className="oto-tag-label">{GRILLE.misesDeCote(nombre)}</span>
+        {pose && <span className="oto-sr-only">{GRILLE.filtreActif}</span>}
+      </Lien>
+    </p>
+  )
+}
+
 /** Le résumé (AC8), sous la même recherche et les mêmes filtres ; un calcul en échec ne casse pas la grille. */
 function Resume({ resume, entete, reglages, Lien, hrefDuTableau }: Navigation & { resume: Resultat<TableGridSummary>; entete: TableHeader }) {
   if (resume.error !== undefined) return <ErreurDeLecture titre={GRILLE.resumeEnEchec} message={resume.error} href={hrefDuTableau(reglages)} Lien={Lien} />
-  const { states, sums } = resume.data
+  const { states, sums, set_aside_count: misesDeCote } = resume.data
   return (
     <div className="oto-caption">
       {states && entete.lifecycle && <p>{`Par ${libelleDuNom(entete.columns, entete.lifecycle.column)} : ${states.map((etat) => `${etat.state} ${nombreLisible(etat.count)}`).join(" · ")}`}</p>}
       {sums.map((somme) => (
         <p key={somme.column}>{`${libelleDuNom(entete.columns, somme.column)} : total ${nombreLisible(somme.total)}`}</p>
       ))}
+      {misesDeCote !== null && misesDeCote > 0 && <MisesDeCote nombre={misesDeCote} reglages={reglages} Lien={Lien} hrefDuTableau={hrefDuTableau} />}
     </div>
   )
 }

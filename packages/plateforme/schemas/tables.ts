@@ -8,6 +8,7 @@
 // qui dépendent des colonnes, dans `server/tables/filters.ts`.
 import * as z from "zod/v4"
 import { nodePathSchema, normalizeTitle } from "./nodes"
+import { instantOf, isValidDate } from "./table-dates"
 
 /** Les huit types de colonne de la V1 (H90), dans l'ordre des refus. */
 export const COLUMN_TYPES = ["text", "number", "date", "datetime", "bool", "enum", "email", "url"] as const
@@ -63,25 +64,47 @@ export const tableReviewSchema = z.strictObject({
     .describe("true: an assistant may also set approve or reject, with table.write or table.release; its decision is traced with origin agent (default false)."),
 })
 
+/** Réservations sans écriture au plus d'une ligne, pour tous les tableaux : au-delà, `table.claim` la met de côté. */
+export const MAX_UNWRITTEN_CLAIMS = 3
+
+/** Le plafond propre à un tableau : lu dans un en-tête rangé, sans effet, et refusé par toute porte qui en écrit un. */
+export const CLAIM_LIMIT_ATTRIBUTE = "max_unwritten_claims"
+
+export const CLAIM_LIMIT_REFUSED = `${CLAIM_LIMIT_ATTRIBUTE} cannot be set in this version: the limit is ${MAX_UNWRITTEN_CLAIMS} claims without a write for every table; remove it`
+
+/** Le cycle tel qu'il s'écrit (`write`, l'écran, l'import d'une arborescence). */
 export const tableLifecycleSchema = z.strictObject({
   column: columnNameSchema.describe("The enum column that holds the state, e.g. statut."),
   states: z.array(z.string()).describe("The options of that column, in the same order; rows enter at the first."),
   working: z.string().describe("State of a row a worker holds with a lease, e.g. en cours."),
   review: tableReviewSchema.optional().describe("Human review of the rows (default: none)."),
-})
+}, { error: (issue) => (issue.code === "unrecognized_keys" && issue.keys.includes(CLAIM_LIMIT_ATTRIBUTE) ? CLAIM_LIMIT_REFUSED : undefined) })
 
-export type TableLifecycle = z.infer<typeof tableLifecycleSchema>
+/** Le cycle tel qu'il se lit dans un en-tête rangé : le plafond qu'une version suivante y pose ne fait pas échouer la lecture. */
+const storedLifecycleSchema = tableLifecycleSchema.extend({ [CLAIM_LIMIT_ATTRIBUTE]: z.number().int().min(1).max(20).optional() })
 
-/** En-tête d'un tableau (H91) : les contrôles croisés d'AC1 sont dans `parseTableHeader`. */
+export type TableLifecycle = z.infer<typeof storedLifecycleSchema>
+
+/** Un cycle lu, tel qu'il peut se réécrire : sans le plafond rangé, que `write` refuserait à qui ne l'a pas demandé. */
+export function writableLifecycle(lifecycle: TableLifecycle): z.infer<typeof tableLifecycleSchema> {
+  const writable = { ...lifecycle }
+  delete writable[CLAIM_LIMIT_ATTRIBUTE]
+  return writable
+}
+
+/** En-tête rangé d'un tableau (H91) : les contrôles croisés d'AC1 sont dans `parseTableHeader`. */
 export const tableHeaderSchema = z.strictObject({
   columns: z.array(tableColumnSchema).min(1).max(100).describe("The columns, 1 to 100, in display order."),
   key: columnNameSchema.describe("Name of the column whose value addresses each row, e.g. entreprise."),
-  lifecycle: tableLifecycleSchema.optional().describe("Work queue of the rows (default: none)."),
+  lifecycle: storedLifecycleSchema.optional().describe("Work queue of the rows (default: none)."),
   closed: z.boolean().default(false).describe("true: only existing rows can be written (default false)."),
   proof: z.boolean().default(false).describe("true: every new value written by table.write needs its proof, {value, comment | link} (default false)."),
 })
 
 export type TableHeader = z.output<typeof tableHeaderSchema>
+
+/** En-tête entier qu'un import apporte : celui qui se range, au cycle tel qu'il s'écrit. */
+export const importedTableHeaderSchema = tableHeaderSchema.extend({ lifecycle: tableLifecycleSchema.optional() })
 
 // ------------------------------------------------------------------------------------- Filtres
 
@@ -131,35 +154,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/
-
-/**
- * Une date `YYYY-MM-DD` qui existe (`2026-02-30` refusée), années 0 à 99 comprises : une seule règle
- * pour les valeurs et les filtres du service (E07-S01) et pour l'adresse de l'écran (E07-S03).
- */
-export function isValidDate(value: string): boolean {
-  const match = DATE.exec(value)
-  if (!match) return false
-  const [year, month, day] = match.slice(1).map(Number)
-  const date = new Date(0)
-  date.setUTCFullYear(year, month - 1, day)
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-}
-
-const DATETIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-](\d{2}):(\d{2}))$/
-
-/**
- * L'instant (ms) d'une date et heure ISO 8601 avec fuseau (`Z` ou décalage) ; `null` sinon. Une seule règle
- * pour les valeurs du service (E07-S01) et la lecture d'un CSV (E10-S01, `schemas/csv.ts`).
- */
-export function instantOf(value: string): number | null {
-  const match = DATETIME.exec(value)
-  if (!match || !isValidDate(match[1])) return null
-  const [hour, minute, second, offsetHour, offsetMinute] = match.slice(2).map((part) => Number(part ?? 0))
-  if (hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59) return null
-  const instant = Date.parse(value)
-  return Number.isNaN(instant) ? null : instant
-}
+// La règle d'une date et d'un instant vit dans `table-dates.ts` ; ses lecteurs la prennent toujours ici.
+export { instantOf, isValidDate }
 
 /** Texte sans `max_length` (N2) ; adresse email (AC3) ; URL (AC3). */
 export const COLUMN_TEXT_MAX = 2_000
@@ -351,6 +347,9 @@ export const tableRowReadSchema = z.strictObject({
   verified_empty: z.array(z.strictObject({ column: columnNameSchema, reason: z.string() })).optional(),
   provenance: z.record(columnNameSchema, provenanceReadSchema).optional(),
   claim: z.strictObject({ worker: z.string(), by: z.string(), until: z.string() }).optional(),
+  /** Réservations depuis la dernière écriture, dès 1 ; `set_aside` : pourquoi `table.claim` passe la ligne. */
+  unwritten_claims: z.number().int().min(1).optional(),
+  set_aside: z.string().optional(),
   /** Une ligne reprise d'une autre plateforme : ses dates et ses noms là-bas, jamais un geste fait ici. */
   origin: z
     .strictObject({ created_at: z.string().optional(), created_by: z.string().optional(), updated_at: z.string().optional(), updated_by: z.string().optional(), taken_over_at: z.string() })

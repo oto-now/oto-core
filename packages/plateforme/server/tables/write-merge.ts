@@ -1,10 +1,11 @@
 // Clé répétée dans un appel de `table.write` (`docs/conception/tableaux.md` § Écrire : `table.write`) : ses
-// occurrences fusionnent, dans l'ordre, avant toute lecture de lignes ; deux occurrences qui se contredisent refusent
+// occurrences fusionnent, dans l'ordre, avant toute écriture ; deux occurrences qui se contredisent refusent
 // l'appel entier. Jouée par le service, seul à savoir quelle clé désigne une ligne (`rowKey`) et quand deux écritures
 // d'une valeur sont la même (`sameValue`). Sans elle, la seconde occurrence écrirait par-dessus la première, et le
 // compte rendu compterait deux lignes pour une.
 import type { TableHeader } from "../../schemas"
 import type { TableCellInput, TableRowWrite } from "../../schemas/table-write"
+import { readDate, type Zone } from "../../schemas/table-dates"
 import { isRecord } from "../../schemas/tables"
 import { invalidInput } from "../errors"
 import { columnOf } from "./header"
@@ -89,18 +90,20 @@ function mergedRow(first: TableRowWrite, next: TableRowWrite): TableRowWrite {
 /**
  * Les lignes d'un appel, une par clé, à la place de sa première occurrence ; des occurrences qui se contredisent
  * refusent l'appel entier. Une clé qui ne désigne aucune ligne (N19) ne se fusionne pas : chacune ne refuse que la sienne.
+ * `stored` : les lignes lues, qui disent seules qu'une clé hors type en désigne une ; sans elles, aucune.
  */
-export function mergeRepeatedRows(header: TableHeader, rows: readonly TableRowWrite[]): MergedRow[] {
+export function mergeRepeatedRows(header: TableHeader, rows: readonly TableRowWrite[], stored: ReadonlyMap<string, unknown> = new Map()): MergedRow[] {
   const merged: MergedRow[] = []
   const byKey = new Map<string, MergedRow>()
   const issues: Issue[] = []
   for (const [index, row] of rows.entries()) {
     const keyed = rowKey(header, row.key)
-    const first = "key" in keyed ? byKey.get(keyed.key) : undefined
+    const key = "key" in keyed && (keyed.unlessStored === undefined || stored.has(keyed.key)) ? keyed.key : undefined
+    const first = key === undefined ? undefined : byKey.get(key)
     if (!first) {
       const alone = { row, indexes: [index] }
       merged.push(alone)
-      if ("key" in keyed) byKey.set(keyed.key, alone)
+      if (key !== undefined) byKey.set(key, alone)
       continue
     }
     const found = contradictions(header, rows, first, index)
@@ -112,4 +115,28 @@ export function mergeRepeatedRows(header: TableHeader, rows: readonly TableRowWr
   }
   if (issues.length > 0) throw invalidInput({ issues })
   return merged
+}
+
+/**
+ * Les lignes d'un appel, leurs heures écrites sans fuseau lues dans `zone`, avant que les clés répétées fusionnent ; `read` :
+ * les colonnes ainsi lues de chaque ligne. Une heure double ou absente reste telle quelle, que sa ligne refuse ; un texte
+ * identique au texte rangé aussi, qui désigne ce qui est rangé (`stored` : les lignes lues).
+ */
+export function readInZone(header: TableHeader, rows: readonly TableRowWrite[], zone: Zone | null | undefined, stored?: ReadonlyMap<string, { data: unknown }>): { rows: readonly TableRowWrite[]; read: string[][] } {
+  const read = rows.map((): string[] => [])
+  if (!zone) return { rows, read }
+  const zoned = rows.map((row, index) => {
+    const keyed = rowKey(header, row.key)
+    const data = "key" in keyed ? stored?.get(keyed.key)?.data : undefined
+    const set = Object.entries(row.set ?? {}).map(([name, cell]): [string, TableCellInput] => {
+      const value = isRecord(cell) ? cell.value : cell
+      if (columnOf(header, name)?.type !== "datetime" || (isRecord(data) && data[name] === value)) return [name, cell]
+      const found = readDate("datetime", value, { zone })
+      if (!("value" in found) || !found.inZone) return [name, cell]
+      read[index].push(name)
+      return [name, isRecord(cell) ? { ...cell, value: found.value } : found.value]
+    })
+    return row.set ? { ...row, set: Object.fromEntries(set) } : row
+  })
+  return { rows: zoned, read }
 }

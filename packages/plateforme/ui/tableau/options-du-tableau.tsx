@@ -13,6 +13,7 @@
 // attributs qu'en le demandant à un assistant.
 import { useEffect, useRef, useState } from "react"
 import type { TableHeader } from "../../schemas"
+import { writableLifecycle } from "../../schemas/tables"
 import { messageDErreur } from "../api/messages"
 import { Dialog } from "../ds/react/dialog"
 import { Switch } from "../ds/react/switch"
@@ -37,8 +38,8 @@ function reglagesDe(entete: TableHeader): Reglage[] {
     intitule: OPTIONS.revue.intitule,
     aide: OPTIONS.revue.aide(revue),
     publie: revue.agents_may_decide === true,
-    // Le cycle se remplace entier (règle 3 de `write.table`) : le cycle publié, où seule la décision change.
-    entete: (valeur) => ({ lifecycle: { ...cycle, review: { ...revue, agents_may_decide: valeur } } }),
+    // Le cycle se remplace entier (règle 3 de `write.table`) : le cycle publié, où seule la décision change, sans un plafond de reprises rangé, que `write` refuse.
+    entete: (valeur) => ({ lifecycle: { ...writableLifecycle(cycle), review: { ...revue, agents_may_decide: valeur } } }),
   }
   return [preuve, decision, ferme]
 }

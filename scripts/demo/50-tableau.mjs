@@ -10,7 +10,7 @@
  * ni file à rejouer entre deux démonstrations, et une revue humaine sans ligne à revoir. Aucune ligne
  * « en cours » (réservé à `table.claim`), « qualifié » ni « écarté » (réservés à la revue humaine, P10).
  * Rejouable : une ligne déjà à l'état initial n'est pas réécrite ; une ligne qui en diffère reprend ses
- * valeurs, sa provenance du module et un bail vide, sa révision avance de 1 (H100), sous la garde de la
+ * valeurs, sa provenance du module, un bail vide et une mémoire de service à son départ, sa révision avance de 1 (H100), sous la garde de la
  * révision lue (une ligne changée au même moment est laissée, et dite) ; une ligne absente est insérée,
  * une ligne hors du module supprimée. La page publiée n'est pas republiée.
  *
@@ -73,10 +73,11 @@ function withoutDates(provenance) {
   return Object.fromEntries(cells.map(([column, cell]) => [column, cell !== null && typeof cell === 'object' ? { ...cell, at: undefined } : cell]))
 }
 
-/** Une ligne à l'état initial : les valeurs du module, aucun bail, la provenance du module (hors dates). */
+/** Une ligne à l'état initial : les valeurs du module, aucun bail, jamais servie, la provenance du module (hors dates). */
 function isInitial(stored, row, by) {
   const unclaimed = stored.claimed_by === null && stored.claimed_by_user === null && stored.lease_until === null
-  return unclaimed && sameJson(stored.data, row.data) && sameJson(withoutDates(stored.provenance), withoutDates(initialProvenance(row, { by, at: '' })))
+  const neverServed = stored.last_claimed_at === null && stored.unwritten_claims === 0
+  return unclaimed && neverServed && sameJson(stored.data, row.data) && sameJson(withoutDates(stored.provenance), withoutDates(initialProvenance(row, { by, at: '' })))
 }
 
 /** Remet une ligne à l'état initial, sous la garde de la révision lue ; faux si elle a changé entre-temps. */
@@ -88,6 +89,8 @@ async function resetRow(ctx, stored, row, at) {
     claimed_by: null,
     claimed_by_user: null,
     lease_until: null,
+    last_claimed_at: null,
+    unwritten_claims: 0,
     revision: stored.revision + 1,
     updated_by: by,
   }
@@ -108,7 +111,7 @@ async function resetRow(ctx, stored, row, at) {
 async function resetRows(ctx, tableId, at) {
   const { sql } = ctx
   const stored = await must(
-    sql`select id, key, data, provenance, revision, claimed_by, claimed_by_user, lease_until from platform.blocks
+    sql`select id, key, data, provenance, revision, claimed_by, claimed_by_user, lease_until, last_claimed_at, unwritten_claims from platform.blocks
          where node_id = ${tableId} and state = 'published' and type = 'row'`,
     'lecture des lignes du suivi des prospects',
   )

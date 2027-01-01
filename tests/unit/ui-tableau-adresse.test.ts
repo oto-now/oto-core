@@ -94,6 +94,26 @@ describe("reglagesDepuisLAdresse, filtres (AC6)", () => {
   })
 })
 
+describe("reglagesDepuisLAdresse, rows set aside", () => {
+  it("should read set_aside=1 on a table with a queue, and set any other value aside without an error", () => {
+    const sansFile = { ...ENTETE, lifecycle: undefined }
+    const lus = (valeur: string | string[], entete = ENTETE) => {
+      const { misesDeCote, ignores } = reglagesDepuisLAdresse({ set_aside: valeur }, entete)
+      return [misesDeCote, ignores]
+    }
+    expect([lus("1"), lus(["1", "non"]), lus("")]).toEqual([[true, false], [true, false], [false, false]])
+    expect(["0", "true", "1 ", "é".repeat(500)].map((valeur) => lus(valeur))).toEqual(Array.from({ length: 4 }, () => [false, true]))
+    expect(lus("1", sansFile)).toEqual([false, true])
+  })
+
+  it("should carry the filter through the address and the « Filtrer » form of a column", () => {
+    const adresse = adresseDesReglages(reglagesDepuisLAdresse({ sort: "ville", set_aside: "1", n: "40" }, ENTETE))
+    expect(adresse).toBe("sort=ville&set_aside=1&n=40")
+    const formulaire = reglagesDepuisLAdresse({ set_aside: "1", column: "ville", contains: "Valbrune" }, ENTETE)
+    expect(adresseDesReglages(formulaire)).toBe("f=ville%3Acontains%3AValbrune&set_aside=1")
+  })
+})
+
 describe("reglagesDepuisLAdresse, hostile addresses (security-patterns.md § Validation des inputs)", () => {
   it("should read each hostile address of the largest size a client sends in under 250 ms", () => {
     // Une adresse tient en 16 000 caractères : chaque valeur hostile en prend autant, les champs d'un

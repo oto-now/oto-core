@@ -1,7 +1,7 @@
 # File de travail et revue
 
 - **Statut** : proposé
-- **Dernière révision** : 2026-10-01
+- **Dernière révision** : 2027-01-01
 
 ## Résumé
 
@@ -21,12 +21,12 @@ Plusieurs assistants (et plusieurs travailleurs d'un même assistant) traitent l
 
 ### Réserver et rendre : `table.claim`, `table.release`
 
-- H98 : `table.claim` réserve 5 lignes au plus par appel, baux expirés d'abord puis l'attente la plus longue, avec un bail de 15 minutes (60 au plus) lié à la personne et au travailleur, 5 baux par travailleur et tableau ; seul son titulaire rend la ligne.
-- E07-S02 N12 : `table.claim` sert d'abord les lignes au bail expiré, puis l'attente la plus longue (`updated_at`), puis la clé. E07-S02 N39 : les candidats se lisent par l'index `idx_blocks_node_id_updated_at_key` (nœud, `updated_at`, clé, lignes `row` publiées) ; la colonne d'état, propre à chaque tableau, n'est pas indexée. E07-S02 N14 : le `filter` de `table.claim` resserre les lignes éligibles, avec la grammaire de filtre de `table.rows` (H95).
+- H98 : `table.claim` réserve 5 lignes au plus par appel, la moins récemment servie d'abord, avec un bail de 15 minutes (60 au plus) lié à la personne et au travailleur, 5 baux par travailleur et tableau ; seul son titulaire rend la ligne. Une ligne réservée 3 fois sans écriture est mise de côté jusqu'à une écriture ([tableaux](tableaux.md), § File de travail : mémoire de service et plafond de reprises).
+- E07-S02 N12 : `table.claim` sert dans l'ordre du dernier service (`last_claimed_at`), ou de la création pour une ligne jamais servie, puis `updated_at`, puis la clé ; une ligne au bail expiré prend son rang, pas la tête. E07-S02 N39 : les candidats se lisent en une requête, rangée par la base avec ou sans filtre, par l'index `idx_blocks_node_id_last_claimed_at` (nœud, dernier service ou création, `updated_at`, clé, lignes `row` publiées) ; la colonne d'état, propre à chaque tableau, n'est pas indexée. E07-S02 N14 : le `filter` de `table.claim` resserre les lignes éligibles, avec la grammaire de filtre de `table.rows` (H95).
 - E07-S02 N11 : 5 baux actifs au plus par personne, travailleur et tableau ; `table.claim` rend le reste du quota, et `conflict` quand il est atteint. E07-S02 N17 : le libellé `worker` fait 1 à 40 caractères, espaces de bord retirés (la base en admet 100).
 - E07-S02 N4 : une ligne sous le bail actif d'une autre personne refuse l'écriture ; `claimed_by_user` fait foi : la même personne écrit quel que soit son libellé de travailleur. HN-E11S01-6 : `table.write` n'a pas d'argument `worker` : il range celui du bail actif de la même personne.
 - E07-S02 N16 : l'état d'une ligne sous bail ne change que par `table.release`. E07-S02 N10 : libérer une ligne sans bail n'est pas une erreur (`released: false`) ; une ligne réservée par un autre titulaire rend `conflict`. HN-E11S01-26 : `table.release` range toujours le `worker` de l'appel dans la provenance de l'état ; sa description et sa ligne de refus disent l'exception d'un tableau qui laisse l'assistant décider.
-- E07-S02 N24 : une réservation range dans la provenance de l'état la révision qu'elle pose (`claim_revision`, jamais servie) ; E07-S02 N13 : une libération vers le premier état d'une ligne restée inchangée depuis sa réservation, sur cette même révision, porte une note de livelock.
+- E07-S02 N24 : une réservation pose sa date et avance le compte des réservations sans écriture (`unwritten_claims`), dans la mise à jour qui pose le bail ; `claim_revision`, que la provenance de l'état portait avant, ne s'écrit plus, et une valeur déjà rangée n'est jamais servie. E07-S02 N13 : une libération vers le premier état porte une note dès que ce compte vaut 1 : la ligne revient, ou elle est mise de côté ; une libération n'est pas une écriture et laisse le compte.
 
 ### Décider la revue
 
@@ -57,7 +57,7 @@ Plusieurs assistants (et plusieurs travailleurs d'un même assistant) traitent l
 
 ### Grille et vues dans une page
 
-- HN-E07S03-4 : la grille lit ses réglages dans l'adresse (`ui/tableau/adresse.ts`) : `q`, `sort` (`-` pour décroissant), `f` répété `<colonne>:<opération>:<valeur>` (`contains`, `eq`, `min`, `max`, `empty`, `not_empty`), `n` de 20 à 200 par 20 ; ces noms sont en anglais depuis ADR-020 ([adresses et langue](adresses-et-langue.md)).
+- HN-E07S03-4 : la grille lit ses réglages dans l'adresse (`ui/tableau/adresse.ts`) : `q`, `sort` (`-` pour décroissant), `f` répété `<colonne>:<opération>:<valeur>` (`contains`, `eq`, `min`, `max`, `empty`, `not_empty`), `set_aside=1` (les seules lignes mises de côté), `n` de 20 à 200 par 20 ; ces noms sont en anglais depuis ADR-020 ([adresses et langue](adresses-et-langue.md)).
 - HN-E07S03-5 : les blocs `reference` d'un nœud sont résolus côté serveur, désignés par leur `id` de bloc, 10 au plus rendus en place ; les suivants gardent leur lien. HN-E07S03-11 : un bloc `reference` sans `view` rend la carte du nœud cité, quel que soit son genre ; une `view` sur un chemin qui n'est pas un tableau est une vue illisible. HN-E07S03-12 : vues et cartes sont rendues par la page serveur et passées à l'écran et à l'éditeur en un `ReactNode` par `id` de bloc (`referencesRendues`) ; une référence non résolue garde le lien par défaut.
 
 ### Le pilote V1 : qualification de prospects
@@ -86,7 +86,7 @@ Plusieurs assistants (et plusieurs travailleurs d'un même assistant) traitent l
 ## Écart avec le code
 
 - M56 : deux `table.write` qui prennent les mêmes lignes dans des ordres contraires peuvent s'interbloquer ([tableaux](tableaux.md)).
-- Aucune mémoire de ce que la file vient de servir : une ligne relâchée mais encore éligible revient selon `updated_at` (ordre E07-S02 N12).
+- Un tableau ne déclare pas son propre plafond ([tableaux](tableaux.md), § Écart avec le code).
 
 ## Questions ouvertes
 
@@ -97,3 +97,4 @@ Aucune à ce jour.
 - 2026-09-29 : version 1.0.0 publiée avec la file de travail, la revue humaine et la preuve des valeurs ; pilote V1 de qualification de prospects — décidé par JB (fiches D7, D99, D100 ; stories E06-S01, E07-S02, E07-S03).
 - 2026-09-29 : preuve en option par tableau (`proof`), décision de revue ouverte à l'assistant (`agents_may_decide`), réglages du tableau à l'écran — décidé par JB (fiches D132, D133 ; story E11-S01).
 - 2026-10-01 : refonte en document de conception vivant, qui reprend H98, H99, P10, D7, D99, D100, D133 et les choix des stories E06-S01, E07-S02, E07-S03, E11-S01 — décidé par Alexis, accord de JB.
+- 2027-01-01 : H98, N12, N13, N24 et N39 révisés : ordre du dernier service, compte des réservations sans écriture, mise de côté à 3 — décidé par le responsable du dépôt (source : ticket du chantier).

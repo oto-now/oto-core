@@ -27,7 +27,7 @@ import type { AdminToolKey } from "./tools"
 export type OrgTarget = "target" | "new" | "named" | "none"
 
 /**
- * `orgCreation` : le point de création que branche l'hôte (E09-S02), lu par `admin_org create` et son aide. `origin` :
+ * `orgCreation` : le point de création que branche l'hôte (E09-S02), lu par `admin_org create`, `add_host` et leur aide. `origin` :
  * l'origine du MCP admin appelé (`https://cell.example.com`), dont le lien d'une invitation reprend protocole et port.
  * `hostTools` : les outils de l'hôte (`host-tools.ts`), qu'`admin_context` liste avec ceux du paquet.
  */

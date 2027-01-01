@@ -10,6 +10,8 @@
 // sous-champs composites.
 import type * as z from "zod/v4"
 import {
+  CLAIM_LIMIT_ATTRIBUTE,
+  CLAIM_LIMIT_REFUSED,
   COLUMN_NAME_PATTERN,
   COLUMN_TYPES,
   isRecord,
@@ -89,6 +91,8 @@ function patchKeys(path: readonly PropertyKey[]): string[] {
  */
 function patchProblem(issue: z.core.$ZodIssue): string {
   if (issue.code !== "unrecognized_keys") return `${issuePath(issue.path)}: ${issue.message}`
+  // Un attribut connu, que cette version n'écrit pas : sa phrase, pas « unknown key ».
+  if (issue.path[0] === "lifecycle" && issue.keys.includes(CLAIM_LIMIT_ATTRIBUTE)) return `${issuePath(issue.path)}: ${CLAIM_LIMIT_REFUSED}`
   const keys = boundedList(issue.keys.map((key) => `« ${key} »`))
   return `${issuePath(issue.path)}: unknown ${plural(issue.keys.length, "key")} ${keys}; keys: ${patchKeys(issue.path).join(", ")}`
 }

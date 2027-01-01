@@ -134,6 +134,59 @@ describe("isDataQuestion (AC4)", () => {
     for (const phrase of actions) expect(isDataQuestion(phrase), phrase).toBe(false)
   })
 
+  // Une question sur la plateforme elle-même n'est pas une question de données ; un mot de plus désigne un contenu.
+  it("should tell a question about the platform itself from a data question that names one of its objects", () => {
+    const help = [
+      "C'est quoi un Contexte ?",
+      "c’est quoi, une procedure\u00a0?",
+      "Qu'est-ce qu'un tableau ?",
+      "Qu'est-ce que c'est qu'un connecteur ?",
+      "Un espace privé, c'est quoi ?",
+      "À quoi sert la corbeille ?",
+      "À quoi servent les procédures dans Oto ?",
+      "Quelle est la différence entre une page et une procédure ?",
+      "Que peut-on faire avec un tableau ?",
+      "Qu'est-ce que je peux te demander ici ?",
+      "Est-ce qu'on peut partager une page ?",
+      // Les objets du PRD (§ 3.2), et ce qu'ils portent.
+      ...["une organisation", "une équipe", "une personne", "une page", "une procédure", "un tableau", "un connecteur", "un compte de connecteur", "le journal", "un lien public"].map((name) => `C'est quoi ${name} ?`),
+      ...["un compte", "un fichier", "un membre", "un Contexte d'équipe"].map((name) => `C'est quoi ${name} ?`),
+      "C'est quoi la différence entre une page et une procédure ?",
+      "Qu'est-ce que c'est un Contexte ?",
+      "Ça sert à quoi un Contexte ?",
+      "À quoi ça sert, un Contexte ?",
+      "Un Contexte, ça sert à quoi ?",
+      "Peut-on ajouter une colonne à un tableau ?",
+      "Est-ce qu'une page peut être partagée ?",
+      "Est-ce qu'on peut restaurer une version ?",
+      "Est-ce que je peux inviter une personne dans une équipe ?",
+    ]
+    const data = [
+      "Combien de pages dans l'équipe ventes ?",
+      "C'est quoi la page des tarifs ?",
+      "C'est quoi le tableau ?",
+      "C'est quoi un tableau de bord ?",
+      "C'est quoi le Contexte de l'équipe ventes ?",
+      "Quelle est la différence entre une page et un devis ?",
+      "Est-ce qu'on peut supprimer la page des tarifs ?",
+      "Est-ce qu'on peut partager une page avec Valbrune ?",
+      "Quelles procédures puis-je lancer ?",
+      "Qui a accès à la page ventes/devis ?",
+      "C'est quoi un devis ?",
+      "C'est quoi le compte de Valbrune ?",
+      "C'est quoi la différence entre la page des tarifs et une procédure ?",
+      "Combien de membres dans une équipe ?",
+      "Peut-on ajouter une colonne au tableau des prospects ?",
+      "Est-ce que la page des tarifs peut être partagée ?",
+      // Aucun objet de la plateforme nommé : dans le doute, une question de données.
+      "Est-ce que je peux inviter quelqu'un ?",
+    ]
+    for (const phrase of help) expect(isDataQuestion(phrase), phrase).toBe(false)
+    for (const phrase of data) expect(isDataQuestion(phrase), phrase).toBe(true)
+    // Le genre ne bouge pas : la consigne servie et les classements le lisent.
+    expect(requestKind("C'est quoi un Contexte ?")).toBe("data")
+  })
+
   // E11-S04 (AC-b2) : « comment » et les formules de demande quittent les questions de données.
   it("should tell a how question and a polite request from a data question", () => {
     const kinds = ["Comment je crée un projet ?", "Peux-tu ajouter une tâche ?", "Est-ce que tu peux relancer les devis ?", "Est-ce qu'il reste des prospects", "Relance les devis en attente."]
@@ -164,11 +217,12 @@ describe("isDataQuestion (AC4)", () => {
       `mets à jour${" à".repeat(995)}`,
       "é".repeat(2000),
       `${"relancer ".repeat(222)}xx`,
+      `c'est quoi un contexte${" ?".repeat(988)}x?`,
     ].map((phrase) => phrase.slice(0, 2000))
     const summary = { title: "t".repeat(200), summary: `${"relance ".repeat(24)}` }
     for (const phrase of hostile) {
       const started = performance.now()
-      requestKind(phrase)
+      isDataQuestion(phrase)
       wordsInCommon(phrase, summary)
       expect(performance.now() - started, phrase.slice(0, 30)).toBeLessThan(TEMPS_LINEAIRE_MS)
     }

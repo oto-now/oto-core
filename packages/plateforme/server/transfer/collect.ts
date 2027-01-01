@@ -17,7 +17,7 @@ import {
   type PivotSource,
   type TreePivot,
 } from "../../schemas/tree-transfer"
-import { FILTERED_ROWS_MAX } from "../../schemas/tables"
+import { FILTERED_ROWS_MAX, writableLifecycle } from "../../schemas/tables"
 import { ACCESS_LEVELS, nodeLevels } from "../access"
 import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
@@ -151,7 +151,9 @@ async function pivotNode(db: PlatformDb, node: NodeRow, relative: string, report
       return null
     }
     const rows = blocks.map((block) => pivotRow(toReadRow(block, published.header, new Map(), { provenance: true })))
-    return { ...head, kind: "table", table: { header: published.header, rows } }
+    const { lifecycle, ...header } = published.header
+    // Un plafond propre rangé reste ici : l'import d'une arborescence le refuse, comme toute porte qui écrit un cycle.
+    return { ...head, kind: "table", table: { header: { ...header, ...(lifecycle ? { lifecycle: writableLifecycle(lifecycle) } : {}) }, rows } }
   }
   // Un Contexte voyage en page : à la destination, son chemin ne désigne pas forcément le Contexte d'une équipe. Une page
   // jamais publiée (la racine d'une équipe, souvent) voyage vide, pour que ses descendants aient un parent.

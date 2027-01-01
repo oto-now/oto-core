@@ -17,6 +17,7 @@ import type { Identity } from "../identity"
 import { cut } from "../journal"
 import { charCount, formatCount } from "../nodes/document"
 import { findNode, type NodeRow } from "../nodes/lookup"
+import { readDate, type Zone } from "../../schemas/table-dates"
 import { COLUMN_TEXT_MAX, instantOf, isEmail, isRecord, isValidDate, maxLengthOf } from "../../schemas/tables"
 import { parseTableHeader } from "./header"
 
@@ -46,9 +47,10 @@ function addressProblem(column: TableColumn, value: unknown): string | null {
 
 /**
  * Pourquoi une valeur ne convient pas à la colonne, ou `null` (AC3). `null` n'est jamais une valeur ;
- * un nombre est un nombre JSON (`"12000"` refusé), un booléen un booléen JSON (`"true"` refusé).
+ * un nombre est un nombre JSON (`"12000"` refusé), un booléen un booléen JSON (`"true"` refusé). `zone` : celui de
+ * `readDate`, que seule une écriture donne.
  */
-export function valueProblem(column: TableColumn, value: unknown): string | null {
+export function valueProblem(column: TableColumn, value: unknown, zone?: Zone | null): string | null {
   if (value === null || value === undefined) return "expected a value (not null)"
   switch (column.type) {
     case "number":
@@ -58,11 +60,11 @@ export function valueProblem(column: TableColumn, value: unknown): string | null
     case "enum":
       return typeof value === "string" && (column.options ?? []).includes(value) ? null : `expected one of: ${(column.options ?? []).join(", ")}`
     case "date":
-      return typeof value === "string" && isValidDate(value) ? null : `expected a date YYYY-MM-DD, e.g. 2026-09-24 (not ${shown(value)})`
-    case "datetime":
-      return typeof value === "string" && instantOf(value) !== null
-        ? null
-        : `expected a date and time with a time zone, e.g. 2026-09-24T14:30:00Z (not ${shown(value)})`
+    case "datetime": {
+      const read = readDate(column.type, value, { zone })
+      if ("value" in read) return null
+      return read.clock ? read.refusal : `${read.refusal} (not ${shown(value)})`
+    }
     case "email":
     case "url":
       return addressProblem(column, value)
@@ -80,9 +82,11 @@ export function utcText(value: string): string {
   return instant === null ? value : new Date(instant).toISOString()
 }
 
-/** La forme rangée d'une valeur conforme : une date et heure passe en UTC `…Z` (AC3) ; le reste tel quel. */
-export function normalizeValue(column: TableColumn, value: CellValue): CellValue {
-  return column.type === "datetime" && typeof value === "string" ? utcText(value) : value
+/** La forme rangée d'une valeur conforme : une date et heure passe en UTC `…Z` (AC3), lue dans `zone` sans son fuseau ; le reste tel quel. */
+export function normalizeValue(column: TableColumn, value: CellValue, zone?: Zone | null): CellValue {
+  if (column.type !== "datetime") return value
+  const read = readDate("datetime", value, { zone })
+  return "value" in read ? read.value : value
 }
 
 // ------------------------------------------------------------------------------ Cellules d'une ligne
@@ -96,6 +100,8 @@ export type RowBlock = {
   claimed_by: string | null
   claimed_by_user: string | null
   lease_until: string | null
+  /** Réservations depuis la dernière écriture, celle en cours comprise. */
+  unwritten_claims: number
 }
 
 // Les cellules d'une ligne et sa clé typée vivent dans `schemas/csv.ts`, que la page publique lit aussi (E11-S05,

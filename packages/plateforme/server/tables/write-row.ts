@@ -14,6 +14,7 @@
 // `force`, `readonly_override`, le marqueur `vide_assume`, `required_when`, `pattern`.
 import type { CellValue, TableColumn, TableHeader } from "../../schemas"
 import type { TableCellInput } from "../../schemas/table-write"
+import type { Zone } from "../../schemas/table-dates"
 import { isRecord } from "../../schemas/tables"
 import { columnOf } from "./header"
 import { keyValue, rowCells, shown, valueProblem, normalizeValue, type RowBlock } from "./meta"
@@ -85,6 +86,8 @@ export type RowWriteRequest = {
   current: CurrentRow
   input: RowWriteInput
   actor: RowActor
+  /** Le fuseau des heures écrites sans le leur (`readDate`). */
+  zone?: Zone | null
 }
 
 type Cell = { value: CellValue | null; comment?: string; link?: string }
@@ -135,8 +138,8 @@ function own(record: Readonly<Record<string, unknown>>, name: string): unknown {
   return Object.hasOwn(record, name) ? record[name] : undefined
 }
 
-/** Ce qu'une écriture ajoute à la provenance d'une cellule : son origine, un commentaire, un lien, une raison, la révision posée par une réservation (N24). */
-type ProvenanceExtra = { origin?: "agent" | "human" | "import" | "verified_empty"; comment?: string; link?: string; reason?: string; claim_revision?: number }
+/** Ce qu'une écriture ajoute à la provenance d'une cellule : son origine, un commentaire, un lien, une raison. */
+type ProvenanceExtra = { origin?: "agent" | "human" | "import" | "verified_empty"; comment?: string; link?: string; reason?: string }
 
 /**
  * La provenance d'une cellule écrite par un assistant (H94, N21), seule construction pour l'écriture,
@@ -183,13 +186,13 @@ function applySet(work: Work, column: TableColumn, raw: TableCellInput): void {
     annotate(work, name, comment, link)
     return
   }
-  const typeProblem = valueProblem(column, value)
+  const typeProblem = valueProblem(column, value, work.request.zone)
   const problem = typeProblem === null ? ruleProblem(work, column, value) : `${name}: ${typeProblem}.`
   if (problem !== null) {
     work.problems.push(problem)
     return
   }
-  const next = normalizeValue(column, value)
+  const next = normalizeValue(column, value, work.request.zone)
   if (stored !== undefined && stored !== null) work.destroyed.push({ column: name, by: "set", was: describeValue(stored), now: next })
   work.data[name] = next
   work.provenance[name] = cellProvenance(work.request.actor, own(work.provenance, name), { ...(comment === undefined ? {} : { comment }), ...(link === undefined ? {} : { link }) })

@@ -230,9 +230,9 @@ describe.skipIf(!sqlConfigured)(portable("table.write on a real database"), { ti
         call(tableWrite, ref.identityOf("claire"), { table: PROSPECTS.path, rows: [{ key: "Camping Les Pins", set: { ville: proved("Coudray") } }] }, both),
       ])
       expect(await fixture.row("Camping Les Pins")).toMatchObject({ revision: 4, data: { contact: "Inès Vidal-Roy", ville: "Coudray" } })
-      // Trois mises à jour gardées (une a croisé l'autre), aucune ne nomme `key` ni `node_id` (AC16) : les colonnes de leur `set`.
+      // Trois mises à jour gardées (une a croisé l'autre), aucune ne nomme `key` ni `node_id` (AC16) : les colonnes de leur `set`, le compte des réservations remis à 0 avec elles.
       const updated = blockWrites(both.calls).map((one) => [one.op, setColumns(one)])
-      expect(updated).toEqual(Array.from({ length: 3 }, () => ["update", ["data", "provenance", "revision", "updated_by"]]))
+      expect(updated).toEqual(Array.from({ length: 3 }, () => ["update", ["data", "provenance", "revision", "unwritten_claims", "updated_by"]]))
 
       // Une autre écriture passe avant chaque mise à jour : sans révision, la ligne est réappliquée deux fois
       // au plus puis refusée en conflit (N2) ; avec révision, périmée dès la première (N26). Chaque course est journalisée.
@@ -317,7 +317,7 @@ describe.skipIf(!sqlConfigured)(portable("table.write on a real database"), { ti
       // La base refuse un paramètre `jsonb` qui porte une moitié de paire de substitution (22P02) : la vraie base le dit elle-même.
       const dupont = 'SARL "Dupont (Fils)"'
       const tables = fixtureTables()
-      const [seeded] = rowBlocks(TABLE_ID, [{ key: dupont, data: { entreprise: dupont, statut: "à traiter" }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null }])
+      const [seeded] = rowBlocks(TABLE_ID, [{ key: dupont, data: { entreprise: dupont, statut: "à traiter" }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null, unwritten_claims: 0 }])
       tables.blocks.push({ ...seeded, id: `${TABLE_ID}:row:dupont` })
       const simulated = await fixture.database(tables)
       const lea = ref.identityOf("lea")
@@ -537,7 +537,7 @@ describe.skipIf(!sqlConfigured)(portable("table.write on a real database"), { ti
 
     it("should refuse, never update, a key another creation took meanwhile under create_only, and log the race (AC-a2)", async () => {
       const taken = rowBlocks(TABLE_ID, [
-        { key: "Nouveau Prospect", data: { entreprise: "Nouveau Prospect", statut: "à traiter" }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null },
+        { key: "Nouveau Prospect", data: { entreprise: "Nouveau Prospect", statut: "à traiter" }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null, unwritten_claims: 0 },
       ]).map((row) => ({ ...row, id: `${TABLE_ID}:row:pris` }))
       let raced = false
       // L'autre création passe juste avant l'insertion du service : `uq_blocks_node_id_state_key` écarte la sienne.

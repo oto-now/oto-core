@@ -45,7 +45,7 @@ function skipped(key: string, row: StoredRow, column: string): ReviewOutcome {
 /**
  * La décision écrite en une requête (AC11) : `data` et `provenance` réécrits entiers, sans risque sous
  * la garde de la révision et de l'état ; `null` quand aucune ligne n'est écrite. Face SQL (E01-S10,
- * lot c1) : toute valeur liée, gardes comprises.
+ * lot c1) : toute valeur liée, gardes comprises. Une décision est une écriture : le compte des réservations repart à 0.
  */
 async function writeDecision(db: PlatformDb, row: StoredRow, decision: Decision): Promise<{ revision: number } | null> {
   const provenance = isRecord(row.provenance) ? row.provenance : {}
@@ -57,7 +57,7 @@ async function writeDecision(db: PlatformDb, row: StoredRow, decision: Decision)
       (sql) => sql<{ revision: number }[]>`
         update platform.blocks
            set data = ${sql.json(data)}, provenance = ${sql.json(asJson({ ...provenance, [decision.column]: stateProvenance }))},
-               revision = ${decision.revision + 1}, updated_by = ${decision.userId}
+               revision = ${decision.revision + 1}, updated_by = ${decision.userId}, unwritten_claims = 0
          where id = ${row.id} and state = ${"published"} and revision = ${decision.revision}
            and data ->> ${decision.column} = ${decision.expected}
         returning revision`,
@@ -94,7 +94,7 @@ export async function decideReview(db: PlatformDb, identity: Identity, input: un
   const done = (outcome: ReviewOutcome): ReviewResult => ({ outcome, target: path, teamId })
   const gone = () => new PlatformError("not_found", `Row ${key} no longer exists in ${path}.`)
   const row = await rowByKey(db, table.node.id, key)
-  if (!row) throw gone()
+  if (!row) throw keyed.unlessStored === undefined ? gone() : new PlatformError("invalid_arguments", keyed.unlessStored)
   if (row.revision !== args.revision || stateOf(row, lifecycle.column) !== review.state) return done(skipped(key, row, lifecycle.column))
   const state = args.decision === "approve" ? review.approve : review.reject
   const decision = { column: lifecycle.column, expected: review.state, state, revision: args.revision, userId: identity.user.id, reason: args.reason }

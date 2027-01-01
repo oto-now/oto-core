@@ -4,6 +4,7 @@
 // d'ESLint. Sans lui, une écriture de 50 lignes ne dirait ni lesquelles sont passées ni ce qu'elle a
 // effacé.
 import type { TableRowRead } from "../../schemas"
+import { readInText, type ReadIn } from "../../schemas/table-dates"
 import type { FunctionOutput } from "../catalog/define"
 import { boundedList } from "../errors"
 import { formatCount } from "../nodes/document"
@@ -96,14 +97,14 @@ function outcomeData(outcome: RowOutcome): Record<string, unknown> {
   }
 }
 
-/** Le compte rendu d'un appel (AC2) : « ventes/suivi_prospects: 49 row(s) written (49 created, 0 updated), 0 unchanged, 1 refused. », puis une ligne par ligne. */
-export function writeReport(path: string, outcomes: readonly ReportedRow[]): FunctionOutput {
+/** Le compte rendu d'un appel (AC2) : « ventes/suivi_prospects: 49 row(s) written (49 created, 0 updated), 0 unchanged, 1 refused. », les heures lues dans le fuseau de l'appel, puis une ligne par ligne. */
+export function writeReport(path: string, outcomes: readonly ReportedRow[], readIn: ReadIn | null = null): FunctionOutput {
   const count = (status: RowOutcome["status"]) => outcomes.filter((outcome) => outcome.status === status).length
   const [created, updated, unchanged, refused] = [count("created"), count("updated"), count("unchanged"), count("refused")]
   const written = created + updated
   const summary = `${path}: ${formatCount(written)} row(s) written (${formatCount(created)} created, ${formatCount(updated)} updated), ${formatCount(unchanged)} unchanged, ${formatCount(refused)} refused.`
   return {
-    text: [summary, ...outcomes.map(reportedLine)].join("\n"),
-    data: { table: path, written, refused, rows: outcomes.map((outcome) => ({ ...outcomeData(outcome), ...(outcome.merged ? { merged_rows: outcome.merged } : {}) })) },
+    text: [summary, ...(readIn ? [readInText(readIn)] : []), ...outcomes.map(reportedLine)].join("\n"),
+    data: { table: path, written, refused, ...(readIn ? { read_in: readIn } : {}), rows: outcomes.map((outcome) => ({ ...outcomeData(outcome), ...(outcome.merged ? { merged_rows: outcome.merged } : {}) })) },
   }
 }

@@ -117,6 +117,13 @@ describe.skipIf(!sqlConfigured)(portable("checkArgs of the table functions on a 
       logged.mockRestore()
     })
 
+    it("should judge a time without its zone by the time_zone of the call, reserved or not, and propose it when it is missing", async () => {
+      const call = (relance_le: string, extra: Record<string, unknown> = {}) => problemsOf(tableWrite, { table: TABLE, rows: [{ key: "<ref>", set: { relance_le: { value: relance_le, comment: "<où>" } } }], ...extra })
+      expect(await call("2026-09-24T14:30")).toEqual(['relance_le: a time needs its time zone: write 2026-09-24T14:30:00+02:00, or pass time_zone, e.g. "Europe/Paris" (not "2026-09-24T14:30")'])
+      for (const time_zone of ["Europe/Paris", "<fuseau>"]) expect(await call("2026-09-24T14:30", { time_zone }), time_zone).toEqual([])
+      expect(await call("2026-03-29T02:30", { time_zone: "Europe/Paris" })).toEqual(["relance_le: 02:30 does not exist on 2026-03-29 in Europe/Paris: the clock goes from 02:00 to 03:00"])
+    })
+
     it("should skip every check of the table when the table is a placeholder, without reading anything", async () => {
       for (const fn of [tableSchema, tableRows, tableAggregate, tableWrite, tableClaim, tableRelease]) {
         const { problems, calls } = await check(fn, { table: "<tableau>", worker: "<prénom>", key: "<ref>", state: "en cours", rows: [{ key: "<ref>", set: { couleur: 1 } }] })

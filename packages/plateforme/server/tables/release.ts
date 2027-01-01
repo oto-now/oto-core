@@ -24,7 +24,7 @@ import { loadTable, type LoadedTable } from "./meta"
 import { requireWrite, tableResult, tableTeamId } from "./output"
 import { decisionNames, releaseStates, rowKey, stateRule } from "./row-rules"
 import { asJson, rowByKey, updateRow, type StoredRow } from "./row-store"
-import { FORMER_MEMBER } from "./rows"
+import { FORMER_MEMBER, setAsideReason, unwrittenText } from "./rows"
 import { cellProvenance } from "./write-row"
 
 /** L'état demandé (AC24) : ni l'état de travail, ni une décision de la revue, ni un état inconnu ; refusé avant toute lecture de ligne. */
@@ -47,7 +47,7 @@ async function holders(context: FunctionContext, row: StoredRow, worker: string)
 
 /**
  * La ligne rendue (AC24) : l'état posé, sa provenance, le bail vidé (`claimed_by`, `claimed_by_user`,
- * `lease_until` ensemble), révision + 1, sous la garde de la révision lue et du travailleur ; `null`
+ * `lease_until` ensemble), révision + 1, le compte des réservations laissé tel quel, sous la garde de la révision lue et du travailleur ; `null`
  * quand elle a changé entre-temps (reprise par un autre travailleur, écrite).
  */
 async function release(context: FunctionContext, row: StoredRow, change: { column: string; state: string; worker: string }): Promise<StoredRow | null> {
@@ -68,10 +68,11 @@ async function release(context: FunctionContext, row: StoredRow, change: { colum
   return updateRow(context.db, row, values, { claimedBy: change.worker })
 }
 
-/** Rendue au premier état sans rien d'écrit depuis sa réservation (AC25, N13) : la révision posée par la réservation n'a pas bougé. */
-function livelock(row: StoredRow, column: string): boolean {
-  const provenance = isRecord(row.provenance) ? row.provenance[column] : undefined
-  return isRecord(provenance) && provenance.claim_revision === row.revision
+/** La note d'une ligne rendue au premier état sans rien d'écrit depuis une réservation au moins (AC25, N13) : elle revient, ou elle est mise de côté. */
+function unwrittenNote(key: string, state: string, row: StoredRow, setAside: string | null): string[] {
+  if (setAside !== null) return [`Note: ${key} is set aside: ${setAside}. A write that changes a row puts it back in the queue.`]
+  if (row.unwritten_claims === 0) return []
+  return [`Note: ${key} goes back to « ${state} » after ${unwrittenText(row.unwritten_claims)}. Release it to another state if you are done with it.`]
 }
 
 async function releaseRow(context: FunctionContext, validated: TableReleaseArgs): Promise<FunctionOutput> {
@@ -89,6 +90,7 @@ async function releaseRow(context: FunctionContext, validated: TableReleaseArgs)
   const path = table.node.path
   const teamId = await tableTeamId(context.db, table)
   const row = await rowByKey(context.db, table.node.id, key)
+  if (!row && keyed.unlessStored !== undefined) throw new PlatformError("invalid_arguments", keyed.unlessStored)
   if (!row) throw new PlatformError("not_found", `Unknown row ${key} in ${path}.`)
   // Une ligne sans bail n'est pas un échec (N10) : rien à rendre.
   if (!row.claimed_by) return tableResult(table, { text: `${key} is not claimed: nothing to release. This is not a failure.`, data: { table: path, key, released: false } }, teamId)
@@ -96,14 +98,13 @@ async function releaseRow(context: FunctionContext, validated: TableReleaseArgs)
     const { holder, caller } = await holders(context, row, args.worker)
     throw new PlatformError("conflict", `${key} is claimed by ${holder}, not ${caller}.`)
   }
-  const unchanged = state === lifecycle.states[0] && livelock(row, lifecycle.column)
   const released = await release(context, row, { column: lifecycle.column, state, worker: args.worker })
   if (!released) throw changedMeanwhile("tables: release", `${table.node.id}#${key}`, `${key} changed meanwhile (another worker may hold it now): read it with table.rows.`)
-  const note = unchanged
-    ? [`Note: ${key} goes back to « ${state} » unchanged; a claim with the same filter will serve it again. Release it to another state if you are done with it.`]
-    : []
+  const setAside = setAsideReason(released, table.header, Date.now())
+  const note = state === lifecycle.states[0] ? unwrittenNote(key, state, released, setAside) : []
   const text = [`${key} released → « ${state} » (revision ${released.revision}).`, ...note].join("\n")
-  return tableResult(table, { text, data: { table: path, key, state, revision: released.revision, released: true } }, teamId)
+  const data = { table: path, key, state, revision: released.revision, released: true, unwritten_claims: released.unwritten_claims, ...(setAside !== null ? { set_aside: setAside } : {}) }
+  return tableResult(table, { text, data }, teamId)
 }
 
 export const tableRelease = defineFunction({
@@ -112,7 +113,7 @@ export const tableRelease = defineFunction({
   class: "write",
   origin: "paquet",
   description:
-    "Frees a row you claimed with table.claim and sets its next state (default: the first state of the work queue). Use it when you are done with a claimed row, with the same worker name; the working state is set only by table.claim, and the decisions of a review only by a person, unless the table lets assistants decide (table.schema says it).",
+    "Frees a row you claimed with table.claim and sets its next state (default: the first state of the work queue). Use it when you are done with a claimed row, with the same worker name; the working state is set only by table.claim, and the decisions of a review only by a person, unless the table lets assistants decide (table.schema says it). A release is not a write. A row claimed three times with nothing written to it is set aside, and the table says so. If you regularly go over the same rows, write the date and time of your pass in the row: writing the same value again is not a write.",
   schema: tableReleaseArgsSchema,
   examples: [{ table: "ventes/suivi_prospects", key: "Mairie de Valbrune", worker: "claude-claire", state: "à revoir" }],
   refusals: [

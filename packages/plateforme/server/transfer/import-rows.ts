@@ -8,7 +8,7 @@ import { inTransaction } from "../errors"
 import { takeOverRows } from "../nodes/origins"
 import { loadTable } from "../tables/meta"
 import { rowKey } from "../tables/row-rules"
-import { tableWrite } from "../tables/write"
+import { writeRows } from "../tables/write"
 import type { PlanNode } from "./formats"
 import { refusalOf, type ImportReport } from "./import-report"
 
@@ -59,8 +59,7 @@ export async function writeTableRows(context: FunctionContext, report: ImportRep
     if (from > write.from && write.outOfTime()) return from
     batch = batchFrom(header, rows, from)
     const args = tableWriteArgsSchema.parse({ table: destination, rows: batch.map(write.asWritten) })
-    // `run` d'une fonction du registre est typé sur l'union de ses schémas (`never` ici) : `args` sort de son propre schéma.
-    const output = await tableWrite.run(context, args as never)
+    const output = await writeRows(context, args)
     // `data` d'une fonction est un objet libre : la forme des lignes est celle que `table.write` rend.
     const outcomes = Array.isArray(output.data?.rows) ? (output.data.rows as { key?: unknown; status?: unknown; problems?: string[] }[]) : []
     for (const outcome of outcomes) {

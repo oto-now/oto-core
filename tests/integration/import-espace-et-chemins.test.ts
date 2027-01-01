@@ -274,6 +274,26 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(await rowsOf(`${shared}/numeros`)).toBe(3)
   })
 
+  it("should know, with complete, a row stored under a date that is not of the type, and never create one", async () => {
+    const dated = (keys: string[]) => {
+      const table = { header: { columns: [{ name: "jour", type: "date" }, { name: "rang", type: "number" }], key: "jour" }, rows: keys.map((key, rang) => ({ key, set: { rang } })) }
+      return { ...pivotOf([{ path: "jours" }]), nodes: [{ path: "jours", kind: "table", title: "Jours", summary: "Un tableau inventé.", table }] }
+    }
+    const again = async (keys: string[], more: Record<string, unknown> = {}) => {
+      source = JSON.stringify(dated(keys))
+      return (await nodeImportTree.run(context(), treeImportArgsSchema.parse({ source_url: "https://exemple.test/arbre.json", parent: shared, ...more }) as never)).data
+    }
+    expect(await again(["2026-09-23"])).toMatchObject({ refused: [] })
+    // Aucune fonction ne range ce texte : il se sème par la connexion d'administration.
+    const found = await findNode(ada.db, ada.identity, `${shared}/jours`)
+    await fx.admin`insert into platform.blocks (org_id, node_id, state, type, key, data) values (${o.org.id}, ${found!.node.id}, 'published', 'row', '24/09/2026', ${fx.admin.json({ rang: 1 })})`
+    expect(await again(["2026-09-23", "24/09/2026"], { collision: "complete" })).toMatchObject({ updated: [], refused: [], incomplete: [] })
+    expect(await again(["24/09/2026", "25/09/2026", "2026-09-26"], { collision: "complete" })).toMatchObject({
+      refused: [{ path: `${shared}/jours (row 25/09/2026)`, reason: expect.stringContaining("expected a date") }],
+    })
+    expect(await rowsOf(`${shared}/jours`)).toBe(3)
+  })
+
   it("should say again, at every import, the rows the table refused", async () => {
     const pivot = tableau("refus", 3)
     Object.assign(pivot.nodes[0].table.rows[1].set, { rang: "pas un nombre" })

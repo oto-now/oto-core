@@ -10,6 +10,7 @@
 // l'arrivée (un Contexte, un chemin pris ou réservé) fait placer le nœud au premier chemin libre, ses enfants le suivant.
 // Sans lui, une base de connaissances se recopierait page par page par l'assistant, et un tableau y perdrait son schéma et
 // ses preuves.
+import { dayFirstText, zonelessColumns, zonelessText } from "../../schemas/csv-cells"
 import { sourcesOp, UNREAD_IN_TEXT } from "../../schemas/sources"
 import type { TableHeader } from "../../schemas/tables"
 import type { TreeCollision, TreeImportArgs } from "../../schemas/tree-transfer"
@@ -68,15 +69,18 @@ async function placeBeside(run: Run, node: PlanNode, destination: string): Promi
   return placed
 }
 
-/** La création vide d'un nœud au chemin `target`, dans l'espace demandé ; à blanc, le chemin est seulement retenu. */
+/** La création vide d'un nœud au chemin `target`, dans l'espace demandé ; à blanc, le chemin est seulement retenu. Les colonnes d'heures sans fuseau d'un CSV, créées en texte, se disent au rapport. */
 async function createEmpty(run: Run, node: PlanNode, target: string): Promise<void> {
   const long = tooLong(target)
   if (long !== null) throw new PlatformError("invalid_arguments", long)
   if (run.planned) run.planned.add(target)
   else {
-    const body = node.kind === "table" ? { header: await creationHeader(node) } : {}
+    const header = node.kind === "table" ? await creationHeader(node) : undefined
+    const body = header ? { header } : {}
     const space = run.args.space ? { space: run.args.space } : {}
     await writeNodeLazily(run.context.db, run.context.identity, { path: target, kind: node.kind, title: node.title, summary: node.summary, ...space, ...body }, run.origin)
+    const zoneless = header && node.csv ? zonelessColumns(header, node.csv.rows) : []
+    if (zoneless.length > 0) run.report.notes.push(`${target}: ${zonelessText(zoneless)}`)
   }
   run.report.created.push(target)
   if (!run.planned) await keepOrigin(run.context, run.report, { node, destination: target, isNew: true })
@@ -241,6 +245,13 @@ async function fillTable(run: Run, table: { destination: string; nodeId: string 
   return next
 }
 
+/** Les lignes d'un CSV de la source ; les dates lues jour d'abord se disent au rapport. */
+async function fillFromCsv(run: Run, destination: string, csv: NonNullable<PlanNode["csv"]>): Promise<void> {
+  const rows = await csvRows(run, csv.rows)
+  const { dayFirst } = await importRows(run.context, { path: destination, by: run.origin, comment: `Importé de ${run.source}`, headers: csv.headers, rows })
+  if (dayFirst) run.report.notes.push(`${destination}: ${dayFirstText(dayFirst)}`)
+}
+
 /**
  * Passe 2 : le contenu d'un nœud ; un chemin pris garde le sien s'il n'est pas vide, sauf avec `overwrite` (`kept`). Rend la ligne
  * d'où repartir quand le temps de l'appel s'achève au milieu d'un tableau, `null` sinon.
@@ -270,10 +281,7 @@ async function fill(run: Run, node: PlanNode, fromRow: number): Promise<number |
     if (node.kind === "table") {
       const next = node.table ? await fillTable(run, { destination, nodeId: found.node.id }, node.table.rows, fromRow) : null
       if (next !== null) return next
-      if (node.csv) {
-        const rows = await csvRows(run, node.csv.rows)
-        await importRows(run.context, { path: destination, by: run.origin, comment: `Importé de ${run.source}`, headers: node.csv.headers, rows })
-      }
+      if (node.csv) await fillFromCsv(run, destination, node.csv)
     } else {
       if (!(await writeBody(run, node, destination, { node: found.node, created }))) return null
     }

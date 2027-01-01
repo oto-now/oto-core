@@ -111,7 +111,7 @@ export const EXPORTED = [
   table('blocks', {
     newKey: 'uuid',
     key: ['id', 'state'],
-    columns: cols('id state org_id node_id position type text data key provenance revision claimed_by claimed_by_user lease_until created_by updated_by created_at updated_at'),
+    columns: cols('id state org_id node_id position type text data key provenance revision claimed_by claimed_by_user lease_until last_claimed_at unwritten_claims created_by updated_by created_at updated_at'),
     excluded: left(WHY.computed, 'search_tsv'),
     follows: { node_id: 'nodes' },
     people: ['claimed_by_user', 'created_by', 'updated_by'],

@@ -33,7 +33,7 @@ function contenuDe(sortie: unknown): string {
   return (sortie as { data: { content: string } }).data.content
 }
 
-const row = (data: Record<string, unknown>): RowBlock => ({ key: String(data.entreprise), data, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null })
+const row = (data: Record<string, unknown>): RowBlock => ({ key: String(data.entreprise), data, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null, unwritten_claims: 0 })
 
 describe.skipIf(!sqlConfigured)(portable("the exports of a page and of a table"), { timeout: CASE_TIMEOUT }, () => {
   let seed: SeededData
