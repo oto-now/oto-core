@@ -35,6 +35,12 @@ const OIDC_ISSUER = "https://issuer.example.invalid/oidc"
 /** Domaines de travail de B, autres que ceux du script Démo (AC8 : la liste d'A ne cite pas ceux de B). */
 const DOMAINS_B = "logistics, delivery planning"
 
+/**
+ * La date des commentaires de B, plus ancienne que B : l'email groupé les laisse. La base est partagée, et le passage d'une
+ * autre suite marquerait sinon comme envoyés ceux qui concernent `c` : B relue ne serait plus la même.
+ */
+const BEFORE_B = "2020-01-01T00:00:00Z"
+
 /** Les marqueurs de B (AC6, AC12) : chemins, titres et mots qui n'existent que chez B. */
 export const MARKERS = {
   folder: { path: "exploitation", title: "Exploitation" },
@@ -127,6 +133,7 @@ async function seedBoth(fx: LocalFixtures, admin: TestSql, admins: { a: SqlUser;
   const b = place(slugs.b)
   const settings = { ...settingsOf(orgs.find((org) => org.id === b.id)?.settings), domains: DOMAINS_B }
   await admin`update platform.orgs set settings = ${admin.json(JSON.parse(JSON.stringify(settings)))} where id = ${b.id}`
+  await admin`update platform.comments set created_at = ${BEFORE_B} where org_id = ${b.id}`
   return { a: place(slugs.a), b: { ...b, domains: DOMAINS_B } }
 }
 
@@ -342,7 +349,7 @@ async function seedRows(fx: LocalFixtures, admin: TestSql, of: { b: Place; peopl
     "comment thread of B insert",
   )
   const comment = await one(
-    admin<{ id: string }[]>`insert into platform.comments (org_id, thread_id, author, text) values (${b.id}, ${thread.id}, ${people.b.id}, 'Tournée du lundi à revoir.') returning id`,
+    admin<{ id: string }[]>`insert into platform.comments (org_id, thread_id, author, text, created_at) values (${b.id}, ${thread.id}, ${people.b.id}, 'Tournée du lundi à revoir.', ${BEFORE_B}) returning id`,
     "comment of B insert",
   )
   // Ce que l'assistant d'une personne de B a lu de ce fil (`20261229193100`).
