@@ -192,7 +192,7 @@ describe.skipIf(!sqlConfigured)(portable("the table functions through acme_call"
         },
       })
       expect(tableRelease.description).toBe(
-        "Frees a row you claimed with table.claim and sets its next state (default: the first state of the work queue). Use it when you are done with a claimed row, with the same worker name; the working state is set only by table.claim, and the decisions of a review only by a person, unless the table lets assistants decide (table.schema says it). A release is not a write. A row claimed three times with nothing written to it is set aside, and the table says so. If you regularly go over the same rows, have the assistant write the date of its pass.",
+        "Frees a row you claimed with table.claim and sets its next state (default: the first state of the work queue). Use it when you are done with a claimed row, with the same worker name; the working state is set only by table.claim, and the decisions of a review only by a person, unless the table lets assistants decide (table.schema says it). A release is not a write. A row claimed three times with nothing written to it is set aside, and the table says so. If you regularly go over the same rows, write the date of your pass in the row.",
       )
     })
   })
