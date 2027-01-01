@@ -193,7 +193,7 @@ describe("The custom connector, created on the screen", () => {
     expect(screen.getByLabelText(/Clé d'API/)).toBeInTheDocument()
   })
 
-  it("should give the return address of an OAuth connector and lead to the island where its application is registered", async () => {
+  it("should give the return address of an OAuth connector and lead to the sheet where its application is entered", async () => {
     const { rerender } = await lireLeDocument()
     repondre({ verdict: { problems: [], changes: { ...CHANGES, mode: "consent", application: "missing" } } })
     await presser("Contrôler")
@@ -213,16 +213,12 @@ describe("The custom connector, created on the screen", () => {
         applications: [{ connector: CLE, label: "Orders", state: "missing", clientId: null, updatedAt: null, sentTo: "id.exemple.test", otherAddresses: [], boundTo: "liaison", redirectUri: retour }],
       })
     )
-    // jsdom n'a pas `scrollIntoView`, que tout navigateur visé a.
-    const defiler = vi.fn()
-    Object.assign(HTMLElement.prototype, { scrollIntoView: defiler })
     await presser("Passer à l'application OAuth")
-    expect(defiler).toHaveBeenCalledWith({ block: "start" })
-    expect(screen.queryByRole("dialog")).toBeNull()
-    expect(screen.getByRole("heading", { name: "Application OAuth de Orders" })).toHaveFocus()
-    // Qui arrive ici sans avoir vu le début y lit les mêmes gestes, l'adresse de retour une seule fois.
-    expect(screen.getByRole("list", { name: "Connecter Orders, dans l'ordre" })).toHaveTextContent("Ici, saisissez son identifiant et son secret.")
-    expect(screen.getAllByText(retour)).toHaveLength(1)
+    const fiche = within(screen.getByRole("dialog", { name: "Ajouter un connecteur" }))
+    expect(fiche.getByRole("heading", { name: "Orders" })).toHaveFocus()
+    expect(fiche.getByRole("list", { name: "Connecter Orders, dans l'ordre" })).toHaveTextContent("Ici, saisissez son identifiant et son secret.")
+    expect(fiche.getByLabelText("Secret de l'application (client_secret)")).toBeInTheDocument()
+    expect(fiche.getAllByText(retour)).toHaveLength(1)
   })
 
   it("should ask for no application again when the one of the connector still serves", async () => {

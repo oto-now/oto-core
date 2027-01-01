@@ -225,8 +225,8 @@ Le parcours, chaque temps par sa porte sous `admin/private-connectors` :
    sans problème, le récapitulatif dit les fonctions ajoutées, changées et retirées, où partira la clé, et les comptes qu'un
    changement d'origine met de côté. « Enregistrer » (`POST …/save`) renvoie le brouillon entier, que le service rejuge : rien
    d'un contrôle passé n'est cru. Il nomme les fonctions qui écrivent, et dit que tous les membres lisent la définition.
-4. **Se connecter** : la version servie, la façon de s'y connecter et les hôtes joints, puis la fiche de l'outil (sa clé) ou
-   l'îlot de son application OAuth, ceux de tout connecteur. Pour une application à enregistrer, les trois gestes dans
+4. **Se connecter** : la version servie, la façon de s'y connecter et les hôtes joints, puis la fiche de l'outil, celle de
+   tout connecteur : sa clé, ou d'abord son application OAuth (l'îlot de l'écran quand la fenêtre n'offre pas encore l'outil). Pour une application à enregistrer, les trois gestes dans
    l'ordre (chez l'outil avec l'adresse de retour, sur l'écran Connecteurs, puis chacun son compte), les mêmes ici et sur
    l'îlot (`etapes-de-l-application.tsx`). Aucun secret ne passe par ces portes.
 

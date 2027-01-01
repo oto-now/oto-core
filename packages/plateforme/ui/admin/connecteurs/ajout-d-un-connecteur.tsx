@@ -27,20 +27,20 @@ import { ANCRE_DU_CATALOGUE, CatalogueDeLAjout, type GouvernanceDesOutils } from
 import type { CompteExistant, FaconDeLOutil, Nommage, OutilAAjouter, PlafondParProprietaire } from "./catalogue-des-connecteurs"
 import { ConnexionChezLeTiers } from "./connexion-chez-le-tiers"
 import { AccordAvantLAjout } from "./accord-avant-l-ajout"
+import { ApplicationDansLaFiche, applicationASaisir, type ApplicationsASaisir } from "./application-dans-la-fiche"
+import { FonctionsDuConnecteur } from "./fonctions-du-connecteur"
 import { FormulaireDAjout } from "./formulaire-d-ajout"
+import { Mur } from "./mur-des-logos"
 import { useAbandon } from "./personnalise/abandon"
 import type { Branchement } from "./personnalise/etape-branchement"
 import { ParcoursPersonnalise } from "./personnalise/parcours"
 import { PlaceDuPied } from "./pied-de-la-fiche"
 import { aMonSiege, type SiegesAdministres } from "./sieges-administres"
 import { SectionDesSieges } from "./sieges-du-connecteur"
-import { connexionEnAttente, titreDeLApplication } from "./refus-des-connecteurs"
+import { connexionEnAttente } from "./refus-des-connecteurs"
 import { adresseDeLaVue } from "./lignes-des-connecteurs"
 
 const TITRE = "Ajouter un connecteur"
-
-/** Les logos du mur de l'état vide : au-delà, « Voir les N outils ». */
-const LOGOS_DU_MUR = 8
 
 const NOMBRES: Readonly<Record<number, string>> = { 2: "Deux", 3: "Trois" }
 
@@ -120,15 +120,6 @@ function applicationEnAttente(outil: OutilAAjouter): EnAttente | null {
   return etat === undefined || etat === "ready" ? null : etat
 }
 
-/** Un connecteur privé que personne ne peut connecter : à qui le demander, et à un administrateur, où l'enregistrer. */
-function ApplicationAttendue({ outil, etat, administre }: { outil: string; etat: EnAttente; administre: boolean }) {
-  return (
-    <Alert tone="review" title={connexionEnAttente(etat, outil)}>
-      {administre ? `Fermez cette fenêtre : elle s'enregistre plus bas sur la page, dans « ${titreDeLApplication(outil)} ».` : undefined}
-    </Alert>
-  )
-}
-
 type OutilChoisiProps = {
   outil: OutilAAjouter
   equipes: { id: string; name: string }[]
@@ -142,13 +133,15 @@ type OutilChoisiProps = {
   apresAjout: (compte: { id: string }) => void
   /** Les sièges de cet outil, pour qui administre ; absent : un outil sans sièges, ou un membre. */
   sieges: SiegesAdministres | undefined
+  /** Les applications OAuth, pour qui administre : celle qui manque à l'outil se saisit dans la fiche. */
+  applications: ApplicationsASaisir | undefined
 }
 
 /**
  * Le second temps, la fiche : le retour au catalogue, l'en-tête de l'outil (son titre prend le focus), le choix de la
  * façon pour un outil qui se connecte de plusieurs façons, puis la connexion de la façon choisie.
  */
-function OutilChoisi({ outil: lOutil, equipes, nommage, plafond, ici, gouvernance, sujets, moi, retour, apresAjout, sieges }: OutilChoisiProps) {
+function OutilChoisi({ outil: lOutil, equipes, nommage, plafond, ici, gouvernance, sujets, moi, retour, apresAjout, sieges, applications }: OutilChoisiProps) {
   const titre = useRef<HTMLHeadingElement>(null)
   useEffect(() => {
     titre.current?.focus()
@@ -162,6 +155,8 @@ function OutilChoisi({ outil: lOutil, equipes, nommage, plafond, ici, gouvernanc
   const bloque = outil.aAdopter
   const attente = applicationEnAttente(outil)
   const chezLeTiers = outil.facon === "consentement" || outil.facon === "branchement"
+  const aSaisir = bloque ? null : applicationASaisir(outil, applications)
+  const [annonce, setAnnonce] = useState("")
   return (
     <div className="flex flex-col gap-4">
       <div>
@@ -183,14 +178,38 @@ function OutilChoisi({ outil: lOutil, equipes, nommage, plafond, ici, gouvernanc
       </div>
       {outil.prestataire && <PrestataireDeLOutil prestataire={outil.prestataire} />}
       <AAdopter outil={outil} gouvernance={gouvernance} />
-      {!bloque && attente && <ApplicationAttendue outil={outil.libelle} etat={attente} administre={gouvernance !== undefined} />}
-      {!bloque && retenue && lOutil.facons && lOutil.facons.length > 1 && <ChoixDeLaFacon facons={lOutil.facons} choisie={retenue.acces.nom} choisir={setChoisie} enEnvoi={enEnvoi} />}
+      {/* Un connecteur privé que personne ne peut connecter, lu par qui ne saisit pas son application. */}
+      {!bloque && attente && !aSaisir && <Alert tone="review" title={connexionEnAttente(attente, outil.libelle)} />}
+      {!bloque && retenue && lOutil.facons && lOutil.facons.length > 1 && <ChoixDeLaFacon facons={lOutil.facons} choisie={retenue.acces.nom} choisir={(acces) => {
+        setAnnonce("")
+        setChoisie(acces)
+      }} enEnvoi={enEnvoi} />}
+      {/* Montée avant l'enregistrement, vide : une région montée avec son message n'est pas annoncée. */}
+      {(aSaisir || annonce) && (
+        <p role="status" className={annonce ? "oto-caption" : "oto-sr-only"}>
+          {annonce}
+        </p>
+      )}
       {/* Avant la connexion : sans siège, elle est refusée. */}
       {!bloque && sieges && <SectionDesSieges {...sieges} />}
       {/* Une instance par façon : une clé saisie, un essai ou un partage choisis pour une façon ne partent jamais par une autre. */}
       <Fragment key={outil.acces?.nom}>
         {/* À adopter, ou sans application OAuth, rien ne s'ajoute : ce que l'outil ferait, et « Annuler ». */}
-        {outil.formulaire?.agreement && !bloque && !attente ? (
+        {aSaisir ? (
+          <>
+            {/* Le focus va au titre de la fiche : la saisie et son bouton partent avec l'enregistrement. */}
+            <ApplicationDansLaFiche
+              contenu={aSaisir}
+              annuler={retour}
+              enregistree={() => {
+                setAnnonce("Application enregistrée.")
+                titre.current?.focus()
+              }}
+              relire={() => titre.current?.focus()}
+            />
+            {outil.fonctions.length > 0 && <FonctionsDuConnecteur titre="Ce que votre assistant IA pourra faire" fonctions={outil.fonctions} />}
+          </>
+        ) : outil.formulaire?.agreement && !bloque && !attente ? (
           <AccordAvantLAjout outil={outil} annuler={retour} />
         ) : chezLeTiers && !bloque && !attente ? (
           <ConnexionChezLeTiers outil={outil} ici={ici} sujets={sujets} moi={moi} administre={gouvernance !== undefined} annuler={retour} signalerLEnvoi={setEnEnvoi} monSiege={aMonSiege(sieges)} />
@@ -211,33 +230,6 @@ function OutilChoisi({ outil: lOutil, equipes, nommage, plafond, ici, gouvernanc
           />
         )}
       </Fragment>
-    </div>
-  )
-}
-
-/** Les logos de l'état vide : un par outil ouvert, les premiers du catalogue ; chacun ouvre la fiche de son outil. */
-function Mur({ outils, ouvrir }: { outils: OutilAAjouter[]; ouvrir: (cle: string | null) => void }) {
-  const uns = outils.filter((outil) => outil.bloquePar === null)
-  if (uns.length === 0) return null
-  const tous = outils.length
-  return (
-    <div className="oto-card flex flex-col items-center gap-3">
-      <ul aria-label="Quelques outils" className="grid w-full grid-cols-3 gap-2 sm:grid-cols-4">
-        {uns.slice(0, LOGOS_DU_MUR).map((outil) => (
-          <li key={outil.connecteur}>
-            {/* `.oto-card[data-interactive]` pose `display: block` : la colonne en flex vit dans un enfant. */}
-            <button type="button" data-interactive="" className="oto-card text-xs font-medium text-ink focus-visible:ring-2 focus-visible:ring-ink" onClick={() => ouvrir(outil.connecteur)}>
-              <span className="flex flex-col items-center gap-2">
-                <LogoDOrganisation nom={outil.libelle} logo={outil.logo} taille={40} tuile />
-                <span className="w-full truncate text-center">{outil.libelle}</span>
-              </span>
-            </button>
-          </li>
-        ))}
-      </ul>
-      <Button type="button" variant="link" size="sm" onClick={() => ouvrir(null)}>
-        {tous > 1 ? `Voir les ${tous} outils` : "Voir l'outil"}
-      </Button>
     </div>
   )
 }
@@ -270,9 +262,11 @@ type AjoutDUnConnecteurProps = {
   vide?: ReactNode
   /** Les sièges des outils à sièges, pour qui administre : ils se configurent dans la fiche de chacun. */
   sieges?: SiegesAdministres[]
+  /** Pour qui administre seulement : les applications OAuth, saisies dans la fiche de l'outil à qui elles manquent. */
+  applications?: ApplicationsASaisir
 }
 
-export function AjoutDUnConnecteur({ outils, equipes, comptes, plafond, organisation, ici, moi, gouvernance, sujets, personnalise, vide, sieges = [] }: AjoutDUnConnecteurProps) {
+export function AjoutDUnConnecteur({ outils, equipes, comptes, plafond, organisation, ici, moi, gouvernance, sujets, personnalise, vide, sieges = [], applications }: AjoutDUnConnecteurProps) {
   const { naviguer } = useHote()
   // Le prénom, le premier mot du nom dans l'annuaire : « Pennylane de Nadia ».
   const prenom = sujets.personnes.find((personne) => personne.id === moi)?.nom.split(" ")[0] ?? null
@@ -303,10 +297,12 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, plafond, organisa
     setChoisi(null)
     setRevenu(true)
   }
-  // Un connecteur personnalisé enregistré se branche comme un autre : sa fiche, ou d'abord l'îlot de son application OAuth.
+  // Un connecteur personnalisé enregistré se branche comme un autre : sa fiche, où se saisit d'abord son application OAuth
+  // s'il en manque une ; l'îlot de l'écran quand la fenêtre n'offre pas encore l'outil.
   const branchementDe = (cle: string): Branchement => {
     const sien = outils.find((candidat) => candidat.connecteur === cle && candidat.bloquePar === null)
     if (sien && !applicationEnAttente(sien)) return { vers: "fiche", aller: () => ouvrirLaFiche(cle) }
+    if (sien && applicationASaisir(sien, applications)) return { vers: "application", aller: () => ouvrirLaFiche(cle) }
     return personnalise?.applications.includes(cle) ? { vers: "application", aller: () => allerALApplication(cle) } : null
   }
   const ouvrirLaFiche = (cle: string) => {
@@ -346,7 +342,7 @@ export function AjoutDUnConnecteur({ outils, equipes, comptes, plafond, organisa
             <ParcoursPersonnalise fermer={abandon.quitter} occuper={setRetenu} garder={abandon.garder} branchementDe={branchementDe} />
           ) : outil ? (
             // Une instance par outil : la saisie d'un outil ne passe jamais à un autre.
-            <OutilChoisi key={outil.connecteur} outil={outil} equipes={equipes} nommage={nommage} plafond={plafond} ici={ici} gouvernance={gouvernance} sujets={sujets} moi={moi} retour={retour} apresAjout={ouvrirLeDetail} sieges={sieges.find(({ connecteur }) => connecteur === outil.connecteur)} />
+            <OutilChoisi key={outil.connecteur} outil={outil} equipes={equipes} nommage={nommage} plafond={plafond} ici={ici} gouvernance={gouvernance} sujets={sujets} moi={moi} retour={retour} apresAjout={ouvrirLeDetail} sieges={sieges.find(({ connecteur }) => connecteur === outil.connecteur)} applications={applications} />
           ) : (
             <CatalogueDeLAjout outils={outils} choisir={setChoisi} auRetour={revenu} moi={moi} gouvernance={gouvernance} creer={personnalise && (() => setCree(true))} />
           )}

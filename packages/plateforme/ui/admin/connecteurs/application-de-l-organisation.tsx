@@ -12,8 +12,8 @@ import { orgOauthApplicationSchema, type OrgOauthApplication, type OrgOauthAppli
 import { appelerPlateforme } from "../../api/client"
 import { Alert } from "../../ds/react/primitives"
 import { dateLisible } from "../../format/dates"
-import { EtapesDeLApplication } from "./etapes-de-l-application"
-import { IlotDApplication, type SaisieDApplication } from "./ilot-d-application"
+import { EtapesDeLApplication, type OuSaisir } from "./etapes-de-l-application"
+import { IlotDApplication, type ContenuDApplication, type SaisieDApplication } from "./ilot-d-application"
 import { MOT_DE_L_ETAT, REFUS_DU_RETRAIT_DE_L_APPLICATION_D_ORGANISATION, refusDeLApplicationDOrganisation, titreDeLApplication } from "./refus-des-connecteurs"
 
 /** La règle de l'API pour les champs saisis ; le tiers et la liaison ne se saisissent pas. */
@@ -49,7 +49,7 @@ function Destinations({ application }: { application: OrgOauthApplication }) {
 }
 
 /** Ce que l'administrateur lit d'abord : les outils concernés, puis quoi faire, ce qui a changé, ou ce qui est enregistré. */
-function Presentation({ application, outils }: { application: OrgOauthApplication; outils: string[] }) {
+function Presentation({ application, outils, ou }: { application: OrgOauthApplication; outils: string[]; ou: OuSaisir }) {
   const { label, state, clientId, login, sentTo } = application
   const concernes = outils.length > 0 ? `Connecteurs concernés : ${outils.join(", ")}.` : "Aucun connecteur n'est ouvert par cette application pour l'instant."
   const date = dateLisible(application.updatedAt)
@@ -59,7 +59,7 @@ function Presentation({ application, outils }: { application: OrgOauthApplicatio
       {state === "missing" && (
         <>
           <p className="text-sm text-ink">{`Personne ne peut encore y connecter son compte : il manque l'application OAuth de votre organisation chez ${label}. Trois gestes, dans l'ordre :`}</p>
-          <EtapesDeLApplication outil={label} adresse={application.redirectUri} ou="ici" avec={login ? "l'adresse de connexion de votre organisation" : undefined} />
+          <EtapesDeLApplication outil={label} adresse={application.redirectUri} ou={ou} avec={login ? "l'adresse de connexion de votre organisation" : undefined} />
         </>
       )}
       {state === "stale" && (
@@ -83,38 +83,48 @@ function Presentation({ application, outils }: { application: OrgOauthApplicatio
   )
 }
 
-export function ApplicationDeLOrganisation({ application, outils }: { application: OrgOauthApplication; outils: string[] }) {
+const ressourceDe = (provider: string) => `admin/oauth-applications/${encodeURIComponent(provider)}`
+
+/** La présentation et la saisie de cette application, pour son îlot (`ou` : « ici ») ou la fiche d'ajout (« fiche »). */
+export function contenuDeLApplicationDOrganisation(application: OrgOauthApplication, outils: string[], ou: OuSaisir): ContenuDApplication {
   const { provider, label, state, clientId, boundTo, login } = application
-  const ressource = `admin/oauth-applications/${encodeURIComponent(provider)}`
+  const ressource = ressourceDe(provider)
   const envoyer = ({ client_id, client_secret, address }: SaisieDApplication) => {
     const corps = { client_id, client_secret, bound_to: boundTo, ...(login && address !== undefined ? { address: hoteSeul(address) } : {}) }
     return appelerPlateforme({ methode: "POST", ressource, corps: corps satisfies Omit<OrgOauthApplicationInput, "provider"> })
   }
+  return {
+    outil: label,
+    etat: state,
+    presentation: <Presentation application={application} outils={outils} ou={ou} />,
+    adresseDeRetour: application.redirectUri,
+    saisie: {
+      cle: boundTo,
+      nom: titreDeLApplication(label),
+      schema: login ? avecAdresse : sansAdresse,
+      defaut: { client_id: clientId ?? "", client_secret: "", ...(login ? { address: login.address ?? "" } : {}) },
+      champAdresse: login ? { libelle: login.label, aide: "Une seule pour toute l'organisation : sa production ou un environnement de test, pas les deux." } : undefined,
+      destinations: state === "ready" && login === null ? null : <Destinations application={application} />,
+      envoyer,
+      refus: refusDeLApplicationDOrganisation,
+    },
+  }
+}
+
+export function ApplicationDeLOrganisation({ application, outils }: { application: OrgOauthApplication; outils: string[] }) {
+  const { provider, label, state, clientId } = application
   return (
     <IlotDApplication
       ancre={`application-org-${provider}`}
       titre={titreDeLApplication(label)}
-      outil={label}
-      etat={state}
+      {...contenuDeLApplicationDOrganisation(application, outils, "ici")}
       mot={MOT_DE_L_ETAT[state]}
-      presentation={<Presentation application={application} outils={outils} />}
-      adresseDeRetour={application.redirectUri}
       retrait={
         // Une application gardée se retire, même périmée : son secret resterait sinon en base.
         clientId === null
           ? null
-          : { ressource, question: `Retirer l'application de ${label} ? Son secret est effacé, et plus personne ne pourra se connecter par elle.`, messages: REFUS_DU_RETRAIT_DE_L_APPLICATION_D_ORGANISATION }
+          : { ressource: ressourceDe(provider), question: `Retirer l'application de ${label} ? Son secret est effacé, et plus personne ne pourra se connecter par elle.`, messages: REFUS_DU_RETRAIT_DE_L_APPLICATION_D_ORGANISATION }
       }
-      saisie={{
-        cle: boundTo,
-        nom: titreDeLApplication(label),
-        schema: login ? avecAdresse : sansAdresse,
-        defaut: { client_id: clientId ?? "", client_secret: "", ...(login ? { address: login.address ?? "" } : {}) },
-        champAdresse: login ? { libelle: login.label, aide: "Une seule pour toute l'organisation : sa production ou un environnement de test, pas les deux." } : undefined,
-        destinations: state === "ready" && login === null ? null : <Destinations application={application} />,
-        envoyer,
-        refus: refusDeLApplicationDOrganisation,
-      }}
     />
   )
 }

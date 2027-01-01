@@ -210,6 +210,12 @@ function siegesAdministres(donnees: DonneesDesConnecteurs, moi: string): SiegesA
 const outilsOfferts = (donnees: DonneesDesConnecteurs, moi: string) =>
   outilsAAjouter(donnees.connectors, donnees.formulaires ?? [], donnees.proprietaires, mesConnecteurs(donnees, moi))
 
+/** Les applications OAuth que la fiche d'ajout saisit, avec les connecteurs que chacune ouvre. */
+const applicationsASaisir = ({ applications = [], applicationsDeLOrganisation = [], formulaires = [] }: DonneesDesConnecteurs) => ({
+  privees: applications,
+  organisation: applicationsDeLOrganisation.map((application) => ({ application, outils: application.connectors.map((connecteur) => libelleDuConnecteur(connecteur, formulaires)) })),
+})
+
 /** « Ajouter un connecteur » : le catalogue de la personne, les équipes qu'elle peut doter, et ce qu'elle a déjà. */
 function Ajout({ donnees, moi, ici, vide }: AjoutProps) {
   const max = donnees.limites?.accountsPerOwnerMax
@@ -226,6 +232,7 @@ function Ajout({ donnees, moi, ici, vide }: AjoutProps) {
       gouvernance={donnees.administration}
       sujets={donnees.sujets}
       personnalise={donnees.personnalises ? { applications: (donnees.applications ?? []).map(({ connector }) => connector) } : undefined}
+      applications={donnees.administration ? applicationsASaisir(donnees) : undefined}
       vide={vide}
     />
   )
