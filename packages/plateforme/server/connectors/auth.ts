@@ -18,63 +18,18 @@
 import type { AccountMark, AccountMarkReason } from "../../schemas"
 import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
+import { unknownAuthKey } from "./auth-keys"
 import type { ConnectorView, ConnectorSetting, OAuthApplication } from "./definition"
+import { HOST_SESSION, type ConnectorRunner } from "./host-runner"
 import { requestJson, requestToken, type ApiRequest, type ConnectorApi, type Fetch } from "./http"
 import { consentAccessToken, prepareUserConsent, usableToken, type UserConsentAuth } from "./oauth-user"
 import { prepareServiceAccount, serviceAccountToken, type ServiceAccountAuth } from "./service-account"
-import { cookieOf, prepareSession, SESSION_LOGIN, sessionToken, type SessionAuth } from "./session-login"
+import { cookieOf, prepareHostSession, prepareSession, SESSION_LOGIN, sessionToken, type HostSessionAuth, type SessionAuth } from "./session-login"
 import { addressProblem, resolveAddress, type AccountSettings, type AddressSpec, type ResolvedAddress } from "./settings"
 import { basicOf, clientPlacement, exchangeBoundMs, expiryOf, givenAccessToken, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
 
 const HEADER_NAME = /^[A-Za-z0-9_-]+$/
 const QUERY_NAME = /^[A-Za-z0-9_.-]+$/
-
-/** Les sortes d'authentification que le moteur exécute. */
-export const RUN_AUTH_KINDS: readonly string[] = ["api_key", "bearer", "basic", "oauth2_client_credentials", "oauth2_refresh_token", "oauth2_user", "oauth2_jwt_bearer", SESSION_LOGIN, "none"]
-
-/** Les clés d'un échange au point de jeton, `oauth2_client_credentials` ou `oauth2_refresh_token`. */
-const EXCHANGE_KEYS = ["tokenUrl", "tokenUrls", "tokenRequest", "clientAuth", "clientId", "clientSecret", "expiresInDefault", "prefix"]
-
-/**
- * Les clés que chaque sorte d'authentification connaît, `kind` compris : une autre est refusée à la déclaration, jamais
- * ignorée (une clé ignorée change en silence ce qui part, un `prefix` par exemple).
- */
-const AUTH_KEYS: Readonly<Record<string, readonly string[]>> = {
-  api_key: ["in", "name", "prefix", "key"],
-  bearer: ["token"],
-  basic: ["username", "password"],
-  oauth2_client_credentials: [...EXCHANGE_KEYS, "scope"],
-  oauth2_refresh_token: [...EXCHANGE_KEYS, "refreshToken"],
-  oauth2_user: [
-    "authorizeUrl",
-    "tokenUrl",
-    "tokenUrls",
-    "clientAuth",
-    "authorizeParams",
-    "pkce",
-    "resource",
-    "expiresInDefault",
-    "identity", "revoke",
-    "fromToken",
-    "refresh",
-    "rotates",
-    "exchange",
-    "scopes",
-    "accessLevels",
-    "scopeImplies",
-    "prefix",
-  ],
-  oauth2_jwt_bearer: ["tokenUrl", "key", "scopes", "accessLevels", "scopeImplies", "defaultLevel", "prefix"],
-  [SESSION_LOGIN]: ["loginPath", "login", "password", "session", "expiresIn", "closed", "closedPage", "in"],
-  none: [],
-}
-
-/** Le problème d'une clé de `auth` que sa sorte ne connaît pas ; `null` : aucune. Une clé posée à `undefined` est absente. */
-function unknownAuthKey(head: string, auth: Record<string, unknown>): string | null {
-  const known = AUTH_KEYS[String(auth.kind)] ?? []
-  const unknown = Object.keys(auth).find((key) => key !== "kind" && auth[key] !== undefined && !known.includes(key))
-  return unknown === undefined ? null : `${head} does not take ${unknown}; the package would ignore it.`
-}
 
 /** L'authentification déclarée, prête pour l'appel : les noms des champs du compte qu'elle lit. */
 export type PreparedAuth =
@@ -86,6 +41,7 @@ export type PreparedAuth =
   | UserConsentAuth
   | ServiceAccountAuth
   | SessionAuth
+  | HostSessionAuth
   | HostDelegatedAuth
   /** Une API ouverte : aucune authentification, aucun compte (`keyless.ts`). */
   | { kind: "none" }
@@ -293,16 +249,16 @@ function keylessProblem(definition: ConnectorView): string | null {
  * nomme un champ de `credential` ; `basic` sans `username` signe d'un identifiant vide ; `oauth2_user` (consentement
  * d'une personne) n'en nomme aucun ; `oauth2_jwt_bearer` nomme le seul, secret ; `oauth2_refresh_token` en nomme trois,
  * le jeton de rafraîchissement secret ; `none` (open data) ne pose rien et n'a ni champ, ni réglage, ni identité de
- * compte : il s'appelle sans compte. Toute autre sorte est refusée, et toute clé que la sorte ne connaît pas.
+ * compte : il s'appelle sans compte ; `host_session` exige `runner`, le code de l'hôte. Toute autre sorte est refusée, et toute clé que la sorte ne connaît pas.
  */
-export function prepareAuth(definition: ConnectorView): PreparedAuth | string {
-  const prepared = preparedKind(definition)
+export function prepareAuth(definition: ConnectorView, runner: ConnectorRunner | null = null): PreparedAuth | string {
+  const prepared = preparedKind(definition, runner)
   if (typeof prepared === "string") return prepared
   return unknownAuthKey(`${definition.name}: auth ${String(definition.auth.kind)}`, { ...definition.auth }) ?? prepared
 }
 
 /** L'authentification déclarée, sorte par sorte, ou le problème qui la refuse (`prepareAuth`). */
-function preparedKind(definition: ConnectorView): PreparedAuth | string {
+function preparedKind(definition: ConnectorView, runner: ConnectorRunner | null): PreparedAuth | string {
   const auth: Record<string, unknown> = { ...definition.auth }
   const head = `${definition.name}: auth ${String(auth.kind)}`
   if (auth.kind === "bearer") return isField(definition, auth.token) ? { kind: "header", header: "authorization", prefix: "Bearer ", field: auth.token } : `${head} must name a credential field (token).`
@@ -326,8 +282,9 @@ function preparedKind(definition: ConnectorView): PreparedAuth | string {
   if (auth.kind === "oauth2_user") return prepareUserConsent(definition, auth)
   if (auth.kind === "oauth2_jwt_bearer") return prepareServiceAccount(definition, auth)
   if (auth.kind === SESSION_LOGIN) return prepareSession(definition, auth)
+  if (auth.kind === HOST_SESSION) return prepareHostSession(definition, auth, runner)
   if (auth.kind === "none") return keylessProblem(definition) ?? { kind: "none" }
-  return `${head} is not supported; the package runs api_key, bearer, basic, oauth2_client_credentials, oauth2_refresh_token, oauth2_user, oauth2_jwt_bearer, session_login and none.`
+  return `${head} is not supported; the package runs api_key, bearer, basic, oauth2_client_credentials, oauth2_refresh_token, oauth2_user, oauth2_jwt_bearer, session_login, host_session and none.`
 }
 
 /** Les champs du compte que l'authentification lit : chacun est exigé à l'appel. */

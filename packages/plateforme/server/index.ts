@@ -204,6 +204,7 @@ export type {
   OAuthApplication,
 } from "./connectors/definition"
 export type { HostedLinkProvider } from "./connectors/hosted-link-provider"
+export type { ConnectorRunner } from "./connectors/host-runner"
 // Le consentement d'une personne à un connecteur `oauth2_user` : son départ pour la personne connectée (l'adresse
 // d'autorisation où l'envoyer), et l'adresse de retour à déclarer chez le tiers, servie par la porte du paquet.
 export { startConnectorConsent } from "./connectors/consent"

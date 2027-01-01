@@ -12,12 +12,13 @@ import type { Tx } from "../sql"
 import type { AccountMarker, LockedAccount, PreparedAuth, Signer, StoredToken } from "./auth"
 import type { ConnectorBodyCondition, ConnectorView } from "./definition"
 import { bodyMatches } from "./error-table"
+import { HOST_SESSION, openedByHost, type ConnectorRunner } from "./host-runner"
 import { requestSignIn } from "./http"
 import { usableToken } from "./oauth-user"
 import { DOTTED_PATH } from "./probe-declaration"
 import { countSignIn, endPause, forgetRefusal, pauseSignIns, rememberedRefusal, rememberRefusal } from "./sign-in-pauses"
 import { bodyProblem } from "./signal-declaration"
-import { exchangeBoundMs, tokenEndpointApi } from "./token-endpoint"
+import { exchangeBoundMs, exchangeTimeoutMs, tokenEndpointApi } from "./token-endpoint"
 import { valueAt } from "./value-at"
 
 /** La sorte d'authentification, telle que la description la nomme. */
@@ -40,7 +41,10 @@ export type SessionAuth = {
   expiresIn: { path: string | null; fallback: number }
   closed: ((answer: unknown) => boolean) | null
   closedPage: string | null
+  runner?: undefined
 }
+/** L'authentification `host_session` prête pour l'appel : les deux mêmes champs, la connexion et les lectures par le code de l'hôte (`host-runner.ts`). */
+export type HostSessionAuth = { kind: "session"; login: string; password: string; runner: ConnectorRunner }
 
 /** Un chemin fixe sous l'adresse du connecteur : des segments simples, jamais `.` ni `..`. */
 const LOGIN_PATH = /^(?:\/(?!\.{1,2}(?:\/|$))[A-Za-z0-9._-]+)+$/
@@ -152,6 +156,22 @@ export function prepareSession(definition: ConnectorView, auth: Record<string, u
 }
 
 /**
+ * Le problème d'un `host_session` déclaré, ou ce qu'il prépare : `login` et `password`, deux champs du compte (le mot de passe
+ * secret), et le code de l'hôte. Ce que le paquet ne lui passerait pas (réglage, en-tête, débit) est refusé, jamais ignoré.
+ */
+export function prepareHostSession(definition: ConnectorView, auth: Record<string, unknown>, runner: ConnectorRunner | null): HostSessionAuth | string {
+  const head = `${definition.name}: auth ${HOST_SESSION}`
+  const [login, password] = [ownField(definition, auth.login), ownField(definition, auth.password)]
+  if (!login || !password || login === password) return `${head} must name two credential fields of the account (login, password).`
+  if (!password.secret) return `${head}: password must name a secret credential field.`
+  const unserved = (["settings", "headers", "rateLimit"] as const).find((key) => definition[key] !== undefined)
+  if (unserved) return `${head} takes no ${unserved}: the code of the host would not receive it.`
+  const beside = besideProblem(head, definition)
+  if (beside) return beside
+  return runner ? { kind: "session", login: login.name, password: password.name, runner } : `${head} needs the code of the host that signs in and reads (runners).`
+}
+
+/**
  * Le problème d'une session dans un connecteur propre à une organisation (`own`) : cette sorte est réservée aux connecteurs
  * partagés. Jugé à l'enregistrement comme au
  * chargement de la version servie.
@@ -193,7 +213,7 @@ type SignInOutcome = { token: string } | { refused: AccountMark; now: boolean } 
  * Sous le verrou, rien ne part si le compte a été ressaisi ou retiré depuis son ouverture (`conflict`), ou s'il est marqué ; un
  * cookie qu'un autre appel vient de ranger sert. `fresh` et `refused` : comme un jeton après un 401 (`usableToken`).
  */
-export async function sessionToken(signer: Signer & { auth: SessionAuth }, fresh: boolean, refused: string | null): Promise<string> {
+export async function sessionToken(signer: Signer & { auth: SessionAuth | HostSessionAuth }, fresh: boolean, refused: string | null): Promise<string> {
   const { accountId, credential, definition, base } = signer
   const { label } = definition
   if (!base) {
@@ -231,11 +251,12 @@ export async function sessionToken(signer: Signer & { auth: SessionAuth }, fresh
  * (403, 429, 5xx, délai, page inattendue, cookie hors motif) est une erreur du service qui ne met pas le mot de passe en cause,
  * et met les connexions du compte en pause (`pauseSignIns`).
  */
-async function signIn(signer: Signer & { auth: SessionAuth }, base: NonNullable<Signer["base"]>, locked: LockedAccount): Promise<SignInOutcome> {
+async function signIn(signer: Signer & { auth: SessionAuth | HostSessionAuth }, base: NonNullable<Signer["base"]>, locked: LockedAccount): Promise<SignInOutcome> {
   const { accountId, credential, definition } = signer
   const subject = { accountId, version: locked.version }
   countSignIn(subject, definition.label)
-  const answer = await sessionOpened(signer, base).catch((error: unknown) => {
+  const { auth } = signer
+  const answer = await (auth.runner ? openedByRunner({ ...signer, auth }, base) : sessionOpened({ ...signer, auth }, base)).catch((error: unknown) => {
     pauseSignIns(subject)
     throw error
   })
@@ -246,6 +267,15 @@ async function signIn(signer: Signer & { auth: SessionAuth }, base: NonNullable<
   }
   endPause(accountId)
   return (await credential.tokens.write(answer)) ? { token: answer.token } : "changed"
+}
+
+/** La connexion par le code de l'hôte : il ne reçoit que les deux champs ; la session se range et se borne comme un cookie. */
+async function openedByRunner({ auth, credential, definition }: Signer & { auth: HostSessionAuth }, base: NonNullable<Signer["base"]>): Promise<StoredToken | "refused"> {
+  const fields = { [auth.login]: credential.fields[auth.login], [auth.password]: credential.fields[auth.password] }
+  // Sous le verrou du compte : le délai d'un échange, pas celui des lectures, que le verrou n'attendrait pas.
+  const opened = await openedByHost(auth.runner, definition.label, fields, exchangeTimeoutMs(definition.timeoutMs))
+  if (opened === "refused") return opened
+  return { token: `${base.url} ${opened.session}`, expiresAt: new Date(Date.now() + sessionLife(opened.expiresIn, SESSION_LIFE_MIN_S) * 1000) }
 }
 
 /** La demande de connexion et sa réponse : la session à ranger, ou `refused` pour un 401 ; tout autre échec lève. */
