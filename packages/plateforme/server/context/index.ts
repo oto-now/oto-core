@@ -19,6 +19,7 @@ import { lastHostSignature } from "../journal"
 import {
   CANDIDATES_SHOWN,
   decide,
+  isDataQuestion,
   loadRoutingSettings,
   rankCandidates,
   requestKind,
@@ -119,14 +120,14 @@ async function routePhrase(db: PlatformDb, identity: Identity, phrase: string): 
   return { candidates, served: decided, kind: requestKind(phrase), revision, related, used }
 }
 
-/** Données en champs (H26) : la procédure décidée, les candidats montrés, scores à deux décimales. */
-function routingData({ candidates, served, kind, revision }: Routing) {
+/** Données en champs (H26) : la procédure décidée, les candidats montrés, scores à deux décimales, et si `phrase` est une question de données. */
+function routingData({ candidates, served, revision }: Routing, phrase: string | undefined) {
   const score = (candidate: Candidate) => roundScore(candidate.score)
   return {
     served: served && revision !== null ? { path: served.path, revision, score: score(served) } : null,
     candidates: (candidates ?? []).map((candidate) => ({ path: candidate.path, title: candidate.title, kind: candidate.kind, score: score(candidate) })),
-    // `true` pour une question de données seule (HN-E11S04-8) : ni `how` ni `request`.
-    data_question: kind === null ? null : kind === "data",
+    // `true` pour une question de données seule (HN-E11S04-8) : ni `how`, ni `request`, ni une question d'aide.
+    data_question: phrase === undefined ? null : isDataQuestion(phrase),
   }
 }
 
@@ -294,7 +295,7 @@ async function lightContext(
   const blocks = [code, ...withPriority(relatedBlock(routing.related, identity.org.prefix), PRIORITY.related), ...parts]
   return {
     text: renderContext(blocks, CONTEXT_BUDGET, identity.org.prefix).text,
-    data: { ctx: issued.code, ...routingData(routing) },
+    data: { ctx: issued.code, ...routingData(routing, phrase) },
     target: routing.served?.path ?? null,
     ctx: issued.code,
     host: issued.host,
@@ -346,7 +347,7 @@ async function fullContext(
   // La conversation précédente borne les nouveautés : lue avant l'émission du nouveau code (AC2).
   const since = await newsSince(db, identity)
   const issued = issueWithHost(db, identity, { userAgent: request.userAgent })
-  const { code, text, routing } = await assembleContext(db, identity, {
+  const { code, text, routing, phrase } = await assembleContext(db, identity, {
     phrase: input.phrase,
     origin: request.origin,
     code: issued.then((ctx) => ctx.code),
@@ -357,7 +358,7 @@ async function fullContext(
   const { host } = await issued
   return {
     text: request.pseudonymized ? `${text}\n\n${PSEUDONYM_NOTICE}` : text,
-    data: { ctx: code, ...routingData(routing) },
+    data: { ctx: code, ...routingData(routing, phrase) },
     // La procédure servie, que relisent l'usage (E08-S09) et le bonus d'usage ; jamais la phrase (`withoutRequest`).
     target: routing.served?.path ?? null,
     ctx: code,
@@ -392,7 +393,7 @@ export type ContextPreview = {
 export async function previewContext(db: PlatformDb, identity: Identity, input: { phrase?: string }): Promise<ContextPreview> {
   const since = await newsSince(db, identity)
   const { text, report, routing, whole, worst } = await assembleContext(db, identity, { phrase: input.phrase, code: PREVIEW_CODE, since, budget: CONTEXT_BUDGET })
-  const { served, candidates } = routingData(routing)
+  const { served, candidates } = routingData(routing, input.phrase)
   // Score et mots en commun servent l'auteur, jamais l'assistant (contexte plus court, AC7) : en données de l'aperçu seulement.
   const words = (candidate: Candidate) => (input.phrase === undefined ? [] : wordsInCommon(input.phrase, candidate))
   const byPath = new Map((routing.candidates ?? []).map((candidate) => [candidate.path, candidate]))

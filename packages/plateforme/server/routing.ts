@@ -247,6 +247,28 @@ const INTERROGATIVE = new RegExp(
   `^(?:(?:combien|lesquels|lesquelles|lequel|laquelle|qui|quel|quelle|quels|quelles|où|quand|pourquoi|est-ce que|y a-t-il)${BOUNDARY}|est-ce qu')`,
 )
 
+// Une question d'aide porte sur la plateforme elle-même : ce qu'est un de ses objets, ce qu'on peut y faire. Listes fermées,
+// sans accents (`normalizeTitle`), et la phrase entière : un mot de plus (« C'est quoi la page des tarifs ? ») désigne un contenu.
+// Les noms : les objets du PRD (§ 3.2) et ce qu'ils portent, avec un qualificatif qui ne désigne personne (« d'équipe »).
+const OBJECT_NAMES =
+  "(?:organisation|equipe|membre|personne|espace|page|sous-page|procedure|contexte|tableau|ligne|colonne|dossier|bloc|section|version|brouillon|commentaire|source|fichier|lien|connecteur|compte|fonction)[sx]?" +
+  "(?: (?:d'equipe|d'organisation|de connecteur|de partage|prive|privee|public|publique|joint)s?)?"
+const ANY_OBJECT = `(?:une?|des) ${OBJECT_NAMES}`
+// Au singulier défini, seulement ce qui est unique : « la page », « le tableau » désignent un contenu.
+const PLATFORM_OBJECT = `(?:${ANY_OBJECT}|les ${OBJECT_NAMES}|le contexte|l'espace prive|le prive|tout le monde|la corbeille|le journal|la plateforme|oto)`
+// Les gestes de la plateforme, sans leur terminaison : à l'infinitif (« partager »), ou au participe (« partagée »).
+const ACTION_STEMS = "(?:cre|ajout|modifi|partag|publi|comment|deplac|renomm|dupliqu|export|import|supprim|retir|restaur|invit|connect|branch)"
+const COMPLEMENT = `(?:(?:a|avec|dans|sous|sur) |d')${PLATFORM_OBJECT}`
+const HELP_QUESTION = new RegExp(
+  `^(?:(?:(?:c'est quoi|qu'est-ce que(?: c'est(?: que)?)?|que veut dire|que signifie|a quoi (?:ca )?(?:sert|servent)|ca sert a quoi),? |qu'est-ce (?:que c'est )?qu')${PLATFORM_OBJECT}` +
+    `|${PLATFORM_OBJECT},? (?:c'est quoi|ca sert a quoi|a quoi ca sert)` +
+    `|(?:c'est quoi la|quelle(?: est la)?) difference (?:y a-t-il )?entre ${PLATFORM_OBJECT} et ${PLATFORM_OBJECT}` +
+    `|(?:que (?:peut-on|puis-je)|qu'est-ce (?:qu'on peut|que je peux)) (?:faire|te demander) (?:ici|${COMPLEMENT})` +
+    `|(?:est-ce (?:qu'on peut|que je peux)|on peut|je peux|peut-on|puis-je) ${ACTION_STEMS}er ${ANY_OBJECT}(?: ${COMPLEMENT})?` +
+    `|(?:est-ce (?:qu'|que ))?${ANY_OBJECT} (?:peut|peuvent)(?:-(?:elle|il)s?)? etre ${ACTION_STEMS}ee?s?(?: ${COMPLEMENT})?` +
+    String.raw`)(?: ici| (?:dans|sur) (?:oto|la plateforme))?[\s?!.]*$`,
+)
+
 // Une lecture à l'impératif, liste fermée. Dans le doute, la phrase n'en est pas une et garde l'ordre par score : une
 // écriture prise pour une lecture passerait derrière les lectures, et pourrait sortir des trois fonctions proposées.
 const DETERMINERS = ["le", "la", "les", "mon", "ma", "mes", "ton", "ta", "tes", "son", "sa", "ses", "nos", "notre", "vos", "votre", "leur", "leurs", "ce", "cet", "cette", "ces", "tout", "toute", "tous", "toutes"]
@@ -329,9 +351,12 @@ export function wordsInCommon(phrase: string, candidate: Pick<Candidate, "title"
   })
 }
 
-/** Une question de données (H37, N1) : elle appelle « cherche et réponds » (`structuredContent.data_question`). */
+/**
+ * Une question de données (H37, N1) : `structuredContent.data_question`. Une question d'aide (`HELP_QUESTION`) n'en est pas
+ * une ; son genre reste `data` pour la consigne servie et les classements, qui lisent `requestKind`.
+ */
 export function isDataQuestion(phrase: string): boolean {
-  return requestKind(phrase) === "data"
+  return requestKind(phrase) === "data" && !HELP_QUESTION.test(normalizeTitle(phrase).replace(/’/g, "'"))
 }
 
 export function formatScore(score: number): string {
