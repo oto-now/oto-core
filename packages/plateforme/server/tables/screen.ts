@@ -7,15 +7,16 @@
 // 16 000 caractères pour le modèle (N11), et 200 lignes avec leur provenance y demanderaient une
 // dizaine de lectures du tableau entier.
 import { queryWords, type CellValue, type TableHeader, type TableSort } from "../../schemas"
-import { GRID_ROWS_MAX, type TableGridRows, type TableGridSummary, type TableReviewQueue } from "../../schemas/table-screen"
+import { GRID_ROWS_MAX, type LeftOutRows, type TableGridRows, type TableGridSummary, type TableReviewQueue } from "../../schemas/table-screen"
 import { isRecord } from "../../schemas/tables"
 import type { PlatformDb } from "../db"
 import { boundedList, inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { memberNames } from "../nodes/view"
 import { metricValue } from "./aggregate"
-import { matchesQuery, matchesRow, parseFilter, unknownColumns, unknownColumnsMessage, type FilterClause } from "./filters"
+import { matchesQuery, parseFilter, siftRows, unknownColumns, unknownColumnsMessage, type FilterClause } from "./filters"
 import { loadTable, rowCells, type LoadedTable, type RowBlock } from "./meta"
+import { leftOutData } from "./output"
 import { sortRows } from "./paging"
 import { countRows, FILTERED_ROWS_MAX, leaseEnd, loadRows, setAsideReason, toReadRow, tooManyRows } from "./rows"
 
@@ -51,14 +52,13 @@ function checkedSelection(header: TableHeader, selection: RowSelection): Checked
   return { clauses: parsed.clauses, q: q.length === 0 ? null : q, sort: selection.sort ?? undefined, setAside: selection.setAside === true }
 }
 
-/** Les lignes du tableau qui répondent au filtre, à `q` et à `setAside`, sur 5 000 lignes au plus (N6 d'E07-S01) ; au-delà, `too_large`. */
-async function matching(db: PlatformDb, table: ReadableTable, checked: Omit<Checked, "sort">): Promise<Entry[]> {
+/** Les lignes du tableau qui répondent au filtre, à `q` et à `setAside`, et celles qu'une borne ne sait pas classer, sur 5 000 lignes au plus (N6 d'E07-S01) ; au-delà, `too_large`. */
+async function matching(db: PlatformDb, table: ReadableTable, checked: Omit<Checked, "sort">): Promise<{ kept: Entry[]; leftOut: LeftOutRows[] }> {
   const rows = await loadRows(db, table.nodeId, FILTERED_ROWS_MAX)
   if (rows.length > FILTERED_ROWS_MAX) throw tooManyRows(table.path, rows.length)
   const now = Date.now()
-  return rows
-    .map((block) => ({ block, cells: rowCells(block, table.header), setAside: setAsideReason(block, table.header, now) !== null }))
-    .filter(({ cells, setAside }) => (setAside || !checked.setAside) && matchesRow(cells, checked.clauses) && (checked.q === null || matchesQuery(cells, table.header, checked.q)))
+  const entries = rows.map((block) => ({ block, cells: rowCells(block, table.header), setAside: setAsideReason(block, table.header, now) !== null }))
+  return siftRows(entries, table.header, checked.clauses, ({ cells, setAside }) => (setAside || !checked.setAside) && (checked.q === null || matchesQuery(cells, table.header, checked.q)))
 }
 
 type SelectRequest = RowSelection & { limit: number; provenance?: boolean; columns?: readonly string[] | null }
@@ -67,7 +67,7 @@ type SelectRequest = RowSelection & { limit: number; provenance?: boolean; colum
  * Les `limit` premières lignes d'un tableau déjà décidé (AC4 à AC7, AC15), à la forme de lecture de
  * H93 : filtre, `q` et tri calculés dans le service sur 5 000 lignes au plus, comme `table.rows` ;
  * au-delà, sans filtre, `q` ni tri, les premières dans l'ordre de la clé en base (AC16 d'E07-S01).
- * Rend aussi le nombre de lignes qui répondent (`total`) et celui du tableau (`count`).
+ * Rend aussi le nombre de lignes qui répondent (`total`), celui du tableau (`count`) et les lignes qu'une borne ne sait pas classer.
  */
 export async function selectRows(db: PlatformDb, table: ReadableTable, request: SelectRequest): Promise<TableGridRows> {
   const checked = checkedSelection(table.header, request)
@@ -76,10 +76,13 @@ export async function selectRows(db: PlatformDb, table: ReadableTable, request: 
   if (count > FILTERED_ROWS_MAX && narrowed) throw tooManyRows(table.path, count)
   let blocks: RowBlock[]
   let total = count
+  let leftOut: LeftOutRows[] = []
   if (count > FILTERED_ROWS_MAX) {
     blocks = (await loadRows(db, table.nodeId, request.limit)).slice(0, request.limit)
   } else {
-    const ordered = sortRows(await matching(db, table, checked), table.header, checked.sort)
+    const sifted = await matching(db, table, checked)
+    leftOut = sifted.leftOut
+    const ordered = sortRows(sifted.kept, table.header, checked.sort)
     blocks = ordered.slice(0, request.limit).map((entry) => entry.block)
     total = ordered.length
   }
@@ -88,7 +91,7 @@ export async function selectRows(db: PlatformDb, table: ReadableTable, request: 
   const named = request.provenance === true || blocks.some((block) => (leaseEnd(block) ?? 0) > now)
   const names = named ? await memberNames(db, table.orgId) : new Map<string, string>()
   const options = { columns: request.columns ?? null, provenance: request.provenance === true, now }
-  return { rows: blocks.map((block) => toReadRow(block, table.header, names, options)), total, count }
+  return { rows: blocks.map((block) => toReadRow(block, table.header, names, options)), total, count, ...leftOutData(leftOut) }
 }
 
 /**
@@ -121,7 +124,7 @@ async function gridSummaryIn(db: PlatformDb, identity: Identity, request: Summar
   const checked = checkedSelection(table.header, request)
   const count = await countRows(db, table.node.id)
   if (count > FILTERED_ROWS_MAX) throw tooManyRows(table.node.path, count)
-  const entries = await matching(db, readable(identity, table), checked)
+  const { kept: entries } = await matching(db, readable(identity, table), checked)
   const cells = entries.map((entry) => entry.cells)
   const { columns, lifecycle } = table.header
   return {

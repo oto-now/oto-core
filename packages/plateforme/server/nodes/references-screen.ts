@@ -74,11 +74,11 @@ async function viewOf(db: PlatformDb, identity: Identity, reference: ReferenceBl
   const { node, header } = view
   const table = { orgId: identity.org.id, nodeId: node.id, path: node.path, header }
   try {
-    const { rows, total } = await selectRows(db, table, { filter: view.filter, sort: view.sort, limit: view.limit, columns: view.columns })
+    const { rows, total, left_out } = await selectRows(db, table, { filter: view.filter, sort: view.sort, limit: view.limit, columns: view.columns })
     const cited = view.columns ?? header.columns.map((column) => column.name)
     const names = cited.includes(header.key) ? cited : [header.key, ...cited]
     const columns = names.flatMap((name) => header.columns.filter((column) => column.name === name))
-    return { kind: "view", path: node.path, title: node.title, key: header.key, columns, rows, total }
+    return { kind: "view", path: node.path, title: node.title, key: header.key, columns, rows, total, ...(left_out ? { left_out } : {}) }
   } catch (error) {
     if (!isPlatformError(error) || (error.code !== "invalid_arguments" && error.code !== "too_large")) throw error
     return problem(reference, "invalid_arguments", error.code === "too_large" ? "too_large" : "filter")

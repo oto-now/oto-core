@@ -9,6 +9,7 @@
 // colonne tenu dans l'URL, ceux des autres gardés. Retiré : le seul « contient » (ici par type, H95),
 // le tri libre et la clé méta `_updated_at` (ici une colonne déclarée, H96).
 import { GRID_PAGE_ROWS, GRID_ROWS_MAX, GRID_SEARCH_MAX, MAX_FILTER_CLAUSES, tableScreenParamsSchema, type TableColumn, type TableHeader } from "../../schemas"
+import { isDateType, spanOf } from "../../schemas/table-dates"
 import { isValidDate } from "../../schemas/tables"
 
 /** Les opérations d'une clause de l'adresse, les opérateurs de H95 (HN-E07S03-4 ; noms anglais, E11-S07). */
@@ -112,14 +113,20 @@ function instantDeParis(valeur: string): string | null {
   return `${lu[1]}T${lu[2]}:${lu[3]}:${String(seconde).padStart(2, "0")}${decalageEcrit(decalage)}`
 }
 
+/** Une borne lue de l'adresse que le champ de sa colonne ne sait pas montrer : un mois, une année, un jour dans une colonne de date et heure. */
+export function borneHorsDuChamp(colonne: TableColumn, valeur: string): boolean {
+  const lu = isDateType(colonne.type) ? spanOf(colonne.type, valeur) : null
+  return lu !== null && lu.precision !== (colonne.type === "date" ? "day" : "instant")
+}
+
 /** Une borne d'une colonne nombre, date ou date et heure, telle que le service l'accepte ; `null` sinon. */
 function borne(colonne: TableColumn, valeur: string): number | string | null {
   if (colonne.type === "number") {
     const nombre = valeur.trim() === "" ? Number.NaN : Number(valeur.trim().replace(",", "."))
     return Number.isFinite(nombre) ? nombre : null
   }
-  if (colonne.type === "date") return isValidDate(valeur) ? valeur : null
-  return instantDeParis(valeur)
+  if (colonne.type === "date") return spanOf("date", valeur) ? valeur : null
+  return borneHorsDuChamp(colonne, valeur) ? valeur : instantDeParis(valeur)
 }
 
 /** La valeur de H95 d'une clause, contrôlée contre le type de la colonne (AC6) ; `null` : clause illisible. */
@@ -183,13 +190,14 @@ function misesDeCoteLues(valeur: string | undefined, entete: TableHeader): { mis
 
 /**
  * Les champs d'un formulaire « Filtrer » (`column`, puis `contains`, `eq`, `min`, `max` et `presence`
- * : `empty` ou `not_empty`) en clauses de cette colonne ; un champ vide ne pose rien.
+ * : `empty` ou `not_empty`) en clauses de cette colonne ; un champ vide ne pose rien, ou garde la borne qu'il ne sait pas
+ * montrer (`borneHorsDuChamp`), que le formulaire répète sous le même nom.
  */
 function clausesDuFormulaire(parametres: Parametres, colonne: TableColumn): { clauses: Clause[]; ignores: boolean } {
   const presence = premier(parametres.presence) ?? ""
   const saisies: Clause[] = SAISIES.flatMap((operation) => {
-    const valeur = premier(parametres[CHAMP_DE_L_OPERATION[operation]]) ?? ""
-    return valeur.trim() === "" ? [] : [{ colonne: colonne.name, operation, valeur: valeur.trim() }]
+    const valeur = tous(parametres[CHAMP_DE_L_OPERATION[operation]]).find((une) => une.trim() !== "") ?? ""
+    return valeur === "" ? [] : [{ colonne: colonne.name, operation, valeur: valeur.trim() }]
   })
   const presences: Clause[] = presence === "empty" || presence === "not_empty" ? [{ colonne: colonne.name, operation: presence, valeur: "" }] : []
   const permises = operationsDe(colonne)

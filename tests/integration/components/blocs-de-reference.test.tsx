@@ -77,6 +77,12 @@ describe("referencesRendues (AC15, AC16)", () => {
     expect(screen.getByRole("link", { name: "Ouvrir le tableau" })).toHaveAttribute("href", `/n/${TABLEAU}`)
   })
 
+  it("should say under a view the rows its filter cannot place", () => {
+    const vue = { ...VUE, columns: [...VUE.columns, { name: "echeance", type: "date" }], left_out: [{ column: "echeance", bound: "2026-09", count: 2, keys: ["P-004", "P-005"] }] } as ScreenReference
+    render(<>{rendus({ data: { ...RESOLUTIONS, [BLOCS[0].id]: vue } })[BLOCS[0].id]}</>)
+    expect(screen.getByText("2 lignes écartées : leur date dans « Echeance » n'est pas assez précise pour être comparée à « septembre 2026 ».")).toBeInTheDocument()
+  })
+
   it("should render a card, say a target not found or an unreadable view, and keep the link beyond ten references", () => {
     const tous = rendus()
     render(<>{tous[BLOCS[1].id]}</>)

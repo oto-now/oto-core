@@ -1,7 +1,8 @@
 // La lecture d'une date, et d'une date et heure, d'un tableau (`docs/conception/tableaux.md § Dates et instants`) : une
 // seule expression, lue par les valeurs et les filtres du service, le CSV et l'écran. Une date à barres ne se lit que
 // dans un CSV, jour d'abord ; une heure sans fuseau, que dans celui que l'appel donne (`zoneOf`, `Intl` seul). Sans ce
-// module, chaque porte aurait sa liste de formes et son refus.
+// module, chaque porte aurait sa liste de formes et son refus. `readDate` dit ce qui se range ; `spanOf`, ce qu'une valeur
+// rangée ou une borne de filtre désigne, mois et années compris, qu'aucune écriture ne range.
 
 /** `2026-09-24` ou `24/09/2026`, puis au besoin une heure et un fuseau ; chaque caractère n'a qu'une lecture. */
 const WRITTEN = /^(?:(\d{4})-(\d{2})-(\d{2})|(\d{2})\/(\d{2})\/(\d{4}))(?:([T ])(\d{2}):(\d{2})(?::(\d{2})(\.\d{1,9})?)?( ?)(?:(Z)|([+-]\d{2})(?::?(\d{2}))?)?)?$/
@@ -9,8 +10,12 @@ const WRITTEN = /^(?:(\d{4})-(\d{2})-(\d{2})|(\d{2})\/(\d{2})\/(\d{4}))(?:([T ])
 /** Un nombre écrit : le jour d'un tableur ou un nombre de secondes, qu'aucune règle ne départage. */
 const NUMBER = /^-?\d+(?:[.,]\d+)?$/
 
+/** Une année ou un mois : lus d'une cellule rangée et d'une borne de filtre, jamais écrits. */
+const COARSE = /^(\d{4})(?:-(\d{2}))?$/
+
 const DAY = "2026-09-24"
 const INSTANT = "2026-09-24T14:30:00+02:00"
+const COARSER = "2026-09 or 2026 if that is all you know"
 
 /** La longueur d'un instant rangé, `2026-09-24T12:30:00.000Z`. */
 const DATE_TIME_LENGTH = 24
@@ -156,11 +161,13 @@ function written(text: string): Written | null {
   return { day, slashed, time: { instant: Number.isNaN(instant) ? null : instant, local } }
 }
 
-/** Le refus d'une valeur qu'une colonne ne lit pas ; il ne propose que des formes lues, et `time_zone` que là où l'appel le prend. */
-function refusalOf(type: DateType, value: unknown, { read, csv, zone }: { read: Written | null; csv: boolean; zone: Zone | null | undefined }): string {
+type RefusalOptions = { read: Written | null; csv: boolean; zone: Zone | null | undefined; bound?: boolean }
+
+/** Le refus d'une valeur qu'une colonne ne lit pas ; il ne propose que des formes lues (`bound` : par un filtre), et `time_zone` que là où l'appel le prend. */
+function refusalOf(type: DateType, value: unknown, { read, csv, zone, bound = false }: RefusalOptions): string {
   if (typeof value === "number" || (typeof value === "string" && NUMBER.test(value))) return `a number is not read as a date: write ${type === "date" ? DAY : INSTANT}`
-  if (type === "date") return read?.time ? `a date column holds no time: write ${DAY}, or use a datetime column` : `expected a date, e.g. ${DAY}${csv ? " or 24/09/2026 (day first)" : ""}`
-  return read?.time?.local ? `a time needs its time zone: write ${INSTANT}${zone === null ? ', or pass time_zone, e.g. "Europe/Paris"' : ""}` : `expected a date and time, e.g. ${INSTANT}`
+  if (type === "date") return read?.time ? `a date column holds no time: write ${DAY}, or use a datetime column` : `expected a date, e.g. ${DAY}${csv ? " or 24/09/2026 (day first)" : bound ? `, or ${COARSER}` : ""}`
+  return read?.time?.local ? `a time needs its time zone: write ${INSTANT}${zone === null ? ', or pass time_zone, e.g. "Europe/Paris"' : ""}` : `expected a date and time, e.g. ${INSTANT}${bound ? `, or ${DAY}, ${COARSER}` : ""}`
 }
 
 /**
@@ -183,7 +190,44 @@ export function readDate(type: DateType, value: unknown, { csv = false, zone }: 
   return { refusal: refusalOf(type, value, { read, csv, zone }) }
 }
 
-/** Une date `YYYY-MM-DD` qui existe : les valeurs et les filtres du service, et l'adresse de l'écran (E07-S03). */
+/** Les précisions d'une valeur, la moins précise d'abord. */
+export const PRECISIONS = ["year", "month", "day", "instant"] as const
+
+/** Ce qu'une valeur désigne : sa première et sa dernière milliseconde, en UTC ; un instant n'en a qu'une. */
+export type DateSpan = { start: number; end: number; precision: (typeof PRECISIONS)[number] }
+
+/** Le premier jour d'un mois (0 à 11, 12 : janvier suivant), années 0 à 99 comprises. */
+const monthStart = (year: number, month: number): number => new Date(0).setUTCFullYear(year, month, 1)
+
+/**
+ * Ce qu'une cellule rangée ou une borne de filtre désigne dans une colonne `date` ou `datetime` ; `null` hors type. Seule
+ * règle des filtres, du tri et de l'écran ; une écriture passe par `readDate`, qui refuse un mois et une année.
+ */
+export function spanOf(type: DateType, value: unknown): DateSpan | null {
+  if (typeof value !== "string") return null
+  const coarse = COARSE.exec(value)
+  if (coarse) {
+    const [year, month] = [Number(coarse[1]), coarse[2] === undefined ? null : Number(coarse[2])]
+    if (month === null) return { start: monthStart(year, 0), end: monthStart(year, 12) - 1, precision: "year" }
+    return month >= 1 && month <= 12 ? { start: monthStart(year, month - 1), end: monthStart(year, month) - 1, precision: "month" } : null
+  }
+  const read = written(value)
+  if (!read?.day || read.slashed) return null
+  if (!read.time) {
+    const start = Date.parse(read.day)
+    return { start, end: start + 24 * HOUR - 1, precision: "day" }
+  }
+  const { instant } = read.time
+  return type === "datetime" && instant !== null ? { start: instant, end: instant, precision: "instant" } : null
+}
+
+/** Le refus d'une borne de filtre que `spanOf` ne lit pas, sans la citer. */
+export function boundRefusal(type: DateType, value: unknown): string {
+  const read = typeof value === "string" ? written(value) : null
+  return refusalOf(type, value, { read: read?.slashed ? null : read, csv: false, zone: undefined, bound: true })
+}
+
+/** Une date `YYYY-MM-DD` qui existe, telle qu'une colonne `date` la range. */
 export function isValidDate(value: string): boolean {
   return "value" in readDate("date", value)
 }

@@ -18,12 +18,12 @@
 import type { ReactNode } from "react"
 import { Info } from "@phosphor-icons/react/dist/ssr/Info"
 import type { CellValue, TableColumn, TableRowRead } from "../../schemas"
-import { instantOf, isValidDate } from "../../schemas/tables"
+import { isDateType, spanOf } from "../../schemas/table-dates"
 import { LIEN } from "../components/classes"
 import { Icon } from "../ds/react/icon"
 import { Popover, PopoverBody } from "../ds/react/popover"
 import { IconButton } from "../ds/react/primitives"
-import { dateEtHeureLisibles, dateLisible } from "../format/dates"
+import { dateEtHeureLisibles, dateLisible, moisLisible } from "../format/dates"
 import { nombreLisible } from "../format/nombres"
 import { adresseSansIdentifiants, libelleDUneAdresse } from "../noeud/en-ligne"
 import { EnLigne, type Liens } from "../noeud/rendu-des-blocs"
@@ -34,17 +34,16 @@ type ProvenanceLue = NonNullable<TableRowRead["provenance"]>[string]
 /** Un lien vers l'extérieur, seulement en `http(s)` : jamais `javascript:` (`security-patterns.md § XSS Prevention`). */
 const EXTERNE = /^https?:\/\//i
 
-/** La valeur d'une cellule au format de son type (AC2) ; une valeur hors type se lit telle quelle. */
-function valeurLisible(colonne: TableColumn, valeur: CellValue): string {
+/** La valeur d'une cellule, ou d'une borne de filtre, au format de son type (AC2) et à sa précision, sans jour ni heure inventés ; une valeur hors type se lit telle quelle. */
+export function valeurLisible(colonne: TableColumn, valeur: CellValue): string {
   if (colonne.type === "number" && typeof valeur === "number") return nombreLisible(valeur)
   if (colonne.type === "bool" && typeof valeur === "boolean") return valeur ? TEXTES_DE_CELLULE.oui : TEXTES_DE_CELLULE.non
   // `new Date` lirait `04/09/2026` le 9 avril : seule une valeur du type de la colonne passe au format.
-  if (colonne.type === "date" && typeof valeur === "string") return isValidDate(valeur) ? (dateLisible(valeur) ?? valeur) : valeur
-  if (colonne.type === "datetime" && typeof valeur === "string") {
-    const instant = instantOf(valeur)
-    return instant === null ? valeur : (dateEtHeureLisibles(new Date(instant).toISOString()) ?? valeur)
-  }
-  return String(valeur)
+  const lu = isDateType(colonne.type) ? spanOf(colonne.type, valeur) : null
+  if (!lu || lu.precision === "year") return String(valeur)
+  if (lu.precision === "month") return moisLisible(lu.start)
+  const iso = new Date(lu.start).toISOString()
+  return (lu.precision === "day" ? dateLisible(iso) : dateEtHeureLisibles(iso)) ?? String(valeur)
 }
 
 /** La valeur d'une colonne dans une ligne lue : `set`, ou la clé pour la colonne clé. */

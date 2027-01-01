@@ -9,12 +9,14 @@
 // ligne, aucun numéro de page, le seul total venu du service ; l'échec qui se répare à côté de son geste.
 // Changé : « Charger plus » relit la page à `n` lignes (l'adresse de l'hôte), au lieu de la page suivante
 // en client (TanStack Query). Ajouté : le résumé des agrégats (oto-frontend n'en rendait pas).
-import type { TableGridRows, TableGridSummary, TableHeader } from "../../schemas"
+import type { TableColumn, TableGridRows, TableGridSummary, TableHeader } from "../../schemas"
+import type { LeftOutRows } from "../../schemas/table-screen"
 import type { Resultat } from "../api/resultat"
 import type { LienDeLHote } from "../arbre/navigateur-d-arbre"
 import { ErreurDeLecture } from "../components/erreur-de-lecture"
 import { nombreLisible } from "../format/nombres"
 import { auMaximum, avecPlus, basculerMisesDeCote, type Reglages } from "./adresse"
+import { valeurLisible } from "./cellule"
 import { affichees, GRILLE, libelleDuNom } from "./libelles"
 import { LienBouton } from "./lien-bouton"
 
@@ -51,6 +53,20 @@ function Resume({ resume, entete, reglages, Lien, hrefDuTableau }: Navigation & 
   )
 }
 
+type LignesEcarteesProps = { ecartees: readonly LeftOutRows[] | undefined; colonnes: readonly TableColumn[] }
+
+/** Les lignes qu'une borne ne sait pas classer, une phrase par colonne et borne : sans elle, elles manqueraient sans bruit. Le pied d'une vue les dit aussi. */
+export function LignesEcartees({ ecartees = [], colonnes }: LignesEcarteesProps) {
+  return ecartees.map(({ column, bound, count }) => {
+    const colonne = colonnes.find((une) => une.name === column)
+    return (
+      <p key={`${column} ${bound}`} className="oto-caption">
+        {GRILLE.tropPeuPrecises(count, libelleDuNom(colonnes, column), colonne ? valeurLisible(colonne, bound) : bound)}
+      </p>
+    )
+  })
+}
+
 type TableFootProps = Navigation & { lu: TableGridRows; resume: Resultat<TableGridSummary>; entete: TableHeader }
 
 export function TableFoot({ lu, resume, entete, ...navigation }: TableFootProps) {
@@ -70,6 +86,7 @@ export function TableFoot({ lu, resume, entete, ...navigation }: TableFootProps)
         )}
         {reste && auMaximum(reglages) && <span className="oto-caption ml-auto">{GRILLE.affinez}</span>}
       </div>
+      <LignesEcartees ecartees={lu.left_out} colonnes={entete.columns} />
       <Resume resume={resume} entete={entete} {...navigation} />
     </div>
   )

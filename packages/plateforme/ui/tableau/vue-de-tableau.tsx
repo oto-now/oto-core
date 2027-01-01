@@ -12,6 +12,7 @@ import { LIEN } from "../components/classes"
 import { TableServeur } from "../components/table-serveur"
 import { Cellule, valeurDe } from "./cellule"
 import { libelleDeColonne, lignesSur, REFERENCES } from "./libelles"
+import { LignesEcartees } from "./table-foot"
 
 type VueDeTableauProps = { vue: ScreenView; Lien: LienDeLHote; hrefDuChemin: (chemin: string) => string }
 
@@ -46,6 +47,7 @@ export function VueDeTableau({ vue, Lien, hrefDuChemin }: VueDeTableauProps) {
           </TableServeur>
         </>
       )}
+      <LignesEcartees ecartees={vue.left_out} colonnes={vue.columns} />
       <p className="flex flex-wrap gap-x-3 text-sm text-ink">
         <span>{lignesSur(vue.rows.length, vue.total)}</span>
         <Lien href={hrefDuChemin(vue.path)} className={LIEN}>

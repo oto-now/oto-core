@@ -6,6 +6,7 @@
 // requête, `next_cursor` seulement s'il reste des lignes. Retiré : les deux régimes de curseur (un
 // seul ici : position et dernière clé servie), le tri textuel des nombres.
 import { blockKeySchema, normalizeTitle, type CellValue, type TableColumn, type TableHeader, type TableSort } from "../../schemas"
+import { PRECISIONS } from "../../schemas/table-dates"
 import { isRecord } from "../../schemas/tables"
 import { PlatformError } from "../errors"
 import { fingerprint } from "../nodes/read-format"
@@ -33,14 +34,14 @@ function sortValue(column: TableColumn, cell: CellValue | undefined): SortValue 
   }
   const typed = comparedCell(column, cell)
   if (!typed) return { tier: 1, value: 0 }
+  // Par le début, puis la moins précise d'abord : quatre rangs par milliseconde, un entier exact jusqu'à l'an 9999.
+  if (typed.kind === "span") return { tier: 0, value: typed.value.start * PRECISIONS.length + PRECISIONS.indexOf(typed.value.precision) }
   return { tier: 0, value: typed.kind === "bool" ? Number(typed.value) : typed.value }
 }
 
-function compareValues(column: TableColumn, a: number | string, b: number | string): number {
-  if (typeof a === "number" && typeof b === "number") return a - b
-  if (TEXT_TYPES.includes(column.type)) return NATURAL.compare(String(a), String(b))
-  // Une date `YYYY-MM-DD` validée : l'ordre des caractères est l'ordre chronologique.
-  return String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0
+/** Un texte, dans l'ordre naturel ; tout autre type se trie par un nombre. */
+function compareValues(a: number | string, b: number | string): number {
+  return typeof a === "number" && typeof b === "number" ? a - b : NATURAL.compare(String(a), String(b))
 }
 
 /** L'ordre des clés (N5) : typé sur la colonne clé (un nombre pour une clé `number`), naturel sinon, puis exact. */
@@ -67,7 +68,7 @@ export function sortRows(entries: readonly RowEntry[], header: TableHeader, sort
   const valued = entries.map((entry) => ({ entry, value: sortValue(column, entry.cells.get(column.name)) }))
   valued.sort((a, b) => {
     if (a.value.tier !== b.value.tier) return a.value.tier - b.value.tier
-    const typed = a.value.tier === 0 ? sign * compareValues(column, a.value.value, b.value.value) : 0
+    const typed = a.value.tier === 0 ? sign * compareValues(a.value.value, b.value.value) : 0
     return typed || byKey(a.entry, b.entry)
   })
   return valued.map((item) => item.entry)

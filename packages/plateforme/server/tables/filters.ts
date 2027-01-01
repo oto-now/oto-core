@@ -21,18 +21,19 @@ import {
   type TableColumn,
   type TableHeader,
 } from "../../schemas"
+import { boundRefusal, isDateType, spanOf, type DateSpan } from "../../schemas/table-dates"
+import type { LeftOutRows } from "../../schemas/table-screen"
 import { isRecord } from "../../schemas/tables"
 import { boundedList } from "../errors"
 import { hasToken } from "../pseudonym/arguments"
 import { columnOf } from "./header"
-import { instantOf, isValidDate, valueProblem } from "./meta"
+import { shown, valueProblem } from "./meta"
 
-/** Une valeur comparable : texte sans casse ni accent, nombre, date, instant (ms) ou booléen (N3). */
+/** Une valeur comparable : texte sans casse ni accent, nombre, booléen (N3), ou ce qu'une date désigne (`spanOf`), avec son texte. */
 type Compared =
   | { kind: "text"; value: string }
   | { kind: "number"; value: number }
-  | { kind: "date"; value: string }
-  | { kind: "instant"; value: number }
+  | { kind: "span"; value: DateSpan; text: string }
   | { kind: "bool"; value: boolean }
 
 /**
@@ -81,9 +82,8 @@ export function comparedCell(column: TableColumn, cell: CellValue, masked?: (tex
   if (TEXT_TYPES.includes(column.type)) return typeof cell === "string" ? { kind: "text", value: normalizeTitle(masked ? masked(cell) : cell) } : null
   if (column.type === "number") return typeof cell === "number" ? { kind: "number", value: cell } : null
   if (column.type === "bool") return typeof cell === "boolean" ? { kind: "bool", value: cell } : null
-  if (column.type === "date") return typeof cell === "string" && isValidDate(cell) ? { kind: "date", value: cell } : null
-  const instant = typeof cell === "string" ? instantOf(cell) : null
-  return instant === null ? null : { kind: "instant", value: instant }
+  const span = isDateType(column.type) ? spanOf(column.type, cell) : null
+  return span && { kind: "span", value: span, text: String(cell) }
 }
 
 /** La valeur d'un filtre, typée par la colonne (N4), ou le problème à dire. */
@@ -96,11 +96,12 @@ function filterValue(column: TableColumn, value: unknown): { compared: Compared 
   if (TEXT_TYPES.includes(column.type)) {
     return typeof value === "string" ? { compared: { kind: "text", value: normalizeTitle(value) } } : typeProblem(`expected a text (not ${JSON.stringify(value)})`)
   }
-  const problem = valueProblem(column, value)
+  // Une borne de date prend plus de formes qu'une écriture : `valueProblem` ne la juge pas.
+  const problem = isDateType(column.type) ? null : valueProblem(column, value)
   if (problem !== null) return typeProblem(problem)
-  // La valeur a passé `valueProblem` : c'est une valeur de ce type, donc une cellule comparable.
   const compared = comparedCell(column, value as CellValue)
-  return compared ? { compared } : typeProblem(`expected ${column.type}`)
+  if (compared) return { compared }
+  return typeProblem(isDateType(column.type) ? `${boundRefusal(column.type, value)} (not ${shown(value)})` : `expected ${column.type}`)
 }
 
 type RawClause = { column: TableColumn; op: string; value: unknown }
@@ -174,17 +175,26 @@ export function parseFilter(filter: unknown, header: TableHeader, masked?: (text
   return problems.length > 0 ? { problems: [...new Set(problems)] } : { clauses }
 }
 
+type BoundOp = "gt" | "gte" | "lt" | "lte"
+
+const CONTRARY: Record<BoundOp, BoundOp> = { gt: "lte", gte: "lt", lt: "gte", lte: "gt" }
+
+/** Une valeur face à une borne : elle répond quand tout ce qu'elle peut désigner répond (`docs/conception/tableaux.md § Dates et instants`) ; un nombre ne désigne que lui. */
+function within(op: BoundOp, a: Compared, b: Compared): boolean {
+  const [cell, bound] = [a, b].map(({ value }) => (typeof value === "object" ? value : { start: Number(value), end: Number(value) }))
+  if (op === "gt") return cell.start > bound.end
+  if (op === "gte") return cell.start >= bound.start
+  if (op === "lt") return cell.end < bound.start
+  return cell.end <= bound.end
+}
+
 function equal(a: Compared, b: Compared): boolean {
+  if (a.kind === "span" && b.kind === "span") return within("gte", a, b) && within("lte", a, b)
   return a.kind === b.kind && a.value === b.value
 }
 
-/** Ordre de deux valeurs de même genre (nombre, instant, date ISO). */
-function order(a: Compared, b: Compared): number {
-  if (typeof a.value === "number" && typeof b.value === "number") return a.value - b.value
-  return String(a.value) < String(b.value) ? -1 : String(a.value) > String(b.value) ? 1 : 0
-}
-
-function matchesClause(cells: ReadonlyMap<string, CellValue>, clause: FilterClause): boolean {
+/** Ce qu'une clause dit d'une ligne ; `unsure` : une date trop peu précise pour que la borne la classe, ni d'un côté ni de l'autre. */
+function clauseAnswer(cells: ReadonlyMap<string, CellValue>, clause: FilterClause): boolean | "unsure" {
   const cell = cells.get(clause.column.name)
   if (clause.op === "empty") return cell === undefined
   if (clause.op === "not_empty") return cell !== undefined
@@ -199,20 +209,51 @@ function matchesClause(cells: ReadonlyMap<string, CellValue>, clause: FilterClau
     case "contains":
       return typed?.kind === "text" && typed.value.includes(String(first.value))
     default:
-      return typed !== null && typed.kind === first.kind && compareOp(clause.op, order(typed, first))
+      if (typed === null) return false
+      return within(clause.op, typed, first) || (within(CONTRARY[clause.op], typed, first) ? false : "unsure")
   }
 }
 
-function compareOp(op: FilterOperator, sign: number): boolean {
-  if (op === "gt") return sign > 0
-  if (op === "gte") return sign >= 0
-  if (op === "lt") return sign < 0
-  return sign <= 0
+/** Une ligne répond à toutes les clauses (ET), une valeur hors type seulement à `ne` et `not_empty` ; `unsure` : aucune ne l'écarte, mais celle-ci, la première, ne sait pas la classer. */
+function rowAnswer(cells: ReadonlyMap<string, CellValue>, clauses: readonly FilterClause[]): boolean | { unsure: FilterClause } {
+  let unsure: FilterClause | null = null
+  for (const clause of clauses) {
+    const answer = clauseAnswer(cells, clause)
+    if (answer === false) return false
+    if (answer === "unsure") unsure ??= clause
+  }
+  return unsure === null || { unsure }
 }
 
-/** Une ligne répond à toutes les clauses (ET) ; une valeur hors type ne répond qu'à `ne` et `not_empty`. */
-export function matchesRow(cells: ReadonlyMap<string, CellValue>, clauses: readonly FilterClause[]): boolean {
-  return clauses.every((clause) => matchesClause(cells, clause))
+/** Clés nommées au plus parmi les lignes qu'une borne ne sait pas classer. */
+const LEFT_OUT_KEYS = 10
+
+/**
+ * Les lignes qui répondent aux clauses et à `others` (les autres critères de l'appel), et celles que seule une borne trop
+ * précise pour leur date a laissées dehors : par colonne et borne, chacune comptée une fois, à la première qui l'écarte.
+ */
+export function siftRows<T extends { cells: ReadonlyMap<string, CellValue> }>(
+  entries: readonly T[],
+  header: TableHeader,
+  clauses: readonly FilterClause[],
+  others: (entry: T) => boolean = () => true,
+): { kept: T[]; leftOut: LeftOutRows[] } {
+  const leftOut = new Map<string, LeftOutRows>()
+  const kept = entries.filter((entry) => {
+    const answer = rowAnswer(entry.cells, clauses)
+    if (answer === false || !others(entry)) return false
+    if (answer === true) return true
+    const { column, values } = answer.unsure
+    const bound = values[0].kind === "span" ? values[0].text : ""
+    const id = JSON.stringify([column.name, bound])
+    const group = leftOut.get(id) ?? { column: column.name, bound, count: 0, keys: [] }
+    group.count += 1
+    const key = entry.cells.get(header.key)
+    if (group.keys.length < LEFT_OUT_KEYS && key !== undefined && typeof key !== "boolean") group.keys.push(key)
+    leftOut.set(id, group)
+    return false
+  })
+  return { kept, leftOut: [...leftOut.values()] }
 }
 
 /** Séparateur des cellules cherchées : ni lettre ni chiffre, aucun mot de `queryWords` ne l'enjambe. */

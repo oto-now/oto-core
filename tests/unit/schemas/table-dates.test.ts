@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest"
 import { checkImport, importProblemsText, inferTable } from "../../../packages/plateforme/schemas"
 import { dayFirstOf, dayFirstText, readInOf, zonelessColumns } from "../../../packages/plateforme/schemas/csv-cells"
-import { instantOf, isValidDate, readDate, readInText, zoneOf, type DateType } from "../../../packages/plateforme/schemas/table-dates"
+import { instantOf, isValidDate, readDate, readInText, spanOf, zoneOf, type DateType } from "../../../packages/plateforme/schemas/table-dates"
 import { tableImportArgsSchema, tableImportBodySchema, tableWriteArgsSchema } from "../../../packages/plateforme/schemas/table-write"
 
 const read = (type: DateType, value: unknown, csv = false) => {
@@ -17,6 +17,29 @@ const NO_ZONE = "a time needs its time zone: write 2026-09-24T14:30:00+02:00"
 const DATE = "expected a date, e.g. 2026-09-24"
 const DATE_CSV = "expected a date, e.g. 2026-09-24 or 24/09/2026 (day first)"
 const DATETIME = "expected a date and time, e.g. 2026-09-24T14:30:00+02:00"
+
+describe("spanOf", () => {
+  const span = (type: DateType, value: unknown) => {
+    const found = spanOf(type, value)
+    return found && [new Date(found.start).toISOString(), new Date(found.end).toISOString(), found.precision]
+  }
+
+  it("should give the first and last millisecond of a year, a month and a day, in UTC, and one for an instant", () => {
+    for (const type of ["date", "datetime"] as const) {
+      expect(span(type, "2026")).toEqual(["2026-01-01T00:00:00.000Z", "2026-12-31T23:59:59.999Z", "year"])
+      expect(span(type, "2026-12")).toEqual(["2026-12-01T00:00:00.000Z", "2026-12-31T23:59:59.999Z", "month"])
+      expect(span(type, "2028-02")).toEqual(["2028-02-01T00:00:00.000Z", "2028-02-29T23:59:59.999Z", "month"])
+      expect(span(type, "2026-09-24")).toEqual(["2026-09-24T00:00:00.000Z", "2026-09-24T23:59:59.999Z", "day"])
+      expect([span(type, "0050")?.[0], span(type, "9999-12")?.[1]]).toEqual(["0050-01-01T00:00:00.000Z", "9999-12-31T23:59:59.999Z"])
+    }
+    expect(span("datetime", "2026-09-24T14:30:00+02:00")).toEqual([INSTANT, INSTANT, "instant"])
+  })
+
+  it("should read nothing else: a number, a month that does not exist, a slashed date, a time without zone, an instant in a date column", () => {
+    for (const type of ["date", "datetime"] as const) for (const value of [2026, "26", "20260", "2026-13", "2026-00", "2026-9", "2026-02-30", "09/2026", "24/09/2026", "2026-09-24T14:30", " 2026", "", null]) expect(span(type, value), String(value)).toBeNull()
+    expect(span("date", INSTANT)).toBeNull()
+  })
+})
 
 describe("readDate", () => {
   it("should read an ISO day, and an ISO instant with its time zone, everywhere", () => {

@@ -64,7 +64,7 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 
 ### Dates et instants
 
-Les lots 1 et 2 sont dans le code, les lots 3 et 4 sont conçus (« Lots », plus bas). **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. Le rangement est en ISO, l'affichage à part : l'écran montre « septembre 2026 », sans jour inventé.
+Les lots 1 à 3 sont dans le code, le lot 4 est conçu (« Lots », plus bas) : un mois, une année, ou un jour seul en `datetime`, se lisent partout et ne s'écrivent encore nulle part. **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. Le rangement est en ISO, l'affichage à part : l'écran montre « septembre 2026 », sans jour inventé.
 
 **Formes lues**, liste fermée. **Une date à barres ne se lit que dans un CSV** (`table.import`, l'écran, un ZIP) : la personne y apporte son fichier tel quel. `table.write`, une clé donnée à une fonction et un filtre ne lisent que les formes ISO ; l'assistant, qui voit la source, sait si elle met le jour ou le mois d'abord, le service non.
 
@@ -106,7 +106,7 @@ Ambigus : un nombre (`46289` est 2026 ou 2030 selon le tableur), un siècle omis
 | `2026-09` | `ne` seul | `eq`, `gte`, `lte` |
 | `2026-10` | `gt`, `gte`, `ne` | `gt`, `gte`, `ne` |
 
-**Une cellule incertaine se dit.** `2026-09` n'est ni avant ni après le 4 septembre : compter « avant » puis « après » perdrait la ligne sans bruit. `table.rows`, `table.aggregate` et `table.claim` comptent donc, après les autres clauses, les lignes qu'une borne ne sait pas classer, quand il y en a : « 3 row(s) left out: echeance is not precise enough to compare with 2026-09-04: Mairie de Valbrune, … », dix clés au plus. L'écran le dit au pied.
+**Une cellule incertaine se dit.** `2026-09` n'est ni avant ni après le 4 septembre : compter « avant » puis « après » perdrait la ligne sans bruit. `table.rows`, `table.aggregate` et `table.claim` comptent donc, après les autres clauses, les lignes qu'une borne ne sait pas classer, quand il y en a : « 3 row(s) left out: echeance is not precise enough to compare with 2026-09-04: Mairie de Valbrune, … », dix clés au plus, et en champ (`left_out`) ; une phrase par colonne et borne, chaque ligne comptée à la première qui ne sait pas la classer. L'écran le dit au pied, comme la vue d'un tableau dans une page.
 
 Face à une heure, un jour, un mois ou une année se lit en UTC, côté cellule comme côté borne, et le tri fait de même : deux formes d'un même instant filtrent donc pareil.
 
@@ -120,7 +120,8 @@ Face à une heure, un jour, un mois ou une année se lit en UTC, côté cellule 
 
 - **Clé** : en CSV, `24/09/2026` et `2026-09-24` désignent la même ligne, sauf si l'un des deux est rangé tel quel ; `2026-09`, une autre.
 - **Agrégat** : `group_by` réunit deux formes d'un même instant, pas deux précisions.
-- **Écran** : aucune cellule ne s'y modifie ; une heure double ou absente n'y filtre pas, et il le dit.
+- **Note d'une écriture** : un mois ou une année déjà rangés ne sont pas signalés comme une valeur à corriger.
+- **Écran** : aucune cellule ne s'y modifie ; une borne de l'adresse que le champ de saisie ne sait pas montrer (un mois, une année, un jour en `datetime`) se lit dessous, et reste tant qu'aucune autre n'est saisie ; une heure double ou absente n'y filtre pas, et il le dit.
 - **Archive** : à l'identique. **Arborescence JSON** : des valeurs rangées, donc seules les quatre formes et un instant avec décalage ; `04/09/2026` est refusé et nommé. **ZIP** : des CSV, à leurs règles.
 - **Version précédente** : elle refuse une forme nouvelle, écrite ou transférée (en ZIP, le fichier, ou une colonne neuve en texte) : un mois, une année, ou un jour seul dans une colonne `datetime`. Elle doit la lire avant qu'on l'écrive : lots 3 et 4 dans deux versions servies l'une après l'autre. Un hôte qui saute la première perd ce retour : la note de version du lot 4 le dit. Au retour, le texte rangé l'emporte : la clé `2026-09` désigne encore sa ligne.
 
@@ -131,7 +132,7 @@ Face à une heure, un jour, un mois ou une année se lit en UTC, côté cellule 
 3. Formes nouvelles lues (mois, année, jour seul en `datetime`) : filtres et lignes incertaines, tri, groupes, affichage.
 4. Une version servie plus tard, ces formes écrites.
 
-Les lots 1 et 2 ne rangent aucune forme nouvelle. Les lots 3 et 4 changent ce qu'une cellule peut contenir : décidés par le responsable du dépôt, ils restent à faire.
+Les lots 1 à 3 ne rangent aucune forme nouvelle. Le lot 4 change ce qu'une cellule peut contenir : décidé par le responsable du dépôt, il reste à faire.
 
 Peut attendre : `time_zone` dans un filtre ; `2026/09/24`, `24.09.2026`, jusqu'à un fichier réel. Ne se fait pas : un nombre, un mois en lettres, un groupe par mois, un geste qui normalise une colonne (un texte hors type demande un jugement par ligne), un ordre jour et mois qui suit la langue de l'organisation (un fichier ne change pas de sens avec un réglage).
 
@@ -288,7 +289,7 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - M56 : deux `table.write` qui prennent les mêmes lignes dans des ordres contraires peuvent s'interbloquer ; écrire les lignes d'un appel dans un ordre commun.
 - File de travail (§ File de travail : mémoire de service et plafond de reprises), ce qui reste à coder : la version N+1, qui laisse un tableau déclarer `lifecycle.max_unwritten_claims`, l'applique, et le garde quand l'écran change le réglage de la revue.
 - L'ancien index `idx_blocks_node_id_updated_at_key`, que l'ordre de la file est seul à lire, se retire une version plus tard, quand le paquet précédent ne sert plus.
-- Dates et instants : restent les lots 3 et 4 : un mois, une année, un jour seul en `datetime`, les lignes incertaines, les règles de filtre et de tri. D'ici là, aucun refus ne propose ces formes ; en `datetime`, le refus 3 propose `2026-09-24T14:30:00+02:00`, un jour seul n'y étant pas lu.
+- Dates et instants : reste le lot 4, écrire un mois, une année, un jour seul en `datetime`. D'ici là, seul le refus d'un filtre propose ces formes (4 et 5), jamais celui d'une écriture ; en `datetime`, le refus 3 propose `2026-09-24T14:30:00+02:00`, un jour seul ne s'y écrivant pas.
 
 ## Questions ouvertes
 
@@ -315,3 +316,4 @@ Aucune à ce jour.
 - 2027-01-01 : dates et instants, le lot 1 est dans le code ; restent les lots 2 à 4 (source : ticket du chantier).
 - 2027-01-01 : dates et instants, le lot 2 est dans le code (`time_zone`, changement d'heure, annonce à l'écran) ; restent les lots 3 et 4 (source : ticket du chantier).
 - 2027-01-01 : dates et instants, lots 3 et 4 acceptés : une valeur se range en ISO à sa précision (année, mois, jour, instant), et l'affichage en est distinct ; pas d'instant pour un jour seul, qui changerait de jour avec le fuseau — décidé par le responsable du dépôt (source : ticket du chantier).
+- 2027-01-01 : dates et instants, le lot 3 est dans le code (mois, année et jour seul lus : filtres, lignes incertaines, tri, affichage) ; reste le lot 4, dans une version servie plus tard (source : ticket du chantier).
