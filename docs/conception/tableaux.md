@@ -64,7 +64,7 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 
 ### Dates et instants
 
-Conçu, pas codé. **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. L'écran montre « septembre 2026 », sans jour inventé.
+Le lot 1 est dans le code, les lots 2 à 4 sont conçus (« Lots », plus bas). **Une valeur dit sa précision par sa forme** : `2026`, `2026-09`, `2026-09-24`, `2026-09-24T12:30:00.000Z`. Une colonne `date` range les trois premières, une colonne `datetime` les quatre, servies telles quelles à l'assistant et en CSV. L'écran montre « septembre 2026 », sans jour inventé.
 
 **Formes lues**, liste fermée. **Une date à barres ne se lit que dans un CSV** (`table.import`, l'écran, un ZIP) : la personne y apporte son fichier tel quel. `table.write`, une clé donnée à une fonction et un filtre ne lisent que les formes ISO ; l'assistant, qui voit la source, sait si elle met le jour ou le mois d'abord, le service non.
 
@@ -87,7 +87,7 @@ Ambigus : un nombre (`46289` est 2026 ou 2030 selon le tableur), un siècle omis
 
 **Le texte rangé l'emporte.** Aucune valeur rangée n'est convertie ni devinée. Une cellule ou une clé envoyée identique au texte rangé désigne ce qui est rangé, même hors type ; la lecture ne vient qu'ensuite. Un export réimporté dans son tableau ne change donc aucune date et ne crée aucune ligne.
 
-- Partout où une fonction prend une clé (`table.write`, `table.delete_rows`, `table.release`, la revue), le texte rangé désigne sa ligne. Le contrôle de forme vient donc après la lecture des lignes : aujourd'hui il passe avant, et une ligne de clé `24/09/2026` ne peut être ni écrite, ni libérée, ni supprimée.
+- Partout où une fonction prend une clé (`table.write`, `table.delete_rows`, `table.release`, la revue), le texte rangé désigne sa ligne. Le droit se décide d'abord, puis les lignes se lisent, puis la forme se contrôle : une ligne de clé `24/09/2026` s'écrit, se libère, se décide et se supprime.
 - Dans un CSV, deux clés qui se lisent au même jour (`24/09/2026` et `2026-09-24`) sont un doublon, refusé avant toute lecture de lignes, comme aujourd'hui. Dans `table.write`, ce sont deux textes, donc deux lignes : rien ne se fusionne.
 - L'écran garde son contrôle du fichier entier avant l'envoi. Il ne connaît pas les textes rangés : une date illisible ou deux clés du même jour y arrêtent le fichier, même rangées ainsi ; corriger d'abord la ligne.
 - Un instant rangé avec un décalage se compare comme son instant ; rien à normaliser.
@@ -288,7 +288,7 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - M56 : deux `table.write` qui prennent les mêmes lignes dans des ordres contraires peuvent s'interbloquer ; écrire les lignes d'un appel dans un ordre commun.
 - File de travail (§ File de travail : mémoire de service et plafond de reprises), ce qui reste à coder : la version N+1, qui laisse un tableau déclarer `lifecycle.max_unwritten_claims`, l'applique, et le garde quand l'écran change le réglage de la revue.
 - L'ancien index `idx_blocks_node_id_updated_at_key`, que l'ordre de la file est seul à lire, se retire une version plus tard, quand le paquet précédent ne sert plus.
-- Dates et instants : rien n'est codé. Aujourd'hui, `date` prend `AAAA-MM-JJ`, et `JJ/MM/AAAA` en CSV ; `datetime`, une forme ISO avec `T` et `Z` ou `±HH:MM`, rangée en UTC. L'écran et la page publique passent un texte hors type à `new Date` : `04/09/2026` s'y lit « 9 avril 2026 », `2026-09` « 1 septembre 2026 ». Un export réimporté réécrit une cellule `24/09/2026` et double une ligne dont c'est la clé ; aucune fonction n'accepte cette clé. `group_by` sépare deux formes d'un même instant.
+- Dates et instants : restent les lots 2 à 4. `time_zone`, son annonce à l'écran et le changement d'heure (lot 2) ; un mois, une année, un jour seul en `datetime`, les lignes incertaines, les règles de filtre et de tri (lots 3 et 4). D'ici là, aucun refus ne propose ces formes ; en `datetime`, le refus 3 propose `2026-09-24T14:30:00+02:00`, un jour seul n'y étant pas lu.
 
 ## Questions ouvertes
 
@@ -312,3 +312,4 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - 2027-01-01 : la mémoire de service et le plafond de 3 sont dans le code, base et service (`20270101120000`) ; l'écran et la version N+1 restent à faire (source : ticket du chantier).
 - 2027-01-01 : l'écran du tableau dit les lignes mises de côté (compte et filtre au pied, motif dans la cellule clé) ; reste la version N+1 (source : ticket du chantier).
 - 2027-01-01 : dates et instants, conception seule, revue : dates à barres en CSV seulement, heures sans fuseau d'un fichier lues à l'heure de Paris à l'écran, lignes incertaines comptées ; lots 1 et 2 acceptés, lots 3 et 4 à décider. Ce document se découpe ensuite : la file de travail et les dates, chacune dans le sien (source : ticket du chantier).
+- 2027-01-01 : dates et instants, le lot 1 est dans le code ; restent les lots 2 à 4 (source : ticket du chantier).

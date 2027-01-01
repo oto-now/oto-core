@@ -53,8 +53,8 @@ pour le journal par `sources.ts`) et la syntaxe des liens `[[…]]` (`link-synta
 code en ligne qui les cache et des clôtures, `openingFence` et `closesFence`) : un `[[…]]` est un
 lien à l'écran si et seulement si la publication l'extrait. S'y ajoutent la lecture, la déduction
 et le contrôle d'un CSV (`csv.ts`, `csv-cells.ts`), que l'écran joue avant l'envoi et que le service
-rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `isEmail`, `instantOf`,
-`maxLengthOf`).
+rejoue sur chaque lot, et les règles d'une valeur de tableau (`tables.ts` : `isEmail`,
+`maxLengthOf` ; `table-dates.ts` : la seule lecture d'un jour et d'un instant).
 
 **Portes.**
 - `mcp/` : handlers bas niveau, outils calculés par organisation, un seul formateur de résultat,

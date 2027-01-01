@@ -90,6 +90,7 @@ async function releaseRow(context: FunctionContext, validated: TableReleaseArgs)
   const path = table.node.path
   const teamId = await tableTeamId(context.db, table)
   const row = await rowByKey(context.db, table.node.id, key)
+  if (!row && keyed.unlessStored !== undefined) throw new PlatformError("invalid_arguments", keyed.unlessStored)
   if (!row) throw new PlatformError("not_found", `Unknown row ${key} in ${path}.`)
   // Une ligne sans bail n'est pas un échec (N10) : rien à rendre.
   if (!row.claimed_by) return tableResult(table, { text: `${key} is not claimed: nothing to release. This is not a failure.`, data: { table: path, key, released: false } }, teamId)

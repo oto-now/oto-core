@@ -200,6 +200,18 @@ describe("/p/<jeton> table rows (D103)", () => {
     expect(screen.queryByRole("textbox")).toBeNull()
   })
 
+  it("should show a text that is not of the type of its date column as it is stored, and format the others", async () => {
+    const columns = [{ name: "ref", type: "text" as const }, { name: "jour", type: "date" as const }, { name: "vu", type: "datetime" as const }]
+    const rows = [
+      { key: "a", cells: { ref: null, jour: "04/09/2026", vu: "2026-09-24" } },
+      { key: "b", cells: { ref: null, jour: "2026-09-04", vu: "2026-09-24T12:30:00.000Z" } },
+    ]
+    vi.mocked(readPublicNode).mockResolvedValue({ ...TABLEAU, table: { columns, rows, truncated: false } })
+    render(await PagePubliqueDuLien(params()))
+
+    expect(screen.getAllByRole("cell").map((cellule) => cellule.textContent)).toEqual(["04/09/2026", "2026-09-24", "4 septembre 2026", "24 septembre 2026 à 14:30"])
+  })
+
   it("should render a hostile text value as text, never as markup or a link", async () => {
     vi.mocked(readPublicNode).mockResolvedValue(TABLEAU)
     const { container } = render(await PagePubliqueDuLien(params()))

@@ -292,6 +292,8 @@ export const IMPORT = {
   apercu: (lignes: number, total: string) => `Aperçu : ${lignes} premières lignes sur ${total}`,
   ignorees: (noms: string) => `Colonnes ignorées (absentes du tableau, ou son état) : ${noms}.`,
   colonneIgnoree: "(ignorée)",
+  /** Les dates à barres d'un CSV, dites avant l'envoi : la personne voit laquelle est le jour. */
+  jourDAbord: (nombre: number, compte: string, texte: string, lue: string) => `Jour lu d'abord : ${compte} ${nombre > 1 ? "dates" : "date"}, par exemple ${texte} → ${lue}.`,
   problemes: "Rien n'est envoyé tant que ces problèmes restent :",
   etAutres: (nombre: number) => `et ${nombre} ${nombre > 1 ? "autres" : "autre"}`,
   cellule: (ligne: number, colonne: string, valeur: string, attendu: string) => `Ligne ${ligne}, colonne ${colonne} : « ${valeur} » n'est pas ${attendu}.`,

@@ -10,6 +10,7 @@ import {
   type UploadMode,
   type WriteOpBody,
 } from "../schemas"
+import { dayFirstText } from "../schemas/csv-cells"
 import { fileSizeText } from "../schemas/files"
 import { sourcesOp, UNREAD_IN_TEXT } from "../schemas/sources"
 import { ACCESS_LEVELS, requireNodeLevel } from "./access"
@@ -275,8 +276,8 @@ async function writeCsv(db: PlatformDb, identity: Identity, ticket: UploadTicket
       lines: read.lines.slice(1),
     },
   )
-  const { created, updated, unchanged } = outcome
-  return { path: outcome.table.node.path, revision: outcome.table.node.revision, status: "published", rows: { created, updated, unchanged } }
+  const { created, updated, unchanged, dayFirst } = outcome
+  return { path: outcome.table.node.path, revision: outcome.table.node.revision, status: "published", rows: { created, updated, unchanged, ...(dayFirst ? { day_first: dayFirst } : {}) } }
 }
 
 /** Le texte brut que lit `curl` (AC-f8) : chemin, révision, état, adresse, et ce que le type ajoute. */
@@ -291,6 +292,7 @@ function resultText(done: UploadDone, kind: UploadKind): string {
     ...(done.sources_left ? [`${done.sources_left} ${done.sources_left === 1 ? "entry" : "entries"} of sources: left out.`] : []),
     ...(done.front_matter_unread ? [`${done.path}: ${UNREAD_IN_TEXT}.`] : []),
     ...(rows ? [`${rows.created} row(s) created, ${rows.updated} updated, ${rows.unchanged} unchanged.`] : []),
+    ...(rows?.day_first ? [dayFirstText(rows.day_first)] : []),
   ].join("\n")
 }
 

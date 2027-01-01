@@ -17,6 +17,7 @@ import type { Identity } from "../identity"
 import { cut } from "../journal"
 import { charCount, formatCount } from "../nodes/document"
 import { findNode, type NodeRow } from "../nodes/lookup"
+import { readDate } from "../../schemas/table-dates"
 import { COLUMN_TEXT_MAX, instantOf, isEmail, isRecord, isValidDate, maxLengthOf } from "../../schemas/tables"
 import { parseTableHeader } from "./header"
 
@@ -58,11 +59,10 @@ export function valueProblem(column: TableColumn, value: unknown): string | null
     case "enum":
       return typeof value === "string" && (column.options ?? []).includes(value) ? null : `expected one of: ${(column.options ?? []).join(", ")}`
     case "date":
-      return typeof value === "string" && isValidDate(value) ? null : `expected a date YYYY-MM-DD, e.g. 2026-09-24 (not ${shown(value)})`
-    case "datetime":
-      return typeof value === "string" && instantOf(value) !== null
-        ? null
-        : `expected a date and time with a time zone, e.g. 2026-09-24T14:30:00Z (not ${shown(value)})`
+    case "datetime": {
+      const read = readDate(column.type, value)
+      return "value" in read ? null : `${read.refusal} (not ${shown(value)})`
+    }
     case "email":
     case "url":
       return addressProblem(column, value)

@@ -95,6 +95,8 @@ export function withoutBareValues(
     const keyed = rowKey(header, row.key)
     if (!row.set || !("key" in keyed)) return row
     const data = stored.get(keyed.key)?.data
+    // Une clé hors type que rien ne porte reste au refus de sa ligne, comme une clé mal formée.
+    if (data === undefined && keyed.unlessStored !== undefined) return row
     const set = Object.entries(row.set).filter(([name, cell]) => {
       const value = bareValue(cell)
       const column = columnOf(header, name)
@@ -237,16 +239,19 @@ async function update(scope: RowScope, input: TableRowWrite, key: string, curren
  */
 async function writeRow(scope: Scope, input: TableRowWrite, indexOf: (column: string) => number): Promise<Pending> {
   const keyed = rowKey(scope.table.header, input.key)
-  if ("problem" in keyed) {
-    const sentence = keyed.problem === EMPTY_KEY ? { sentence: EMPTY_KEY } : {}
-    return { status: "refused", key: input.key, label: `row ${indexOf(scope.table.header.key) + 1}`, code: "invalid_arguments", problems: [keyed.problem], ...sentence }
+  const badKey = (problem: string): RowOutcome => {
+    const sentence = problem === EMPTY_KEY ? { sentence: EMPTY_KEY } : {}
+    return { status: "refused", key: input.key, label: `row ${indexOf(scope.table.header.key) + 1}`, code: "invalid_arguments", problems: [problem], ...sentence }
   }
+  if ("problem" in keyed) return badKey(keyed.problem)
   const { key } = keyed
   const target = `${scope.table.node.id}#${key}`
   const rowScope: RowScope = { ...scope, argPath: (column) => `rows.${indexOf(column)}` }
   let current = scope.rows.get(key) ?? null
   for (let attempt = 0; attempt <= REAPPLY_MAX; attempt++) {
     const creating = current === null
+    // Une clé hors type désigne une ligne rangée, et n'en crée jamais, même si la sienne part pendant l'appel.
+    if (creating && keyed.unlessStored !== undefined) return badKey(keyed.unlessStored)
     const tried = current === null ? await create(rowScope, input, key) : await update(rowScope, input, key, current)
     if (tried.kind === "done") return tried.outcome
     current = await rowByKey(scope.context.db, scope.table.node.id, key)
@@ -273,8 +278,7 @@ async function writeRows(context: FunctionContext, validated: TableWriteArgs): P
   const table = await loadTable(context, args.table)
   await requireWrite(context, table)
   const teamId = await tableTeamId(context.db, table)
-  const merged = mergeRepeatedRows(table.header, args.rows)
-  const place = (index: number, column: string) => placeOf(args.rows, merged[index].indexes, column)
+  let merged = mergeRepeatedRows(table.header, args.rows)
   const keys = merged.flatMap(({ row }) => {
     const keyed = rowKey(table.header, row.key)
     return "key" in keyed ? [keyed.key] : []
@@ -286,8 +290,11 @@ async function writeRows(context: FunctionContext, validated: TableWriteArgs): P
   // toutes ; une panne de son ouverture ou de sa validation se traduit comme les autres (HN-E01S10-15).
   const pending = await inTransaction(context.db, "tables: write", async () => {
     const scope: Scope = { context, table, actor, createOnly: args.create_only === true, reviewQueue, now, rows: await rowsByKey(context.db, table.node.id, keys) }
-    // Les valeurs nues jugées sur les lignes lues, avant toute écriture : sur un tableau `proof`, une seule nouvelle refuse l'appel entier (HN-M53-5).
+    // Une clé hors type ne se sait celle d'une ligne qu'une fois les lignes lues : ses occurrences fusionnent alors.
+    merged = mergeRepeatedRows(table.header, args.rows, scope.rows)
+    const place = (index: number, column: string) => placeOf(args.rows, merged[index].indexes, column)
     const rows = merged.map(({ row }) => row)
+    // Les valeurs nues jugées sur les lignes lues, avant toute écriture : sur un tableau `proof`, une seule nouvelle refuse l'appel entier (HN-M53-5).
     const sorted = withoutBareValues(table.header, rows, scope.rows, place)
     if ("issues" in sorted) throw new PlatformError("invalid_arguments", `${BARE_CALL_REFUSED} ${issuesText(sorted.issues)}.`)
     const written: Pending[] = []

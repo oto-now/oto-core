@@ -8,6 +8,7 @@
 // qui dépendent des colonnes, dans `server/tables/filters.ts`.
 import * as z from "zod/v4"
 import { nodePathSchema, normalizeTitle } from "./nodes"
+import { instantOf, isValidDate } from "./table-dates"
 
 /** Les huit types de colonne de la V1 (H90), dans l'ordre des refus. */
 export const COLUMN_TYPES = ["text", "number", "date", "datetime", "bool", "enum", "email", "url"] as const
@@ -153,35 +154,8 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value)
 }
 
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/
-
-/**
- * Une date `YYYY-MM-DD` qui existe (`2026-02-30` refusée), années 0 à 99 comprises : une seule règle
- * pour les valeurs et les filtres du service (E07-S01) et pour l'adresse de l'écran (E07-S03).
- */
-export function isValidDate(value: string): boolean {
-  const match = DATE.exec(value)
-  if (!match) return false
-  const [year, month, day] = match.slice(1).map(Number)
-  const date = new Date(0)
-  date.setUTCFullYear(year, month - 1, day)
-  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day
-}
-
-const DATETIME = /^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.\d{1,9})?)?(?:Z|[+-](\d{2}):(\d{2}))$/
-
-/**
- * L'instant (ms) d'une date et heure ISO 8601 avec fuseau (`Z` ou décalage) ; `null` sinon. Une seule règle
- * pour les valeurs du service (E07-S01) et la lecture d'un CSV (E10-S01, `schemas/csv.ts`).
- */
-export function instantOf(value: string): number | null {
-  const match = DATETIME.exec(value)
-  if (!match || !isValidDate(match[1])) return null
-  const [hour, minute, second, offsetHour, offsetMinute] = match.slice(2).map((part) => Number(part ?? 0))
-  if (hour > 23 || minute > 59 || second > 59 || offsetHour > 23 || offsetMinute > 59) return null
-  const instant = Date.parse(value)
-  return Number.isNaN(instant) ? null : instant
-}
+// La règle d'une date et d'un instant vit dans `table-dates.ts` ; ses lecteurs la prennent toujours ici.
+export { instantOf, isValidDate }
 
 /** Texte sans `max_length` (N2) ; adresse email (AC3) ; URL (AC3). */
 export const COLUMN_TEXT_MAX = 2_000
