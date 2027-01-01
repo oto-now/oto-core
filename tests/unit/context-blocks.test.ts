@@ -405,6 +405,8 @@ describe.skipIf(!sqlConfigured)(portable("buildContext target (AC16, N31)"), { t
     expect(routingLineOf(asked.text)).toBe(
       `Request « ${question} »: no procedure matches. It is a question: search with ${prefix}_find, ${prefix}_read or ${prefix}_call table.rows and answer it.`,
     )
+    const help = await buildContext(db, claire, { phrase: "C'est quoi un Contexte ?" }, { userAgent: null })
+    expect(help.data).toMatchObject({ data_question: false })
     const none = await buildContext(db, claire, {}, { userAgent: null })
     expect(none.data).toEqual({ ctx: none.ctx, served: null, candidates: [], data_question: null })
   })

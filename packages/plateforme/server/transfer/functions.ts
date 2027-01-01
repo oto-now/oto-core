@@ -38,12 +38,19 @@ function section(title: string, items: readonly string[]): string[] {
 /** Dite à chaque export, sans nombre : elle ne montre pas si une page exportée en cite une. */
 const SOURCES_LEFT = "Sources you cannot read do not travel."
 
+/**
+ * Dite à chaque export, et dans la description de `node.export_tree` : ce que `collectTree` ne lit pas. « comment threads »,
+ * pas « comments » : le commentaire qui prouve la valeur d'une cellule voyage.
+ */
+const NOT_IN_FILE = "Unpublished drafts, comment threads, share links, access rules and history are not in the file."
+
 /** Dite quand le fichier porte des sources : une plateforme qui ne lit pas cette version refuse le fichier. */
 const CARRIES_SOURCES = `This file carries sources (version ${TREE_FORMAT_VERSION_SOURCES} of the format): the platform that imports it must read that version.`
 
 function exportText(url: string, pivot: TreePivot, format: string, report: ExportReport): string {
   return [
     `Exported ${pivot.nodes.length} node(s) as ${format}. Give this address to node.import_tree on the other platform (it downloads it itself; valid 1 hour, readable several times): ${url}`,
+    NOT_IN_FILE,
     SOURCES_LEFT,
     ...(format === "json" && pivot.version === TREE_FORMAT_VERSION_SOURCES ? [CARRIES_SOURCES] : []),
     ...(report.unreadable > 0 ? [`Incomplete: ${report.unreadable} content(s) under these roots were left out, because you cannot read them. Tell the user; someone who reads them can export them.`] : []),
@@ -94,7 +101,7 @@ export const nodeExportTree = defineFunction({
   class: "read",
   origin: "paquet",
   description:
-    "Exports one or several roots, each with everything under it that you can read, to a signed address valid one hour: json is the faithful pivot (pages and procedures with their typed blocks, tables with their header, rows and the proof of each value), meant for node.import_tree on another Oto platform; zip gives one .md per page and one .csv per table, for a person. Use it to copy a knowledge base, a team folder or a set of procedures to another organisation: give the address to node.import_tree there; the content never goes through this conversation. Links to pages outside the export are kept as they are and listed; json carries the attached files, zip only their mention. The sources of a page travel when they are https addresses or pages of the export. In French: exporter les pages d'une équipe ou d'un dossier, sauvegarder, transférer une arborescence.",
+    `Exports one or several roots, each with everything under it that you can read, to a signed address valid one hour: json is the faithful pivot (pages and procedures with their typed blocks, tables with their header, rows and the proof of each value), meant for node.import_tree on another Oto platform; zip gives one .md per page and one .csv per table, for a person. Use it to copy a knowledge base, a team folder or a set of procedures to another organisation: give the address to node.import_tree there; the content never goes through this conversation. Links to pages outside the export are kept as they are and listed; json carries the attached files, zip only their mention. The sources of a page travel when they are https addresses or pages of the export. ${NOT_IN_FILE} In French: exporter les pages d'une équipe ou d'un dossier, sauvegarder, transférer une arborescence.`,
   schema: treeExportArgsSchema,
   examples: [{ paths: ["sav"] }, { paths: ["sav/fiches", "sav/procedures"], format: "zip" }],
   refusals: [

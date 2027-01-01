@@ -128,6 +128,9 @@ describe.skipIf(!sqlConfigured)(sqlConfigured ? SUITE : `${SUITE} (${SQL_SKIP_RE
     expect(output.data).toMatchObject({ format: "json", nodes: 4, roots: [{ path: root, name: root }], orphans: [{ from: `${root}/fiches`, to: "ventes" }] })
     // Dite à chaque export, qu'une page ait une source ou non : elle n'apprend rien.
     expect(output.text).toContain("Sources you cannot read do not travel.")
+    // De même pour ce que le fichier ne porte jamais, dans la réponse des deux formats comme dans la description.
+    const absent = "Unpublished drafts, comment threads, share links, access rules and history are not in the file."
+    expect([output.text, (await exportTree({ paths: [root], format: "zip" })).text, nodeExportTree.description].filter((text) => !text.includes(absent))).toEqual([])
     const answer = await memory.fetch(String(output.data?.url))
     const pivot = treePivotSchema.parse(JSON.parse(await answer.text()))
     expect(pivot.nodes.map((node) => node.path)).toEqual([root, `${root}/fiches`, `${root}/fiches/retour`, `${root}/suivi`])
