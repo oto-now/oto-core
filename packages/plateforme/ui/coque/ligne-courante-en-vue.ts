@@ -14,18 +14,23 @@ const MARGE = 8
 export function amenerEnVue(conteneur: HTMLElement, ligne: HTMLElement): void {
   const cadre = conteneur.getBoundingClientRect()
   const boite = ligne.getBoundingClientRect()
+  // Sous un pli fermé à la main, la ligne n'a pas de boîte : rien à montrer.
+  if (boite.height === 0) return
   if (boite.top < cadre.top) conteneur.scrollTop += boite.top - cadre.top - MARGE
   else if (boite.bottom > cadre.bottom) conteneur.scrollTop += boite.bottom - cadre.bottom + MARGE
 }
 
-/** Après chaque navigation (`chemin`), une fois l'arbre déplié jusqu'à elle, la ligne courante du rail `idDuRail` en vue. */
-export function useLigneCouranteEnVue(idDuRail: string, chemin: string): void {
+/**
+ * Après chaque navigation (`chemin`), une fois l'arbre déplié jusqu'à elle, la ligne courante du rail en vue ;
+ * de même quand l'arbre relu la porte enfin (`dansLArbre`) : une page que le rail ne connaissait pas à la navigation.
+ */
+export function useLigneCouranteEnVue(chemin: string, dansLArbre: boolean): void {
   useEffect(() => {
     // Deux images : le dépliage de la branche qui porte la ligne se rend d'abord.
     let seconde = 0
     const premiere = requestAnimationFrame(() => {
       seconde = requestAnimationFrame(() => {
-        const defilement = document.getElementById(idDuRail)?.querySelector<HTMLElement>(".oto-rail-scroll")
+        const defilement = document.querySelector<HTMLElement>(".oto-rail .oto-rail-scroll")
         const ligne = defilement?.querySelector<HTMLElement>('[aria-current="page"]')
         if (defilement && ligne) amenerEnVue(defilement, ligne)
       })
@@ -34,5 +39,5 @@ export function useLigneCouranteEnVue(idDuRail: string, chemin: string): void {
       cancelAnimationFrame(premiere)
       cancelAnimationFrame(seconde)
     }
-  }, [idDuRail, chemin])
+  }, [chemin, dansLArbre])
 }

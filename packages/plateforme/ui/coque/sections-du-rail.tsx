@@ -14,7 +14,7 @@
 // n'a que ce geste (AC-a5, AC-b6) ; un fichier lâché sur une ligne ouvre l'import sous elle (AC-a3, AC-b1).
 // 28/12/2026 (décidé par JB) : les favoris de la personne ouvrent les sections, et un contenu qui en a d'autres dessous
 // peut s'afficher seul (`dossier-seul.tsx`), les sections et les favoris cachés.
-import { useEffect, useId, useMemo } from "react"
+import { useId, useMemo } from "react"
 import type { TreeNode } from "../../schemas"
 import { ARBRE_VIDE, PERSO, sectionsDeLArbre, titresParChemin } from "../arbre/depuis-l-arbre"
 import type { NoeudDArbre, SectionCle } from "../arbre/types"
@@ -22,6 +22,7 @@ import { Alert } from "../ds/react/primitives"
 import { RailSection } from "../ds/react/rail"
 import type { MenuItem } from "../ds/react/overlays"
 import { RailTree, type RailTreeNode } from "../ds/react/rail-tree"
+import { useHote } from "../hote/navigation"
 import { ARBRE_TRONQUE } from "../noeud/libelles"
 import { LigneDuRail, versArbreDuRail } from "./arbre-du-rail"
 import { useArbreAvecLesCreations, useMenuDeCreation, type CibleDeCreation, type MenuDeCreation } from "./creation-dans-le-rail"
@@ -33,6 +34,7 @@ import { aplatir } from "./freres"
 import { useGestesDuRail } from "./gestes-du-rail"
 import { DeposerSurLeRail } from "./fichier-lache"
 import { DOSSIER_SEUL, SECTIONS_INVITEES } from "./libelles"
+import { useLigneCouranteEnVue } from "./ligne-courante-en-vue"
 import { lignesDesSections, type LigneDeLArbre } from "./lignes"
 import { MenuDeLEquipe } from "./menu-de-l-equipe"
 import { MenuDeToutLeMonde } from "./menu-de-tout-le-monde"
@@ -60,11 +62,21 @@ function menuDeLaSection(section: SectionCle, administre: boolean, prefixe: stri
 /** La clé du pli d'une section dans ce navigateur : sa clé, « org » pour Tout le monde (dont la clé est vide). */
 const cleDuPliDe = (section: SectionCle) => section.cle || "org"
 
-/** Le pli de la section qui porte la ligne de cette adresse, celle que le rail marque courante ; `null` hors de l'arbre. */
-function pliDeLAdresse(sections: readonly SectionCle[], prefixe: string, adresse: string): string | null {
-  const porte = (noeuds: readonly NoeudDArbre[]): boolean => noeuds.some((noeud) => `${prefixe}${noeud.chemin}` === adresse || porte(noeud.enfants ?? []))
-  const section = sections.find((une) => porte(une.noeuds))
-  return section ? cleDuPliDe(section) : null
+/** Où se trouve la ligne de cette adresse : le pli de sa section et les lignes au-dessus d'elle ; hors de l'arbre montré, ni l'un ni les autres. */
+function lieuDeLAdresse(sections: readonly SectionCle[], prefixe: string, adresse: string): { pli: string | null; ancetres: string[] } {
+  const dessus = (noeuds: readonly NoeudDArbre[]): string[] | null => {
+    for (const noeud of noeuds) {
+      if (`${prefixe}${noeud.chemin}` === adresse) return []
+      const dessous = dessus(noeud.enfants ?? [])
+      if (dessous) return [noeud.chemin, ...dessous]
+    }
+    return null
+  }
+  for (const section of sections) {
+    const ancetres = dessus(section.noeuds)
+    if (ancetres) return { pli: cleDuPliDe(section), ancetres }
+  }
+  return { pli: null, ancetres: [] }
 }
 
 /** Le « + » et le « ⋯ » de chaque ligne, les mêmes dans une section et dans un dossier affiché seul. */
@@ -127,18 +139,14 @@ type ListeProps = Omit<SectionProps, "section" | "plis" | "creation" | "menus" |
 
 function ListeDesSections({ sections, arbre, equipes, handle, prefixe, montrer, administre, lignes, favoris: servis }: ListeProps) {
   const chemin = useAdresseCourante(prefixe)
-  const plis = useRailFolds()
-  // La section de la page ouverte se déplie à chaque navigation, d'où qu'elle vienne (adresse ouverte, rechargement,
-  // lien, retour arrière), comme ses ancêtres (`useDepliageDuRail`) : repliée, la ligne courante ne se voyait pas.
-  // Repliée à la main ensuite, elle le reste jusqu'à la navigation suivante : l'effet ne suit que l'adresse et sa section.
-  const pliCourant = pliDeLAdresse(sections, prefixe, chemin)
-  const { unfold } = plis
-  useEffect(() => {
-    if (pliCourant !== null) unfold(pliCourant)
-  }, [pliCourant, chemin, unfold])
+  // L'adresse de l'hôte dit la navigation ; l'adresse courante, le chemin actuel de la page, qu'un renommage change sur place.
+  const { chemin: page } = useHote()
+  const lieu = useMemo(() => lieuDeLAdresse(sections, prefixe, chemin), [sections, prefixe, chemin])
+  const plis = useRailFolds(page, lieu.pli)
+  useLigneCouranteEnVue(chemin, lieu.pli !== null)
   // Les chemins visibles, qu'une création n'essaie pas (AC-b3) ; relus avec l'arbre seulement.
   const pris = useMemo(() => new Set(titresParChemin(arbre).keys()), [arbre])
-  const depliage = useDepliageDuRail(chemin, prefixe)
+  const depliage = useDepliageDuRail({ page, ancetres: lieu.ancetres, arbre, prefixe })
   const deplacement = useDeplacementDansLeRail({ arbre, equipes, prefixe, ouverts: depliage.ouverts })
   const gestes = useGestesDuRail({ prefixe, sousContenus: deplacement.arbre.sousContenus, precedente: deplacement.arbre.precedente })
   // Un import fait retire le message d'une copie : deux messages se recouvriraient.
@@ -153,9 +161,9 @@ function ListeDesSections({ sections, arbre, equipes, handle, prefixe, montrer, 
   const seule = lignes.find((ligne) => ligne.chemin === dossier.chemin)
   /** La section et les ancêtres d'une ligne dépliés, pour qu'elle puisse prendre le focus. */
   const deplierJusqua = (depuis: LigneDeLArbre) => {
-    const pli = pliDeLAdresse(sections, prefixe, `${prefixe}${depuis.chemin}`)
-    if (pli !== null) unfold(pli)
-    for (const ancetre of lignes.filter((ligne) => depuis.chemin.startsWith(`${ligne.chemin}/`))) depliage.basculer(ancetre.chemin, true)
+    const { pli, ancetres } = lieuDeLAdresse(sections, prefixe, `${prefixe}${depuis.chemin}`)
+    if (pli !== null) plis.unfold(pli)
+    for (const ancetre of ancetres) depliage.basculer(ancetre, true)
   }
   /** Tout le rail, la ligne du dossier dépliée jusqu'à elle : elle reprend le focus. */
   const toutAfficher = (depuis: LigneDeLArbre) => {
