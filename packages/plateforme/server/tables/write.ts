@@ -223,7 +223,7 @@ async function update(scope: RowScope, input: TableRowWrite, key: string, curren
   if (write.problems.length > 0) return done(refusedRow(scope, key, { code: "invalid_arguments", problems: write.problems }))
   // Une écriture sans effet n'envoie rien et ne fait pas avancer la révision (AC9, H100).
   if (!write.effective) return done({ status: "unchanged", key: served, revision: current.revision, notes: write.notes })
-  const values = { data: asJson(write.data), provenance: asJson(write.provenance), revision: current.revision + 1, updated_by: scope.actor.userId }
+  const values = { data: asJson(write.data), provenance: asJson(write.provenance), revision: current.revision + 1, updated_by: scope.actor.userId, unwritten_claims: 0 as const }
   const row = await updateRow(scope.context.db, current, values)
   if (!row) return { kind: "again" }
   return done({ status: "updated", key: served, revision: row.revision, write })

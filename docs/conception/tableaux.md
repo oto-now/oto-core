@@ -70,18 +70,16 @@ Les équipes tiennent des listes (prospects, devis, fiches) qu'un assistant doit
 
 ### File de travail : mémoire de service et plafond de reprises
 
-Conçu, pas encore codé (§ Écart avec le code). La réservation elle-même (baux, quota, droits, revue) reste dans [file de travail et revue](file-de-travail-et-revue.md).
-
-**Aujourd'hui.** `table.claim` sert d'abord les lignes au bail expiré, puis celles du premier état ; dans chaque groupe, `updated_at` puis la clé, rangés par la base, ou par le service quand il y a un filtre. Réservation, relâchement et écriture avancent tous `updated_at` : une ligne relâchée repart en fin de file, une ligne au bail expiré revient en tête. Les réservations ne se comptent pas. `table.release` note un retour au premier état sans changement depuis la réservation (`claim_revision`). Aucune fonction ne renouvelle un bail, et `table.claim` ne prend pas d'ordre explicite.
+La base et le service sont codés ; l'écran et le plafond propre à un tableau restent à faire (§ Écart avec le code). La réservation elle-même (baux, quota, droits, revue) reste dans [file de travail et revue](file-de-travail-et-revue.md).
 
 **Règles.**
 
 - **Ordre** : un seul rang, la date du dernier service ou, pour une ligne jamais servie, celle de sa création ; la plus ancienne d'abord ; à égalité, `updated_at` puis la clé. Une ligne relâchée revient donc même si des lignes neuves arrivent sans cesse : elles se rangent derrière elle. Une ligne au bail expiré prend son rang, plus la tête. `table.claim` ne prend pas d'ordre explicite.
-- **Mémoire** : chaque réservation pose sa date, l'instant dont part son bail. Relâchement, expiration et écriture la laissent ; un renouvellement, s'il en vient un, ne déplace que l'échéance du bail.
+- **Mémoire** : chaque réservation pose sa date, l'instant dont part son bail. Relâchement, expiration et écriture la laissent. Aucune fonction ne renouvelle un bail ; un renouvellement, s'il en vient un, ne déplacerait que son échéance.
 - **Compteur** : les réservations depuis la dernière écriture, celle en cours comprise. Une écriture le remet à 0.
 - **Écriture** : ce qui change la ligne par `table.write`, un import ou une décision de revue, un commentaire ou un lien de preuve compris. Une personne qui remet l'état à « à traiter » par `table.write` fait une écriture : le compteur repart à 0. Une valeur identique ne compte pas, ni un relâchement, même vers un autre état, ni la purge d'une colonne retirée.
 - **Plafond** : 3, et il ne se désactive pas : une ligne est servie trois fois sans écriture, pas quatre. Un tableau pourra déclarer le sien par `lifecycle.max_unwritten_claims`, entier de 1 à 20. `lifecycle` se remplace entier : un patch qui omet l'attribut revient à 3.
-- **Plafond en deux versions** : la version N applique 3 à tous les tableaux ; elle lit un en-tête qui porte l'attribut, sans s'en servir, et refuse de l'écrire. La version N+1 permet de le déclarer et l'applique. Revenir de N+1 à N ne demande ainsi de modifier aucun tableau : le plafond y redevient 3.
+- **Plafond en deux versions** : la version N, celle du code, applique 3 à tous les tableaux ; elle lit un en-tête qui porte l'attribut, sans s'en servir, et refuse de l'écrire. La version N+1 permet de le déclarer et l'applique. Revenir de N+1 à N ne demande ainsi de modifier aucun tableau : le plafond y redevient 3, et les réglages de l'écran y marchent. Celui de la revue réécrit le cycle sans l'attribut rangé, qui se perd alors.
 - **Mise de côté** : une ligne que la file servirait (premier état, ou état de travail au bail expiré) et dont le compteur atteint le plafond. `table.claim` la passe ; ses valeurs, son état et sa révision ne changent pas. Une écriture la remet dans la file, à son rang ; aucun bouton ne le fait à sa place. Un nouveau plafond vaut dès l'appel suivant.
 - **Progression** : le plafond n'arrête que les reprises sans écriture. Une ligne écrite à chaque passage revient tant qu'elle répond au filtre et retourne au premier état. Elle en sort par une valeur écrite dans la colonne filtrée, ou par un relâchement vers un autre état. `verified_empty` est une écriture, mais la cellule reste vide pour `empty`.
 
@@ -93,8 +91,8 @@ Conçu, pas encore codé (§ Écart avec le code). La réservation elle-même (b
 | `unwritten_claims` | `integer not null default 0`, `check (unwritten_claims >= 0)` | 0 |
 
 - La mise de côté se calcule (compteur, plafond, état, bail) et ne se range pas : une expiration n'écrit rien en base.
-- Index `idx_blocks_node_id_last_claimed_at` : `(node_id, (coalesce(last_claimed_at, created_at)), updated_at, key)`, sur les lignes `row` publiées. Une seule requête remplace les deux d'aujourd'hui ; état, bail et compteur s'y filtrent. La base range, avec ou sans filtre : le service ne retrie pas, ses dates s'arrêtent à la milliseconde et ses textes suivent un autre ordre.
-- Sur 50 000 lignes, sous les droits d'une personne, le plan suit cet index, sans tri. Comme aujourd'hui, les lignes hors file placées devant sont lues puis écartées ; au pire (file vide), toutes le sont.
+- Index `idx_blocks_node_id_last_claimed_at` : `(node_id, (coalesce(last_claimed_at, created_at)), updated_at, key)`, sur les lignes `row` publiées. Une seule requête lit les candidats ; état, bail et compteur s'y filtrent. La base range, avec ou sans filtre : le service ne retrie pas, ses dates s'arrêtent à la milliseconde et ses textes suivent un autre ordre.
+- Sur 50 000 lignes, sous les droits d'une personne, le plan suit cet index, sans tri ; sur quelques milliers, la base peut préférer lire la table et trier en mémoire. Les lignes hors file placées devant sont lues puis écartées ; au pire (file vide), toutes le sont.
 - Droits : `update` des deux colonnes à `authenticated`, dont `platform_server` hérite ; pas d'`insert`, une ligne naît jamais servie. Policies et triggers inchangés ; `droits/platform.json` suit.
 
 **Concurrence.** Aucun verrou nouveau.
@@ -119,7 +117,7 @@ Conçu, pas encore codé (§ Écart avec le code). La réservation elle-même (b
 | `table.release` | Rend `unwritten_claims` et, s'il y a lieu, `set_aside`. Vers le premier état, si le compteur vaut au moins 1, la note devient, sous le plafond : « Note: Atelier 2 goes back to « à traiter » after 2 claim(s) without a write (limit 3). Release it to another state if you are done with it. » ; au plafond : « Note: Atelier 2 is set aside: 3 claim(s) without a write (limit 3). A write puts it back in the queue. » Le compteur décide seul : `claim_revision` ne s'écrit plus. |
 | `table.rows`, et la ligne actuelle rendue par un refus de `table.write` | Les deux champs, avec la ligne. |
 | `table.write`, `table.import`, `table.delete_rows` | Compte rendu inchangé. |
-| `table.schema`, `read` d'un tableau | Après la ligne de `table.claim`, avec le plafond en vigueur : « A row is set aside after 3 claim(s) without a write, until a write. » |
+| `table.schema`, `read` d'un tableau | Après la ligne de `table.claim`, avec le plafond en vigueur : « A row is set aside after 3 claim(s) without a write, until a write. » Le cycle rendu par `table.schema` tait un plafond propre déjà rangé : il n'a pas d'effet et ne s'écrit pas. |
 | Écran du tableau | Le résumé du pied, sa vue de suivi, compte les lignes mises de côté sous la même recherche et les mêmes filtres (`set_aside_count`, nul sans file) : « Mises de côté : 2 ». Ce nombre est un filtre : un clic ne montre que ces lignes, un second les montre toutes. Aucun bouton ne remet une ligne en file. La cellule clé dit le motif, à la place du bail : « mise de côté · servie 3 fois sans écriture ». |
 
 Les descriptions servies suivent. Celle de `table.claim` dit le nouvel ordre, le plafond et la **condition de progression**, que l'aide de `filter` reprend : « Filter on a column your processing writes, so that a processed row leaves the filter: e.g. {"contact": {"empty": true}} when you write a contact. verified_empty leaves the column empty: release such a row to another state. A row written but still in the filter comes back each time; only a row claimed too many times without a write (3 by default) is set aside. » Le défaut de `filter` devient « the rows served least recently, a new row ranking by its creation ». Celle de `table.release` dit qu'un relâchement n'est pas une écriture et, comme la note de version :
@@ -206,7 +204,7 @@ Le markdown et le CSV sont des gestes d'import et d'export vers la page et le ta
 - M77 : une panne de la relecture du propriétaire que `writeNode` fait après `publish_node` fait sortir `createTable` sans `details.created`, le tableau déjà publié (HN-E10S01-21).
 - M78 : les 5 000 lignes d'un `table.import` s'écrivent une requête à la fois ; un import complet reste à mesurer contre `maxDuration`.
 - M56 : deux `table.write` qui prennent les mêmes lignes dans des ordres contraires peuvent s'interbloquer ; écrire les lignes d'un appel dans un ordre commun.
-- La mémoire de service et le plafond de reprises (§ File de travail : mémoire de service et plafond de reprises) sont conçus, pas codés. Leur lot révise H98, E07-S02 N12, N13, N24 et N39 dans [file de travail et revue](file-de-travail-et-revue.md), et remet les deux colonnes à leur départ dans le script de démo. Un essai y tient l'ordre : une ligne relâchée, des lignes neuves ajoutées sans fin, elle revient.
+- File de travail (§ File de travail : mémoire de service et plafond de reprises), ce qui reste à coder : l'écran du tableau (le compte des lignes mises de côté au pied, son filtre, le motif dans la cellule clé) ; la version N+1, qui laisse un tableau déclarer `lifecycle.max_unwritten_claims`, l'applique, et le garde quand l'écran change le réglage de la revue.
 - L'ancien index `idx_blocks_node_id_updated_at_key`, que l'ordre de la file est seul à lire, se retire une version plus tard, quand le paquet précédent ne sert plus.
 
 ## Questions ouvertes
@@ -228,3 +226,4 @@ Aucune.
 - 2026-12-30 : la fusion d'une clé répétée dans un `table.write` est dans le code ; l'import CSV garde son refus des doublons (source : ticket du chantier).
 - 2026-12-31 : pas de type liste, un second tableau suffit (#50) — décidé par le responsable du dépôt.
 - 2027-01-01 : file de travail, mémoire de service et plafond de reprises sans écriture, conception seule ; un seul rang pour l'ordre, plafond ouvert en deux versions, borne 20, ni ordre explicite ni bouton de remise en file — décidé par le responsable du dépôt (source : ticket du chantier).
+- 2027-01-01 : la mémoire de service et le plafond de 3 sont dans le code, base et service (`20270101120000`) ; l'écran et la version N+1 restent à faire (source : ticket du chantier).

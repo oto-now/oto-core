@@ -65,6 +65,7 @@ function row(data: Record<string, unknown>, special: Record<string, unknown> = {
     claimed_by: null,
     claimed_by_user: null,
     lease_until: null,
+    unwritten_claims: 0,
     ...extra,
   }
 }
@@ -125,8 +126,8 @@ export const TICKETS = {
     closed: true,
   },
   rows: [
-    { key: "12", data: { numero: 12, sujet: "Panne du portail" }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null },
-    { key: "7", data: { numero: 7, sujet: "Facture en double" }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null },
+    { key: "12", data: { numero: 12, sujet: "Panne du portail" }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null, unwritten_claims: 0 },
+    { key: "7", data: { numero: 7, sujet: "Facture en double" }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null, unwritten_claims: 0 },
   ] satisfies RowBlock[],
 }
 
@@ -142,7 +143,7 @@ export const FOREIGN_TABLE = { id: "other:node:achats/fournisseurs", path: "acha
 export function manyRows(count: number, make: (index: number) => Record<string, unknown> = (index) => ({ entreprise: `Prospect ${String(index).padStart(4, "0")}`, statut: "à traiter" })): RowBlock[] {
   return Array.from({ length: count }, (_, index) => {
     const data = make(index)
-    return { key: String(data.entreprise), data, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null }
+    return { key: String(data.entreprise), data, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null, unwritten_claims: 0 }
   })
 }
 

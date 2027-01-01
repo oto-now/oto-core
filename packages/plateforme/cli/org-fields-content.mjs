@@ -77,6 +77,8 @@ export const CONTENT_FIELDS = {
     claimed_by: ['texte', 'Libellé de l’exécutant qui a réservé la ligne pour la traiter ; vide si elle n’est pas réservée.'],
     claimed_by_user: ['identifiant', 'Personne au nom de qui la ligne est réservée (identifiant, voir personnes.jsonl) ; vide sinon.'],
     lease_until: ['date et heure', 'Date de fin de la réservation de la ligne (temps universel) ; vide si elle n’est pas réservée.'],
+    last_claimed_at: ['date et heure', 'Date de la dernière réservation de la ligne (temps universel) ; vide si elle n’a jamais été réservée.'],
+    unwritten_claims: ['nombre', 'Nombre de réservations de la ligne depuis sa dernière écriture.'],
     created_by: ['identifiant', 'Auteur de la création (identifiant, voir personnes.jsonl) ; vide s’il n’est pas connu ou a été effacé.'],
     updated_by: ['identifiant', 'Dernier auteur d’une modification (identifiant, voir personnes.jsonl) ; vide s’il n’est pas connu ou a été effacé.'],
     created_at: ['date et heure', 'Date de création du morceau de page ou de la ligne (temps universel).'],

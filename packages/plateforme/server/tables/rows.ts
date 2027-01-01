@@ -18,7 +18,7 @@ import {
   type TableRowRead,
   type TableRowsArgs,
 } from "../../schemas"
-import { FILTERED_ROWS_MAX, FORMER_MEMBER, isRecord } from "../../schemas/tables"
+import { FILTERED_ROWS_MAX, FORMER_MEMBER, isRecord, MAX_UNWRITTEN_CLAIMS } from "../../schemas/tables"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import type { PlatformDb } from "../db"
 import { boundedList, inTransaction, PlatformError, READ_PAGE_ROWS } from "../errors"
@@ -62,7 +62,7 @@ function rowBlock(row: RowRead): RowBlock {
  */
 function rowsPage(sql: Tx, nodeId: string, after: string | null, limit: number) {
   return sql<RowRead[]>`
-    select key, data, provenance, revision, claimed_by, claimed_by_user, to_json(lease_until) as lease_until
+    select key, data, provenance, revision, claimed_by, claimed_by_user, to_json(lease_until) as lease_until, unwritten_claims
       from platform.blocks
      where node_id = ${nodeId} and state = ${"published"} and type = ${"row"} and key is not null
        and (${after}::text is null or key > ${after})
@@ -176,11 +176,30 @@ function activeClaim(block: RowBlock, names: ReadonlyMap<string, string>, now: n
   return { worker: block.claimed_by, by, until: new Date(until).toISOString() }
 }
 
+/** « 2 claim(s) without a write (limit 3) » : le motif chiffré, repris par les notes de `table.release`. */
+export function unwrittenText(claims: number): string {
+  return `${claims} claim(s) without a write (limit ${MAX_UNWRITTEN_CLAIMS})`
+}
+
+/**
+ * Pourquoi `table.claim` passe une ligne, ou `null` : la file la servirait (premier état, ou état de travail au bail
+ * passé ; `queued` de `row-store.ts` dit la même chose en SQL), mais elle a été réservée trop de fois sans écriture.
+ * Calculé, jamais rangé : l'expiration d'un bail n'écrit rien en base.
+ */
+export function setAsideReason(block: RowBlock, header: TableHeader, now: number): string | null {
+  const { lifecycle } = header
+  if (!lifecycle || block.unwritten_claims < MAX_UNWRITTEN_CLAIMS) return null
+  const state = rowCells(block, header).get(lifecycle.column)
+  const expired = leaseExpired(block, now)
+  const served = state === lifecycle.working ? expired : state === lifecycle.states[0] && (expired || leaseEnd(block) === null)
+  return served ? unwrittenText(block.unwritten_claims) : null
+}
+
 type ReadOptions = { columns?: readonly string[] | null; provenance?: boolean; now?: number }
 
 /**
  * La forme de lecture d'un bloc `row` (AC7, AC11, AC13, AC14 ; H93) : `{ key, revision, set,
- * verified_empty?, provenance?, claim? }`, les seules colonnes déclarées qui ont une valeur, jamais
+ * verified_empty?, provenance?, claim?, unwritten_claims?, set_aside? }`, les seules colonnes déclarées qui ont une valeur, jamais
  * `null` ; `columns` limite `set`, `verified_empty` et `provenance` ; `provenance` n'est servie que
  * demandée ; un bail expiré n'est pas servi. `names` : les noms des membres (`memberNames`).
  */
@@ -201,7 +220,9 @@ export function toReadRow(block: RowBlock, header: TableHeader, names: ReadonlyM
     const served = options.provenance && written ? servedProvenance(written, names) : null
     if (served) provenance[column.name] = served
   }
-  const claim = activeClaim(block, names, options.now ?? Date.now())
+  const now = options.now ?? Date.now()
+  const claim = activeClaim(block, names, now)
+  const setAside = setAsideReason(block, header, now)
   return {
     key: keyValue(block.key, header),
     revision: block.revision,
@@ -209,6 +230,8 @@ export function toReadRow(block: RowBlock, header: TableHeader, names: ReadonlyM
     ...(verifiedEmpty.length > 0 ? { verified_empty: verifiedEmpty } : {}),
     ...(options.provenance ? { provenance } : {}),
     ...(claim ? { claim } : {}),
+    ...(block.unwritten_claims > 0 ? { unwritten_claims: block.unwritten_claims } : {}),
+    ...(setAside !== null ? { set_aside: setAside } : {}),
   }
 }
 

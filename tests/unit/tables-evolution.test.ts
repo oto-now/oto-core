@@ -48,7 +48,7 @@ function without(column: string): RowBlock[] {
 
 /** Une ligne de clé `key` à l'état d'entrée, qui porte `notes` ou non. */
 function extraRow(key: string, notes: boolean): RowBlock {
-  return { key, data: { entreprise: key, statut: "à traiter", ...(notes ? { notes: "x" } : {}) }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null }
+  return { key, data: { entreprise: key, statut: "à traiter", ...(notes ? { notes: "x" } : {}) }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null, unwritten_claims: 0 }
 }
 
 /** Les prospects et `count` lignes de plus, clés `Z0001`…, qui portent toutes `notes` (ou aucune). */

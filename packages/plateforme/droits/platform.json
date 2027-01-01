@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20261231201500_platform_effacements_acces",
+  "derniere_migration": "20270101120000_platform_file_memoire_de_service",
   "roles": [
     "PUBLIC",
     "anon",
@@ -147,12 +147,14 @@
             "claimed_by_user",
             "data",
             "key",
+            "last_claimed_at",
             "lease_until",
             "position",
             "provenance",
             "revision",
             "text",
             "type",
+            "unwritten_claims",
             "updated_by"
           ]
         }

@@ -192,6 +192,8 @@ const WRITTEN = {
     claimed_by: null,
     claimed_by_user: null,
     lease_until: null,
+    last_claimed_at: null,
+    unwritten_claims: 0,
     created_by: null,
     updated_by: null,
     created_at: CONTENT_AT,

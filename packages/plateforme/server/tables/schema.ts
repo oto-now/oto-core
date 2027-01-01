@@ -15,6 +15,7 @@ import {
   type TableColumn,
   type TableHeader,
 } from "../../schemas"
+import { MAX_UNWRITTEN_CLAIMS, writableLifecycle } from "../../schemas/tables"
 import { defineFunction, type FunctionContext, type FunctionOutput } from "../catalog/define"
 import type { PlatformDb } from "../db"
 import { formatCount } from "../nodes/document"
@@ -70,7 +71,10 @@ function queueLines(header: TableHeader, functions: ReadonlySet<string>): string
   const lines = [
     `Work queue on ${lifecycle.column}: rows enter « ${entry} »; « ${lifecycle.working} » marks a row a worker holds under a lease.`,
   ]
-  if (functions.has("table.claim")) lines.push(`table.claim takes rows « ${entry} » (or whose lease expired) and sets them « ${lifecycle.working} » with a lease.`)
+  if (functions.has("table.claim")) {
+    lines.push(`table.claim takes rows « ${entry} » (or whose lease expired) and sets them « ${lifecycle.working} » with a lease.`)
+    lines.push(`A row is set aside after ${MAX_UNWRITTEN_CLAIMS} claim(s) without a write, until a write.`)
+  }
   if (functions.has("table.release")) lines.push("table.release frees a row you claimed and sets its next state.")
   const { review } = lifecycle
   if (review) {
@@ -121,7 +125,8 @@ function describeTable(table: Pick<LoadedTable, "node" | "header">, facts: Table
     title: node.title,
     key: header.key,
     columns: header.columns,
-    ...(header.lifecycle ? { lifecycle: header.lifecycle } : {}),
+    // Un plafond propre rangé n'a pas d'effet et ne s'écrit pas ici : servi, il reviendrait dans un `write`, qui le refuse.
+    ...(header.lifecycle ? { lifecycle: writableLifecycle(header.lifecycle) } : {}),
     closed: header.closed,
     proof: header.proof,
     rows_count: facts.rows,

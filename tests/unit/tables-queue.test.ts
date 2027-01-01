@@ -59,6 +59,7 @@ function withMairie(until = LEASE_ACTIVE): Tables {
       claimed_by: "claude-claire",
       claimed_by_user: PEOPLE.claire.id,
       lease_until: until,
+      unwritten_claims: 1,
     },
   ])
   tables.blocks.push({ ...mairie, id: "node:ventes/suivi_prospects:row:mairie" })
@@ -96,7 +97,7 @@ describe.skipIf(!sqlConfigured)(portable("work queue on a real database"), { tim
   }
 
   describe("table.claim", () => {
-    it("should claim expired leases first, then the longest waiting rows, then by key, under a lease of the worker and the person; filter narrows (AC20)", async () => {
+    it("should claim the rows served least recently, a tie going to the oldest update then the key, an expired lease at its rank, under a lease of the worker and the person; filter narrows (AC20)", async () => {
       const waiting = { "Pharmacie du Port": "01", "Boulangerie Fournier": "02", "Atelier 2": "03", "Brasserie de la Lise": "04", "Camping Les Pins": "05", "Ferme du Coudray": "06", "Scierie Vallon": "09" }
       const tables = prospects(Object.fromEntries(Object.entries(waiting).map(([key, day]) => [key, { updated_at: `2026-09-${day}T08:00:00.000Z` }])))
       const simulated = await fixture.database(tables)
@@ -105,13 +106,14 @@ describe.skipIf(!sqlConfigured)(portable("work queue on a real database"), { tim
       const until = String(output.data?.until)
       expect(Date.parse(until) - before).toBeGreaterThanOrEqual(15 * 60_000)
       expect(Date.parse(until) - Date.now()).toBeLessThanOrEqual(15 * 60_000)
-      expect(claimed(output)).toEqual(["Scierie Vallon", "Pharmacie du Port", "Boulangerie Fournier"])
+      // Jamais servies et créées ensemble : `updated_at` départage, et Scierie Vallon, au bail passé, attend son rang.
+      expect(claimed(output)).toEqual(["Pharmacie du Port", "Boulangerie Fournier", "Atelier 2"])
       const rows = Array.isArray(output.data?.claimed) ? output.data.claimed : []
       expect(output.text.split("\n")).toEqual([
         `Claimed 3 row(s) for claude-claire until ${until.slice(11, 16)} UTC:`,
         ...rows.map((row) => JSON.stringify(row)),
         "Release each one with table.release when done.",
-        // Restent « à traiter » Atelier 2, Brasserie, Camping et Ferme ; ni Atelier 10, sous un bail actif, ni les lignes « à revoir » (M53).
+        // Restent Brasserie, Camping, Ferme, et Scierie Vallon au bail passé ; ni Atelier 10, sous un bail actif, ni les lignes « à revoir » (M53).
         "Left in the queue: 4 row(s) to process.",
       ])
       expect(output.data).toMatchObject({ table: PROSPECTS.path, worker: "claude-claire", until, left: 4 })
@@ -121,8 +123,12 @@ describe.skipIf(!sqlConfigured)(portable("work queue on a real database"), { tim
         claimed_by_user: PEOPLE.claire.id,
         lease_until: until,
         revision: 2,
-        provenance: { statut: { origin: "agent", by: PEOPLE.claire.id, ctx: CTX, at: expect.stringMatching(/Z$/), claim_revision: 2 } },
+        provenance: { statut: { origin: "agent", by: PEOPLE.claire.id, ctx: CTX, at: expect.stringMatching(/Z$/) } },
       })
+      // La révision posée par une réservation ne se range plus : le compte des réservations la remplace.
+      expect((await fixture.row("Pharmacie du Port"))?.provenance).not.toHaveProperty("statut.claim_revision")
+      const expired = await call(tableClaim, CLAIRE, { worker: "claude-claire", filter: { entreprise: "Scierie Vallon" } }, simulated)
+      expect(claimed(expired)).toEqual(["Scierie Vallon"])
       expect(await fixture.row("Scierie Vallon")).toMatchObject({ claimed_by: "claude-claire", claimed_by_user: PEOPLE.claire.id, revision: 6 })
 
       const valbrune = await call(tableClaim, CLAIRE, { worker: "claude-claire", limit: 5, filter: { ville: "Valbrune" } }, await fixture.database())
@@ -233,7 +239,7 @@ describe.skipIf(!sqlConfigured)(portable("work queue on a real database"), { tim
 
     it("should give a row whose lease expired to another worker, whose former holder can no longer release it (AC23)", async () => {
       const simulated = await fixture.database()
-      const output = await call(tableClaim, CLAIRE, { worker: "claude-claire", limit: 1 }, simulated)
+      const output = await call(tableClaim, CLAIRE, { worker: "claude-claire", filter: { entreprise: "Scierie Vallon" } }, simulated)
       expect(claimed(output)).toEqual(["Scierie Vallon"])
       expect(await refusal(tableRelease, LEA, { key: "Scierie Vallon", worker: "claude-lea", state: "à revoir" }, simulated)).toMatchObject({
         code: "conflict",
@@ -279,7 +285,7 @@ describe.skipIf(!sqlConfigured)(portable("work queue on a real database"), { tim
     })
 
     it("should say when a row goes back to the first state unchanged since its claim, and not when it was written (AC25)", async () => {
-      const note = "Note: Atelier 2 goes back to « à traiter » unchanged; a claim with the same filter will serve it again. Release it to another state if you are done with it."
+      const note = "Note: Atelier 2 goes back to « à traiter » after 1 claim(s) without a write (limit 3). Release it to another state if you are done with it."
       const idle = await fixture.database()
       await call(tableClaim, CLAIRE, { worker: "claude-claire", filter: { entreprise: "Atelier 2" } }, idle)
       const back = await call(tableRelease, CLAIRE, { key: "Atelier 2", worker: "claude-claire" }, idle)
@@ -315,7 +321,7 @@ describe.skipIf(!sqlConfigured)(portable("work queue on a real database"), { tim
     it("should store the host and the worker in the provenance of the state that table.claim and table.release set (AC-d2, AC-d3)", async () => {
       const simulated = await fixture.database()
       await withHost(tableClaim, CLAIRE, { worker: "claude-claire", filter: { entreprise: "Atelier 2" } }, simulated)
-      expect((await fixture.row("Atelier 2"))?.provenance).toHaveProperty("statut", { ...decided, claim_revision: 2 })
+      expect((await fixture.row("Atelier 2"))?.provenance).toHaveProperty("statut", decided)
       await withHost(tableRelease, CLAIRE, { key: "Atelier 2", worker: "claude-claire", state: "à revoir" }, simulated)
       expect((await fixture.row("Atelier 2"))?.provenance).toHaveProperty("statut", decided)
     })

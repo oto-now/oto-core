@@ -6,7 +6,8 @@
 // Face SQL (E01-S10, lot c1) : chaque requête passe par `db.tx`, toute valeur liée (AC-x5) ; appelée
 // pendant la transaction d'une opération (`table.write`, `table.claim`), elle y lit et y écrit
 // (HN-E01S10-7). Elle rend les colonnes que rendait PostgREST, un instant en texte (`to_json`, la forme
-// de PostgREST) : le bail et la dernière écriture se lisent comme avant (`leaseEnd`, `waitedSince`).
+// de PostgREST) : le bail et la dernière écriture se lisent comme avant (`leaseEnd`).
+import { MAX_UNWRITTEN_CLAIMS } from "../../schemas/tables"
 import type { Database, Json } from "../database"
 import type { PlatformDb } from "../db"
 import { databaseFailure, inTransaction } from "../errors"
@@ -25,8 +26,14 @@ type BlockUpdate = Database["platform"]["Tables"]["blocks"]["Update"]
 /** Ce qu'écrit toute mise à jour d'une ligne (AC16 : jamais `id`, `node_id`, `state`, `org_id` ni `key`). */
 type RowValues = Required<Pick<BlockUpdate, "data" | "provenance" | "revision">> & { updated_by: string }
 
+/** Une écriture remet le compte des réservations à 0, dans la mise à jour de la ligne ; ni une réservation ni une libération. */
+type WrittenValues = RowValues & { unwritten_claims: 0 }
+
 /** Le bail d'une ligne, posé d'un coup par une réservation et vidé d'un coup par une libération (`23514` sinon). */
 type LeaseValues = { claimed_by: string | null; claimed_by_user: string | null; lease_until: string | null }
+
+/** Ce qu'une réservation retient du service : sa date et le compte avancé ; une libération laisse les deux. */
+type ServiceValues = { last_claimed_at: string; unwritten_claims: number }
 
 function stored(row: StoredRead): StoredRow {
   // `blocks_guard` exige la clé d'un `row` : `key` nul n'arrive pas d'un bloc `row` (E01-S06 N8).
@@ -38,7 +45,7 @@ function stored(row: StoredRead): StoredRow {
  * garde de la mise à jour, le bail et la dernière écriture pour la file (N12), en texte.
  */
 function storedColumns(sql: Tx) {
-  return sql`id, key, data, provenance, revision, claimed_by, claimed_by_user,
+  return sql`id, key, data, provenance, revision, claimed_by, claimed_by_user, unwritten_claims,
              to_json(lease_until) as lease_until, to_json(updated_at) as updated_at`
 }
 
@@ -93,42 +100,54 @@ export function claimedBySentence(row: RowBlock, names: ReadonlyMap<string, stri
   return `claimed by ${holder} (worker ${row.claimed_by}) until ${utcClock(row.lease_until ?? "")}`
 }
 
+/** La file d'un tableau à l'instant `at` : sa colonne d'état, l'état d'entrée et l'état de travail. */
+type Queue = { nodeId: string; column: string; entry: string; working: string; at: string }
+
 /**
- * Les lignes d'un état de la file (`data->>column`), rangées par l'attente (`updated_at`) puis la clé
- * (N12) : `expiredBefore`, celles dont le bail est passé avant cet instant (index
- * `idx_blocks_node_id_lease_until`) ; `limit`, les premières seulement, toutes sans lui. L'ordre se
- * pose sur les colonnes de la table (`blocks.updated_at`) : un nom seul y lirait l'instant rendu en
- * texte sous le même nom, qu'aucun ordre ne range (42883).
+ * Les lignes que la file servirait, plafond à part : celles du premier état, et celles de l'état de travail dont le
+ * bail est passé. Le plafond s'ajoute dans chaque requête ; `setAsideReason` dit la même chose d'une ligne lue.
  */
-export async function queueRows(
-  db: PlatformDb,
-  nodeId: string,
-  queue: { column: string; state: string; expiredBefore?: string; limit?: number },
-): Promise<StoredRow[]> {
-  const before = queue.expiredBefore ?? null
-  const rows = await inTransaction(db, before === null ? "tables: claim waiting rows" : "tables: claim expired leases", (sql) => sql<StoredRead[]>`
-      select ${storedColumns(sql)}
-        from platform.blocks
-       where node_id = ${nodeId} and state = ${"published"} and type = ${"row"}
-         and data ->> ${queue.column} = ${queue.state}
-         and (${before}::timestamptz is null or lease_until < ${before})
-       order by blocks.updated_at, blocks.key
-       limit ${queue.limit ?? null}`)
-  return rows.map(stored)
+function queued(sql: Tx, queue: Queue) {
+  return sql`node_id = ${queue.nodeId} and state = ${"published"} and type = ${"row"}
+         and ((data ->> ${queue.column} = ${queue.entry} and (lease_until is null or lease_until <= ${queue.at}))
+              or (data ->> ${queue.column} = ${queue.working} and lease_until <= ${queue.at}))`
 }
 
 /**
- * Les lignes que la file servirait encore (fiche D99, M53) : celles du premier état, et celles de l'état de
- * travail dont le bail est passé avant `at`, comptées par la base, comme `table.claim` les prend.
+ * L'ordre de la file (N12) : le dernier service, ou la création d'une ligne jamais servie, puis `updated_at` et la
+ * clé ; celui de l'index `idx_blocks_node_id_last_claimed_at`. Les colonnes portent le nom de la table : seul,
+ * `updated_at` désignerait l'instant rendu en texte sous le même nom, qu'aucun ordre ne range (42883).
  */
-export async function countWaiting(db: PlatformDb, nodeId: string, queue: { column: string; entry: string; working: string; at: string }): Promise<number> {
-  const [row] = await inTransaction(db, "tables: claim waiting count", (sql) => sql<{ count: number }[]>`
-      select count(*)::int as count
+function queueOrder(sql: Tx) {
+  return sql`coalesce(blocks.last_claimed_at, blocks.created_at), blocks.updated_at, blocks.key`
+}
+
+/** Les lignes à servir, dans l'ordre de la file, sans celles mises de côté : les `limit` premières, toutes sans lui. */
+export async function queueRows(db: PlatformDb, queue: Queue, limit: number | null): Promise<StoredRow[]> {
+  const rows = await inTransaction(db, "tables: claim candidates", (sql) => sql<StoredRead[]>`
+      select ${storedColumns(sql)}
         from platform.blocks
-       where node_id = ${nodeId} and state = ${"published"} and type = ${"row"}
-         and (data ->> ${queue.column} = ${queue.entry}
-              or (data ->> ${queue.column} = ${queue.working} and lease_until < ${queue.at}))`)
-  return row?.count ?? 0
+       where ${queued(sql, queue)} and unwritten_claims < ${MAX_UNWRITTEN_CLAIMS}
+       order by ${queueOrder(sql)}
+       limit ${limit}`)
+  return rows.map(stored)
+}
+
+/** Clés de lignes mises de côté que nomme une réservation. */
+const SET_ASIDE_KEYS = 10
+
+/**
+ * Ce que la file porte encore (fiche D99, M53) : les lignes à servir, et celles mises de côté, comptées, les
+ * premières nommées dans l'ordre de la file.
+ */
+export async function queueCounts(db: PlatformDb, queue: Queue): Promise<{ left: number; setAside: number; keys: string[] }> {
+  const [row] = await inTransaction(db, "tables: claim queue counts", (sql) => sql<{ left: number; set_aside: number; keys: string[] | null }[]>`
+      select (count(*) filter (where unwritten_claims < ${MAX_UNWRITTEN_CLAIMS}))::int as left,
+             (count(*) filter (where unwritten_claims >= ${MAX_UNWRITTEN_CLAIMS}))::int as set_aside,
+             to_json((array_agg(key order by ${queueOrder(sql)}) filter (where unwritten_claims >= ${MAX_UNWRITTEN_CLAIMS}))[1:${SET_ASIDE_KEYS}::int]) as keys
+        from platform.blocks
+       where ${queued(sql, queue)}`)
+  return { left: row?.left ?? 0, setAside: row?.set_aside ?? 0, keys: row?.keys ?? [] }
 }
 
 /**
@@ -158,24 +177,27 @@ export async function insertRow(
   return inserted ? stored(inserted) : "duplicate"
 }
 
+type UpdateValues = WrittenValues | (RowValues & LeaseValues) | (RowValues & LeaseValues & ServiceValues)
+
 /** Une mise à jour qui pose ou vide le bail : celle d'une réservation ou d'une libération. */
-function changesLease(values: RowValues | (RowValues & LeaseValues)): values is RowValues & LeaseValues {
+function changesLease(values: UpdateValues): values is RowValues & LeaseValues {
   return "lease_until" in values
 }
 
 /**
  * Mise à jour d'une ligne gardée par la révision lue (N2, `security-patterns.md § Idempotence`), plus
  * `claimed_by` pour une libération (AC24) ; `null` quand aucune ligne n'est écrite : elle a changé
- * entre-temps. Jamais `id`, `node_id`, `state`, `org_id` ni `key` dans les valeurs (AC16) ; le bail
- * seulement s'il change. `skipLocked` : une ligne qu'une autre transaction tient encore est passée comme
- * une ligne changée, sans l'attendre (une réservation, M32) : `table.write` prend ses lignes dans l'ordre
+ * entre-temps. Jamais `id`, `node_id`, `state`, `org_id` ni `key` dans les valeurs (AC16) ; le bail,
+ * la date et le compte des réservations seulement s'ils sont donnés.
+ * `skipLocked` : une ligne qu'une autre transaction tient encore est passée comme une ligne changée, sans
+ * l'attendre (une réservation, M32) : `table.write` prend ses lignes dans l'ordre
  * de l'appel, `table.claim` dans celui de la file, et deux transactions qui s'attendraient l'une l'autre
  * sur ces lignes s'interbloqueraient (`40P01`).
  */
 export async function updateRow(
   db: PlatformDb,
   row: Pick<StoredRow, "id" | "revision">,
-  values: RowValues | (RowValues & LeaseValues),
+  values: UpdateValues,
   guard: { claimedBy?: string; skipLocked?: boolean } = {},
 ): Promise<StoredRow | null> {
   const worker = guard.claimedBy ?? null
@@ -185,12 +207,15 @@ export async function updateRow(
       const lease = changesLease(values)
         ? sql`, claimed_by = ${values.claimed_by}, claimed_by_user = ${values.claimed_by_user}, lease_until = ${values.lease_until}`
         : sql``
+      // De même la mémoire de service : une réservation la pose, une écriture remet le compte à 0, une libération ne la nomme pas.
+      const servedAt = "last_claimed_at" in values ? sql`, last_claimed_at = ${values.last_claimed_at}` : sql``
+      const claims = "unwritten_claims" in values ? sql`, unwritten_claims = ${values.unwritten_claims}` : sql``
       // La ligne prise par la sous-requête avant la mise à jour, ou aucune si une autre transaction la tient.
       const target = guard.skipLocked ? sql`(select b.id from platform.blocks b where b.id = ${row.id} for update skip locked)` : sql`${row.id}`
       return sql<StoredRead[]>`
         update platform.blocks
            set data = ${sql.json(values.data)}, provenance = ${sql.json(values.provenance)}, revision = ${values.revision},
-               updated_by = ${values.updated_by}${lease}
+               updated_by = ${values.updated_by}${lease}${servedAt}${claims}
          where id = ${target} and state = ${"published"} and revision = ${row.revision}
            and (${worker}::text is null or claimed_by = ${worker})
         returning ${storedColumns(sql)}`

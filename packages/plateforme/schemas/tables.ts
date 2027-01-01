@@ -63,25 +63,47 @@ export const tableReviewSchema = z.strictObject({
     .describe("true: an assistant may also set approve or reject, with table.write or table.release; its decision is traced with origin agent (default false)."),
 })
 
+/** Réservations sans écriture au plus d'une ligne, pour tous les tableaux : au-delà, `table.claim` la met de côté. */
+export const MAX_UNWRITTEN_CLAIMS = 3
+
+/** Le plafond propre à un tableau : lu dans un en-tête rangé, sans effet, et refusé par toute porte qui en écrit un. */
+export const CLAIM_LIMIT_ATTRIBUTE = "max_unwritten_claims"
+
+export const CLAIM_LIMIT_REFUSED = `${CLAIM_LIMIT_ATTRIBUTE} cannot be set in this version: the limit is ${MAX_UNWRITTEN_CLAIMS} claims without a write for every table; remove it`
+
+/** Le cycle tel qu'il s'écrit (`write`, l'écran, l'import d'une arborescence). */
 export const tableLifecycleSchema = z.strictObject({
   column: columnNameSchema.describe("The enum column that holds the state, e.g. statut."),
   states: z.array(z.string()).describe("The options of that column, in the same order; rows enter at the first."),
   working: z.string().describe("State of a row a worker holds with a lease, e.g. en cours."),
   review: tableReviewSchema.optional().describe("Human review of the rows (default: none)."),
-})
+}, { error: (issue) => (issue.code === "unrecognized_keys" && issue.keys.includes(CLAIM_LIMIT_ATTRIBUTE) ? CLAIM_LIMIT_REFUSED : undefined) })
 
-export type TableLifecycle = z.infer<typeof tableLifecycleSchema>
+/** Le cycle tel qu'il se lit dans un en-tête rangé : le plafond qu'une version suivante y pose ne fait pas échouer la lecture. */
+const storedLifecycleSchema = tableLifecycleSchema.extend({ [CLAIM_LIMIT_ATTRIBUTE]: z.number().int().min(1).max(20).optional() })
 
-/** En-tête d'un tableau (H91) : les contrôles croisés d'AC1 sont dans `parseTableHeader`. */
+export type TableLifecycle = z.infer<typeof storedLifecycleSchema>
+
+/** Un cycle lu, tel qu'il peut se réécrire : sans le plafond rangé, que `write` refuserait à qui ne l'a pas demandé. */
+export function writableLifecycle(lifecycle: TableLifecycle): z.infer<typeof tableLifecycleSchema> {
+  const writable = { ...lifecycle }
+  delete writable[CLAIM_LIMIT_ATTRIBUTE]
+  return writable
+}
+
+/** En-tête rangé d'un tableau (H91) : les contrôles croisés d'AC1 sont dans `parseTableHeader`. */
 export const tableHeaderSchema = z.strictObject({
   columns: z.array(tableColumnSchema).min(1).max(100).describe("The columns, 1 to 100, in display order."),
   key: columnNameSchema.describe("Name of the column whose value addresses each row, e.g. entreprise."),
-  lifecycle: tableLifecycleSchema.optional().describe("Work queue of the rows (default: none)."),
+  lifecycle: storedLifecycleSchema.optional().describe("Work queue of the rows (default: none)."),
   closed: z.boolean().default(false).describe("true: only existing rows can be written (default false)."),
   proof: z.boolean().default(false).describe("true: every new value written by table.write needs its proof, {value, comment | link} (default false)."),
 })
 
 export type TableHeader = z.output<typeof tableHeaderSchema>
+
+/** En-tête entier qu'un import apporte : celui qui se range, au cycle tel qu'il s'écrit. */
+export const importedTableHeaderSchema = tableHeaderSchema.extend({ lifecycle: tableLifecycleSchema.optional() })
 
 // ------------------------------------------------------------------------------------- Filtres
 
@@ -351,6 +373,9 @@ export const tableRowReadSchema = z.strictObject({
   verified_empty: z.array(z.strictObject({ column: columnNameSchema, reason: z.string() })).optional(),
   provenance: z.record(columnNameSchema, provenanceReadSchema).optional(),
   claim: z.strictObject({ worker: z.string(), by: z.string(), until: z.string() }).optional(),
+  /** Réservations depuis la dernière écriture, dès 1 ; `set_aside` : pourquoi `table.claim` passe la ligne. */
+  unwritten_claims: z.number().int().min(1).optional(),
+  set_aside: z.string().optional(),
   /** Une ligne reprise d'une autre plateforme : ses dates et ses noms là-bas, jamais un geste fait ici. */
   origin: z
     .strictObject({ created_at: z.string().optional(), created_by: z.string().optional(), updated_at: z.string().optional(), updated_by: z.string().optional(), taken_over_at: z.string() })

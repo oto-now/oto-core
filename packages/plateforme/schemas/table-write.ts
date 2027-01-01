@@ -164,7 +164,9 @@ export const tableClaimArgsSchema = z.strictObject({
   lease_minutes: z.number().int().min(1).max(MAX_LEASE_MINUTES).optional().describe("Length of the lease in minutes, 1 to 60 (default 15)."),
   filter: tableFilterSchema
     .optional()
-    .describe('Rows to take among those waiting, same grammar as the filter of table.rows, e.g. {"ville": "Valbrune"} (default: the oldest waiting rows).'),
+    .describe(
+      'Rows to take among those waiting, same grammar as the filter of table.rows, e.g. {"ville": "Valbrune"}. Filter on a column your processing writes, so that a processed row leaves the filter: e.g. {"contact": {"empty": true}} when you write a contact. verified_empty leaves the column empty: release such a row to another state. A row written but still in the filter comes back each time; only a row claimed too many times without a write (3 by default) is set aside (default: the rows served least recently, a new row ranking by its creation).',
+    ),
 })
 
 export type TableClaimArgs = z.infer<typeof tableClaimArgsSchema>

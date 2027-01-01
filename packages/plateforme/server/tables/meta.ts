@@ -96,6 +96,8 @@ export type RowBlock = {
   claimed_by: string | null
   claimed_by_user: string | null
   lease_until: string | null
+  /** Réservations depuis la dernière écriture, celle en cours comprise. */
+  unwritten_claims: number
 }
 
 // Les cellules d'une ligne et sa clé typée vivent dans `schemas/csv.ts`, que la page publique lit aussi (E11-S05,

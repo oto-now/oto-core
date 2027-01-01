@@ -176,7 +176,7 @@ const RESERVED: Record<string, string> = {
 /** Les colonnes de `platform` qu'`authenticated` peut modifier, par table (aucune pour `anon`) : des gestes de la personne. */
 const UPDATED_BY_AUTHENTICATED: Record<string, string[]> = {
   access_rules: ["level"],
-  blocks: ["position", "type", "text", "data", "key", "provenance", "revision", "claimed_by", "claimed_by_user", "lease_until", "updated_by"],
+  blocks: ["position", "type", "text", "data", "key", "provenance", "revision", "claimed_by", "claimed_by_user", "lease_until", "last_claimed_at", "unwritten_claims", "updated_by"],
   // Les commentaires d'une page (`20261112090000`) : l'état d'un fil, le texte d'un commentaire par son auteur.
   comment_threads: ["status", "resolved_by", "resolved_at"],
   // Ce que l'assistant de l'appelant a lu d'un fil : sa seule ligne (`20261229193100`).

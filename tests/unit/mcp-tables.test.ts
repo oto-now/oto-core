@@ -59,7 +59,7 @@ describe.skipIf(!sqlConfigured)(portable("the table functions through acme_call"
       ["table.rows", { table, limit: 2 }, "ventes/suivi_prospects: 12 row(s) match; rows 1-2."],
       ["table.aggregate", { table, group_by: "statut" }, "ventes/suivi_prospects: 12 row(s) match; 5 group(s) by statut."],
       ["table.write", { table, rows: [{ key: "Boulangerie du Pont", set: { ville: { value: "Valbrune", comment: "Site officiel" } } }] }, "ventes/suivi_prospects: 1 row(s) written (1 created, 0 updated), 0 unchanged, 0 refused."],
-      ["table.claim", { table, worker: "claude-lea", limit: 1 }, /^Claimed 1 row\(s\) for claude-lea until \d{2}:\d{2} UTC:$/],
+      ["table.claim", { table, worker: "claude-lea", limit: 1, filter: { entreprise: "Scierie Vallon" } }, /^Claimed 1 row\(s\) for claude-lea until \d{2}:\d{2} UTC:$/],
       ["table.release", { table, key: "Scierie Vallon", worker: "claude-lea", state: "à revoir" }, "Scierie Vallon released → « à revoir » (revision 7)."],
     ]
     for (const [fn, args, first] of calls) {
@@ -192,7 +192,7 @@ describe.skipIf(!sqlConfigured)(portable("the table functions through acme_call"
         },
       })
       expect(tableRelease.description).toBe(
-        "Frees a row you claimed with table.claim and sets its next state (default: the first state of the work queue). Use it when you are done with a claimed row, with the same worker name; the working state is set only by table.claim, and the decisions of a review only by a person, unless the table lets assistants decide (table.schema says it).",
+        "Frees a row you claimed with table.claim and sets its next state (default: the first state of the work queue). Use it when you are done with a claimed row, with the same worker name; the working state is set only by table.claim, and the decisions of a review only by a person, unless the table lets assistants decide (table.schema says it). A release is not a write. A row claimed three times with nothing written to it is set aside, and the table says so. If you regularly go over the same rows, have the assistant write the date of its pass.",
       )
     })
   })
