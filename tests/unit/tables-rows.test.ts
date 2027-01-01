@@ -44,7 +44,7 @@ const NATURAL_ORDER = [
 function generated(count: number, notes = 0, char = "n"): RowBlock[] {
   return Array.from({ length: count }, (_, index) => {
     const key = `L${String(index + 1).padStart(3, "0")}`
-    return { key, data: { entreprise: key, statut: "à traiter", ...(notes > 0 ? { notes: char.repeat(notes) } : {}) }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null }
+    return { key, data: { entreprise: key, statut: "à traiter", ...(notes > 0 ? { notes: char.repeat(notes) } : {}) }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null, unwritten_claims: 0 }
   })
 }
 

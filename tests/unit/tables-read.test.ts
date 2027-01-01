@@ -191,7 +191,7 @@ describe.skipIf(!sqlConfigured)(portable("tables read on a real database"), { ti
     function big(): Tables {
       const extra: RowBlock[] = Array.from({ length: 4_989 }, (_, index) => {
         const key = `Z${String(index + 1).padStart(4, "0")}`
-        return { key, data: { entreprise: key, statut: "à traiter" }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null }
+        return { key, data: { entreprise: key, statut: "à traiter" }, provenance: {}, revision: 1, claimed_by: null, claimed_by_user: null, lease_until: null, unwritten_claims: 0 }
       })
       return fixtureTables([], [...PROSPECT_ROWS, ...extra])
     }

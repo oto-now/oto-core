@@ -4,7 +4,7 @@
 // par l'assistant, page par page, et un tableau y perdrait son schéma et ses preuves.
 import * as z from "zod/v4"
 import { nodeKindSchema, nodePathSchema, NODE_HEAD_MAX } from "./nodes"
-import { tableHeaderSchema } from "./tables"
+import { importedTableHeaderSchema } from "./tables"
 
 /** Le nom et la version du format pivot : un import refuse tout autre format qu'il ne sait pas lire. */
 export const TREE_FORMAT = "oto-tree"
@@ -168,7 +168,7 @@ const pivotNodeSchema = z.strictObject({
   /** Jamais vide : la création d'un nœud le refuserait, une fois l'import commencé. */
   summary: z.string().trim().min(1).max(NODE_HEAD_MAX),
   blocks: z.array(pivotBlockSchema).optional(),
-  table: z.strictObject({ header: tableHeaderSchema, rows: z.array(pivotRowSchema) }).optional(),
+  table: z.strictObject({ header: importedTableHeaderSchema, rows: z.array(pivotRowSchema) }).optional(),
   origin: contentOriginSchema.optional(),
   /** Les sources d'une page ou d'une procédure, celles seulement que l'export lit et qui voyagent. */
   sources: z.array(pivotSourceSchema).min(1).max(20).optional(),

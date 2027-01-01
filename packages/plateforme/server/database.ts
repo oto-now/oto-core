@@ -230,6 +230,7 @@ export type Database = {
           data: Json
           id: string
           key: string | null
+          last_claimed_at: string | null
           lease_until: string | null
           node_id: string
           org_id: string
@@ -240,6 +241,7 @@ export type Database = {
           state: string
           text: string | null
           type: string
+          unwritten_claims: number
           updated_at: string
           updated_by: string | null
         }
@@ -251,6 +253,7 @@ export type Database = {
           data?: Json
           id?: string
           key?: string | null
+          last_claimed_at?: string | null
           lease_until?: string | null
           node_id: string
           org_id: string
@@ -261,6 +264,7 @@ export type Database = {
           state: string
           text?: string | null
           type: string
+          unwritten_claims?: number
           updated_at?: string
           updated_by?: string | null
         }
@@ -272,6 +276,7 @@ export type Database = {
           data?: Json
           id?: string
           key?: string | null
+          last_claimed_at?: string | null
           lease_until?: string | null
           node_id?: string
           org_id?: string
@@ -282,6 +287,7 @@ export type Database = {
           state?: string
           text?: string | null
           type?: string
+          unwritten_claims?: number
           updated_at?: string
           updated_by?: string | null
         }

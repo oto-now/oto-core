@@ -143,6 +143,8 @@ export function rowLoader({ folder, ids, held, people, connectors, admins, now, 
     connector_activations: (row) => (connects(row) ? { state: 'inactive' } : null),
     sim_outbox: (row) => (connects(row) ? {} : null),
     nodes: (row) => shared(row),
+    // Un dossier d'avant la mémoire de la file ne porte pas le compte, que la base exige.
+    blocks: (row) => ({ unwritten_claims: row.unwritten_claims ?? 0 }),
     files: (row) => (folder.hasObject(row.id) ? {} : null),
     // Une personne qui n'est pas ici n'est pas mentionnée.
     comments: (row) => ({ ...(Date.parse(row.created_at) < Date.parse(now) ? {} : { created_at: before }), mentions: (Array.isArray(row.mentions) ? row.mentions : []).flatMap((/** @type {any} */ who) => people.get(who)?.id ?? []) }),

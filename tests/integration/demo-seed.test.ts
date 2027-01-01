@@ -116,7 +116,7 @@ function expectSeeded(snapshot: Snapshot, slug: string, userId: string) {
 
 type JsonObject = { [key: string]: Json | undefined }
 type GesturedRow = { data: JsonObject; provenance: JsonObject }
-type PilotStateRow = Pick<Tables["blocks"]["Row"], "id" | "key" | "data" | "provenance" | "revision" | "claimed_by" | "claimed_by_user" | "lease_until" | "updated_at">
+type PilotStateRow = Pick<Tables["blocks"]["Row"], "id" | "key" | "data" | "provenance" | "revision" | "claimed_by" | "claimed_by_user" | "lease_until" | "last_claimed_at" | "unwritten_claims" | "updated_at">
 type PilotBlockRow = PilotStateRow & Pick<Tables["blocks"]["Row"], "node_id" | "type" | "text">
 type PilotLinkRow = Pick<Tables["links"]["Row"], "source_node_id" | "source_block_id" | "target_path" | "target_key">
 type PilotNodeRow = Pick<Tables["nodes"]["Row"], "id" | "path" | "title" | "summary" | "meta">
@@ -152,10 +152,12 @@ const rowShape = (row: PilotStateRow) => ({
   claimed_by: row.claimed_by,
   claimed_by_user: row.claimed_by_user,
   lease_until: row.lease_until,
+  last_claimed_at: row.last_claimed_at,
+  unwritten_claims: row.unwritten_claims,
 })
 
 /**
- * Les dix lignes à l'état initial (AC14) : valeurs du module, aucun bail, provenance d'import au nom du
+ * Les dix lignes à l'état initial (AC14) : valeurs du module, aucun bail, jamais servies, provenance d'import au nom du
  * compte E2E, sauf les cellules complétées des lignes « à revoir », écrites par son assistant.
  */
 function initialRows(by: string) {
@@ -169,7 +171,7 @@ function initialRows(by: string) {
         reviewed && columns.includes(name) ? { origin: "agent", by, at: expect.any(String), comment } : { origin: "import", by, at: expect.any(String) },
       ]),
     )
-    return { key: row.key, data: row.data, provenance, claimed_by: null, claimed_by_user: null, lease_until: null }
+    return { key: row.key, data: row.data, provenance, claimed_by: null, claimed_by_user: null, lease_until: null, last_claimed_at: null, unwritten_claims: 0 }
   })
 }
 
@@ -183,7 +185,7 @@ async function pilotState(sql: TestSql, orgId: string, paths: string[]) {
   const [blocks, links, versions, org] = await Promise.all([
     sql<PilotBlockRow[]>`
       select id, node_id, type, text, data, key, provenance, revision, claimed_by, claimed_by_user,
-             lease_until::text as lease_until, updated_at::text as updated_at
+             lease_until::text as lease_until, last_claimed_at::text as last_claimed_at, unwritten_claims, updated_at::text as updated_at
         from platform.blocks
        where node_id in ${sql(ids)} and state = 'published'
        order by position, id`,
@@ -495,10 +497,12 @@ describe.skipIf(!sqlConfigured)(
         }
         const at = new Date().toISOString()
         const lease = new Date(Date.now() + 30 * 60_000).toISOString()
-        const gestures: [string, (row: GesturedRow) => Pick<Tables["blocks"]["Update"], "data" | "provenance" | "claimed_by" | "claimed_by_user" | "lease_until">][] = [
+        const gestures: [string, (row: GesturedRow) => Pick<Tables["blocks"]["Update"], "data" | "provenance" | "claimed_by" | "claimed_by_user" | "lease_until" | "last_claimed_at" | "unwritten_claims">][] = [
           ["P-001", (row) => ({ data: { ...row.data, statut: "en cours" }, claimed_by: "qualification", claimed_by_user: userId, lease_until: lease })],
           ["P-002", (row) => ({ data: { ...row.data, contact: "Hugo Ferrand, directeur" }, provenance: { ...row.provenance, contact: { origin: "agent", by: userId, at } } })],
           ["P-003", (row) => ({ data: { ...row.data, statut: "qualifié" }, provenance: { ...row.provenance, statut: { origin: "human", by: userId, at } } })],
+          // Servie puis relâchée sans rien écrire : seule sa mémoire de service diffère.
+          ["P-004", ({ data, provenance }) => ({ data, provenance, last_claimed_at: at, unwritten_claims: 3 })],
         ]
         for (const [key, change] of gestures) {
           const row = seededState.rows.find((candidate) => candidate.key === key)

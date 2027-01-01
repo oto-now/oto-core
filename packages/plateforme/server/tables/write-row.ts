@@ -135,8 +135,8 @@ function own(record: Readonly<Record<string, unknown>>, name: string): unknown {
   return Object.hasOwn(record, name) ? record[name] : undefined
 }
 
-/** Ce qu'une écriture ajoute à la provenance d'une cellule : son origine, un commentaire, un lien, une raison, la révision posée par une réservation (N24). */
-type ProvenanceExtra = { origin?: "agent" | "human" | "import" | "verified_empty"; comment?: string; link?: string; reason?: string; claim_revision?: number }
+/** Ce qu'une écriture ajoute à la provenance d'une cellule : son origine, un commentaire, un lien, une raison. */
+type ProvenanceExtra = { origin?: "agent" | "human" | "import" | "verified_empty"; comment?: string; link?: string; reason?: string }
 
 /**
  * La provenance d'une cellule écrite par un assistant (H94, N21), seule construction pour l'écriture,

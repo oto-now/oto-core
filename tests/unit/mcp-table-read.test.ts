@@ -76,6 +76,7 @@ describe.skipIf(!sqlConfigured)(portable("acme_read of a table (AC18)"), { timeo
         "- statut: enum (à traiter | en cours | à revoir | qualifié | écarté), required",
         "Work queue on statut: rows enter « à traiter »; « en cours » marks a row a worker holds under a lease.",
         "table.claim takes rows « à traiter » (or whose lease expired) and sets them « en cours » with a lease.",
+        "A row is set aside after 3 claim(s) without a write, until a write.",
         "table.release frees a row you claimed and sets its next state.",
         "Review: rows « à revoir » wait for a person, who approves them (« qualifié ») or rejects them (« écarté »).",
         "Write with table.write: rows [{key, revision?, set: {column: {value, comment | link}}, clear: [column], verified_empty: [{column, reason}]}]; a bare value equal to the stored one is ignored; any new value needs its proof (comment or link), except the state column statut, set bare within its allowed changes; null is refused; unnamed columns stay unchanged.",

@@ -208,7 +208,7 @@ async function writeRow(lot: Lot, row: ImportRow & { rowKey: string }, current: 
     return "created"
   }
   if (!write.effective) return "unchanged"
-  const values = { data: asJson(write.data), provenance: asJson(write.provenance), revision: current.revision + 1, updated_by: actor.userId }
+  const values = { data: asJson(write.data), provenance: asJson(write.provenance), revision: current.revision + 1, updated_by: actor.userId, unwritten_claims: 0 as const }
   if (!(await updateRow(context.db, current, values))) throw meanwhile(lot, row, "changed")
   return "updated"
 }

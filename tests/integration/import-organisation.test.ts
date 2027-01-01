@@ -123,6 +123,8 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     await fx.admin`insert into platform.node_shares (org_id, node_id, created_by, revoked_at) values (${a.org.id}, ${a.nodes.faq}, ${a.people.claire.id}, '2026-02-03T04:05:06Z')`
     await fx.admin`update platform.comments set mentions = ${[a.people.marc.id, a.people.claire.id]}::uuid[] where org_id = ${a.org.id}`
     await fx.admin`update platform.blocks set provenance = ${fx.admin.json({ origin: "agent", by: a.people.claire.id, at: "2026-03-02T10:00:00Z", ctx: "abc", host: "logiciel" })} where org_id = ${a.org.id} and type = 'paragraph'`
+    // La mémoire de service part et revient avec son bloc (`content for content`, plus bas) ; deux colonnes de tout bloc.
+    await fx.admin`update platform.blocks set last_claimed_at = '2026-03-02T10:00:00Z', unwritten_claims = 2 where org_id = ${a.org.id} and type = 'paragraph'`
     // Une équipe dont le dossier n'est pas à l'adresse de son nom court.
     const place = await fx.createNode(a.org.id, { parentId: a.nodes.support, path: "support/atelier", title: "Atelier" })
     const [team] = await fx.admin<{ id: string }[]>`insert into platform.teams (org_id, slug, name, root_node_id) values (${a.org.id}, 'atelier_france', 'Atelier', ${place}) returning id`
@@ -207,6 +209,17 @@ describe.skipIf(!sqlConfigured)(name("organisation import"), () => {
     expect(cutNode).toMatchObject({ parent_id: null })
     expect(after[`fichiers/${report.ids.get(attached)}`]).toEqual(before[`fichiers/${attached}`])
     expect(importLines(report).join("\n")).not.toMatch(/Offre tarifaire|example\.invalid/)
+  })
+
+  it("should bring a folder written before the service memory of a row: never served, a count of 0", async () => {
+    const memory = (row: Row) => row.last_claimed_at !== null && row.unwritten_claims === 2
+    expect(rowsIn(filesOf(source), "blocks").some(memory)).toBe(true)
+    const older = forged((rows) =>
+      rows("blocks", (row) => Object.fromEntries(Object.entries(row).filter(([column]) => !["last_claimed_at", "unwritten_claims"].includes(column)))),
+    )
+    const { report } = await bring(older)
+    const rows = await fx.admin`select distinct last_claimed_at, unwritten_claims from platform.blocks where org_id = ${report.org.id}`
+    expect([...rows]).toEqual([{ last_claimed_at: null, unwritten_claims: 0 }])
   })
 
   it("should bring neither an agreement nor a send, even from a folder that writes one on an account", async () => {

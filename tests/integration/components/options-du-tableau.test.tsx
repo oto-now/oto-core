@@ -128,6 +128,17 @@ describe("ReglagesDuTableau, un geste, une publication (AC-g3)", () => {
     expect(api.envoyes).toHaveLength(1)
   })
 
+  // Le service refuse le plafond de reprises dans un cycle écrit : renvoyé tel que lu, il bloquerait ce réglage.
+  it("should publish the review switch of a table whose stored lifecycle carries a claim limit, without sending the limit", async () => {
+    monter(enTeteDe({ lifecycle: { ...CYCLE, max_unwritten_claims: 5 } }))
+    ouvrir()
+    fireEvent.click(screen.getByRole("switch", { name: "L'assistant peut décider la revue" }))
+    await waitFor(() => expect(api.envoyes).toHaveLength(1))
+    const lifecycle = { ...CYCLE, review: { ...REVUE, agents_may_decide: true } }
+    expect(api.envoyes[0]).toEqual({ path: CHEMIN, base_revision: 4, header: { lifecycle }, publish: true })
+    await screen.findByText("L'assistant peut décider la revue : activée.")
+  })
+
   it("should follow the published header once the page is read again", async () => {
     const rendu = monter()
     ouvrir()

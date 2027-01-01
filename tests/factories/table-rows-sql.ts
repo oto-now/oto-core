@@ -61,7 +61,7 @@ export function fixtureRows(seed: SeededData, ref: ReferenceOrgSql) {
   const rows = async (key: string, path: string): Promise<Row[]> => {
     const found = await seed.admin<Row[]>`
       select id, state, org_id, node_id, position, type, text, data, key, provenance, revision, claimed_by,
-             claimed_by_user, lease_until, created_by, updated_by, created_at, updated_at
+             claimed_by_user, lease_until, last_claimed_at, unwritten_claims, created_by, updated_by, created_at, updated_at
         from platform.blocks where node_id = ${ref.nodeId(path)} and key = ${key} order by id`
     return ref.readable([...found])
   }
