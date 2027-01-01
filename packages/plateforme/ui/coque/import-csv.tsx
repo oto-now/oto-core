@@ -45,7 +45,10 @@ const coupee = (valeur: string) => (Array.from(valeur).length > 50 ? `${Array.fr
 /** Une heure que le changement d'heure rend double ou absente : ses deux écritures, ou le saut de l'horloge. */
 function changementDHeure(ligne: number, colonne: string, change: ClockChange): string {
   const quand = `${change.time} le ${dateLisible(change.day) ?? change.day} à Paris`
-  return change.kind === "twice" ? IMPORT.heureDouble(ligne, colonne, quand, change.written.join(" ou ")) : IMPORT.heureAbsente(ligne, colonne, quand, `${change.from} à ${change.to}`)
+  if (change.kind === "absent") return IMPORT.heureAbsente(ligne, colonne, quand, [change.from, change.to])
+  // Sans les secondes nulles : « 02:30+02:00 », qui se recopie. La première des deux est celle d'été, à Paris.
+  const [ete, hiver] = change.written.map((ecriture) => ecriture.replace(/:00(?=[+-])/, ""))
+  return IMPORT.heureDouble(ligne, colonne, quand, [ete, hiver])
 }
 
 /** La phrase d'un problème, en français, par sa nature (le texte anglais est servi au modèle). */
