@@ -176,6 +176,15 @@ describe("/n/[...chemin] page of a table (AC1, AC4 à AC8, AC10)", () => {
     expect(await screen.findByRole("table", { name: "Suivi des prospects — 10 lignes" })).toBeInTheDocument()
     expect(tableReviewQueue).not.toHaveBeenCalled()
   })
+
+  it("should still say, after the redirection of a form sent without script, that a time that happens twice was ignored", async () => {
+    vi.mocked(loadNode).mockResolvedValue(tableau({ meta: { ...ENTETE, columns: [...ENTETE.columns, { name: "relance_le", type: "datetime" }] } }))
+    const redirection = await page(["ventes", "suivi_prospects"], { column: "relance_le", min: "2026-10-25T02:30", max: "", presence: "" }).catch((erreur: Error) => erreur.message)
+    const suivante = new URL(String(redirection).replace("NEXT_REDIRECT:", ""), "http://hote.test")
+    await montrer(await page(["ventes", "suivi_prospects"], { f: suivante.searchParams.getAll("f") }))
+    expect(await screen.findByText("Un réglage de l'adresse n'a pas été compris : il est ignoré.")).toBeInTheDocument()
+    expect(vi.mocked(tableGridRows).mock.lastCall?.[2]).toMatchObject({ filter: undefined })
+  })
 })
 
 // E11-S05 (AC-h1, HN-E11S05-17) : qui écrira les lignes d'un tableau vide, lu seulement quand il n'en a aucune.

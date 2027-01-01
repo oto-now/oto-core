@@ -6,8 +6,9 @@
 // est posé. Les champs dépendent du type (« Contient » ; « Égal à » parmi les options, ou Oui / Non ; « Au
 // moins » et « Au plus ») et, pour toute colonne, « Vide » ou « Rempli ». Reçoit des données, jamais une
 // fonction : l'envoi lit ses champs comme le ferait un formulaire GET, les traduit dans la grammaire de
-// l'adresse et navigue par l'hôte (`useHote`) ; sans JavaScript, le formulaire part vers `adresse`, que la
-// page réécrit. Sans lui, aucune colonne ne se filtre à l'écran.
+// l'adresse et navigue par l'hôte (`useHote`), ou garde le panneau ouvert sur une heure double ou absente ;
+// sans JavaScript, le formulaire part vers `adresse`, que la page réécrit. Sans lui, aucune colonne ne se
+// filtre à l'écran.
 //
 // Porté d'oto-frontend (`src/components/noeud/filtre-de-colonne.tsx`) : le `Popover` du design system,
 // l'`IconButton` et son `aria-pressed`, l'intitulé du panneau, « Filtrer » et « Retirer » aux deux bouts.
@@ -23,6 +24,7 @@ import { Popover, PopoverBody } from "../ds/react/popover"
 import { Button, IconButton } from "../ds/react/primitives"
 import { Radio, RadioGroup } from "../ds/react/radio"
 import { Select } from "../ds/react/select"
+import { dateLisible } from "../format/dates"
 import { useHote } from "../hote/navigation"
 import {
   adresseDuTableau,
@@ -34,6 +36,7 @@ import {
   reglagesDepuisLAdresse,
   sansFiltres,
   type Clause,
+  type HeureRefusee,
   type Operation,
   type OperationSaisie,
   type Reglages,
@@ -52,8 +55,18 @@ export type FiltreDeColonneProps = {
 
 const valeurPosee = (posees: readonly Clause[], operation: Operation) => posees.find((clause) => clause.operation === operation)?.valeur ?? ""
 
+/** L'erreur du champ d'une opération dont l'heure saisie est double ou absente. */
+function erreurDuChamp(refusees: readonly HeureRefusee[], operation: Operation): string | undefined {
+  const refusee = refusees.find(({ clause }) => clause.operation === operation)
+  if (!refusee) return undefined
+  const { double, heure, jour, debut, fin } = refusee
+  return (double ? GRILLE.heureDouble : GRILLE.heureAbsente)(heure, dateLisible(jour) ?? jour, debut, fin)
+}
+
+type ChampsProps = { colonne: TableColumn; posees: readonly Clause[]; refusees: readonly HeureRefusee[] }
+
 /** Le champ d'une opération, étiqueté, au type de la colonne ; sa valeur est celle de la clause posée. */
-function ChampDOperation({ operation, colonne, posees }: { operation: OperationSaisie; colonne: TableColumn; posees: readonly Clause[] }) {
+function ChampDOperation({ operation, colonne, posees, refusees }: ChampsProps & { operation: OperationSaisie }) {
   const defaut = valeurPosee(posees, operation)
   if (operation === "eq") {
     const options = colonne.type === "bool" ? [{ value: "true", label: TEXTES_DE_CELLULE.oui }, { value: "false", label: TEXTES_DE_CELLULE.non }] : (colonne.options ?? []).map((option) => ({ value: option, label: option }))
@@ -67,7 +80,7 @@ function ChampDOperation({ operation, colonne, posees }: { operation: OperationS
   const type = operation === "contains" ? "text" : colonne.type === "number" ? "number" : colonne.type === "date" ? "date" : "datetime-local"
   return (
     <>
-      <Field label={OPERATIONS_LUES[operation]} hint={horsDuChamp ? GRILLE.bornePosee(valeurLisible(colonne, defaut)) : undefined}>
+      <Field label={OPERATIONS_LUES[operation]} hint={horsDuChamp ? GRILLE.bornePosee(valeurLisible(colonne, defaut)) : undefined} error={erreurDuChamp(refusees, operation)}>
         <Input name={CHAMP_DE_L_OPERATION[operation]} type={type} size="sm" step={type === "number" ? "any" : undefined} defaultValue={horsDuChamp ? "" : defaut} maxLength={type === "text" ? GRID_SEARCH_MAX : undefined} />
       </Field>
       {horsDuChamp && <input type="hidden" name={CHAMP_DE_L_OPERATION[operation]} value={defaut} />}
@@ -93,12 +106,12 @@ function Presence({ posees }: { posees: readonly Clause[] }) {
 }
 
 /** Les champs du panneau : les opérations saisies du type (AC6), puis la présence, que toute colonne prend. */
-function ChampsDuFiltre({ colonne, posees }: { colonne: TableColumn; posees: readonly Clause[] }) {
+function ChampsDuFiltre({ colonne, posees, refusees }: ChampsProps) {
   const saisies = operationsDe(colonne).filter((operation): operation is OperationSaisie => operation !== "empty" && operation !== "not_empty")
   return (
     <>
       {saisies.map((operation) => (
-        <ChampDOperation key={operation} operation={operation} colonne={colonne} posees={posees} />
+        <ChampDOperation key={operation} operation={operation} colonne={colonne} posees={posees} refusees={refusees} />
       ))}
       <Presence posees={posees} />
     </>
@@ -121,6 +134,7 @@ function ChampsCaches({ reglages, colonne }: { reglages: Reglages; colonne: stri
 export function FiltreDeColonne({ colonne, entete, reglages, adresse }: FiltreDeColonneProps) {
   const { naviguer } = useHote()
   const [open, setOuvert] = useState(false)
+  const [refusees, setRefusees] = useState<readonly HeureRefusee[]>([])
   const declencheur = useRef<HTMLButtonElement>(null)
   const panneau = useRef<HTMLFormElement>(null)
   const posees = reglages.clauses.filter((clause) => clause.colonne === colonne.name)
@@ -131,8 +145,19 @@ export function FiltreDeColonne({ colonne, entete, reglages, adresse }: FiltreDe
     if (open) panneau.current?.querySelector<HTMLElement>("input:not([type='hidden']), [role='combobox']")?.focus()
   }, [open])
 
+  // Après le rendu de l'erreur : le champ où le focus arrive la porte déjà.
+  useEffect(() => {
+    if (refusees.length > 0) panneau.current?.querySelector<HTMLElement>("[aria-invalid='true']")?.focus()
+  }, [refusees])
+
+  // Les champs repartent des clauses posées à chaque ouverture : l'erreur d'une saisie abandonnée part avec elle.
+  const ouvrir = (ouvert: boolean) => {
+    setOuvert(ouvert)
+    setRefusees([])
+  }
+
   const aller = (suivante: string) => {
-    setOuvert(false)
+    ouvrir(false)
     declencheur.current?.focus()
     naviguer(suivante)
   }
@@ -140,13 +165,14 @@ export function FiltreDeColonne({ colonne, entete, reglages, adresse }: FiltreDe
   const appliquer = (evenement: FormEvent<HTMLFormElement>) => {
     evenement.preventDefault()
     const lus = reglagesDepuisLAdresse(parametresDuFormulaire(new FormData(evenement.currentTarget)), entete)
-    aller(adresseDuTableau(adresse, lus))
+    if (lus.heuresRefusees?.length) setRefusees(lus.heuresRefusees)
+    else aller(adresseDuTableau(adresse, lus))
   }
 
   return (
     <Popover
       open={open}
-      onOpenChange={setOuvert}
+      onOpenChange={ouvrir}
       align="end"
       // Un dialogue sans nom n'existe pas pour un lecteur d'écran : le panneau porte celui de son bouton.
       aria-label={titre}
@@ -172,7 +198,7 @@ export function FiltreDeColonne({ colonne, entete, reglages, adresse }: FiltreDe
         >
           <ChampsCaches reglages={reglages} colonne={colonne.name} />
           <p className="oto-pop-label">{titre}</p>
-          <ChampsDuFiltre colonne={colonne} posees={posees} />
+          <ChampsDuFiltre colonne={colonne} posees={posees} refusees={refusees} />
           {/* « Retirer » à l'autre bout : les deux gestes vont en sens inverse. */}
           <div className="flex items-center justify-between gap-2">
             <Button type="submit" size="sm">

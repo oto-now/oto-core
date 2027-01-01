@@ -38,18 +38,54 @@ describe("reglagesDepuisLAdresse, filtres (AC6)", () => {
     expect(reglagesDepuisLAdresse({ tri: "montant_estime" }, ENTETE)).toMatchObject({ tri: null, ignores: false })
   })
 
-  it("should keep a value holding « : », give a Paris time its offset, and merge the bounds of one column", () => {
+  it("should keep a value holding « : », read a time in Paris, and merge the bounds of one column", () => {
     const lus = reglagesDepuisLAdresse({ f: ["notes:contains:rappel : octobre", "relance_le:gte:2026-09-30T10:00", "montant_estime:lte:50000", "montant_estime:gte:5000"] }, ENTETE)
     expect(lus.filtre).toEqual({
       notes: { contains: "rappel : octobre" },
-      relance_le: { gte: "2026-09-30T10:00:00+02:00" },
+      relance_le: { gte: "2026-09-30T08:00:00.000Z" },
       montant_estime: { lte: 50000, gte: 5000 },
     })
     expect(lus.ignores).toBe(false)
-    // L'heure de Paris d'un jour de changement d'heure prend le décalage de l'instant saisi, pas celui de
+    // L'heure de Paris d'un jour de changement d'heure se lit au décalage de l'instant saisi, pas à celui de
     // la même heure lue en UTC ; une date que le service accepte (année 50) ne l'est pas moins ici.
     const bords = reglagesDepuisLAdresse({ f: ["relance_le:gte:2026-03-29T01:30", "relance_le:lte:2026-10-25T01:30", "dernier_contact:lte:0050-01-01"] }, ENTETE)
-    expect([bords.filtre, bords.ignores]).toEqual([{ relance_le: { gte: "2026-03-29T01:30:00+01:00", lte: "2026-10-25T01:30:00+02:00" }, dernier_contact: { lte: "0050-01-01" } }, false])
+    expect([bords.filtre, bords.ignores]).toEqual([{ relance_le: { gte: "2026-03-29T00:30:00.000Z", lte: "2026-10-24T23:30:00.000Z" }, dernier_contact: { lte: "0050-01-01" } }, false])
+  })
+
+  // `null` : aucune borne, et l'avis ; le jour à deux 02:30, puis celui qui n'en a pas, puis un jour d'hiver et un d'été.
+  it("should set no bound at a time that happens twice or does not exist in Paris, from the address and from the form, and read the times around it", () => {
+    const instants: [string, string | null][] = [
+      ["2026-10-25T01:59", "2026-10-24T23:59:00.000Z"],
+      ["2026-10-25T02:00", null],
+      ["2026-10-25T02:30", null],
+      ["2026-10-25T02:59", null],
+      ["2026-10-25T03:00", "2026-10-25T02:00:00.000Z"],
+      ["2026-03-29T01:59", "2026-03-29T00:59:00.000Z"],
+      ["2026-03-29T02:00", null],
+      ["2026-03-29T02:30", null],
+      ["2026-03-29T02:59", null],
+      ["2026-03-29T03:00", "2026-03-29T01:00:00.000Z"],
+      ["2026-01-15T10:00", "2026-01-15T09:00:00.000Z"],
+      ["2026-07-15T10:00", "2026-07-15T08:00:00.000Z"],
+    ]
+    const lire = ({ filtre, ignores }: ReturnType<typeof reglagesDepuisLAdresse>) => {
+      const borne = filtre?.relance_le?.gte
+      return { instant: typeof borne === "string" ? new Date(borne).toISOString() : null, ignores }
+    }
+    for (const [saisie, instant] of instants) {
+      const formulaire = reglagesDepuisLAdresse({ column: "relance_le", min: saisie }, ENTETE)
+      for (const lus of [reglagesDepuisLAdresse({ f: `relance_le:gte:${saisie}` }, ENTETE), formulaire]) expect(lire(lus), saisie).toEqual({ instant, ignores: instant === null })
+      // L'adresse réécrite garde la saisie, refusée ou non : c'est sa lecture qui écarte la borne et le dit.
+      expect(new URLSearchParams(adresseDesReglages(formulaire)).getAll("f"), saisie).toEqual([`relance_le:gte:${saisie}`])
+    }
+  })
+
+  it("should keep the month bound a form repeats when the time typed over it is refused, and the other bound", () => {
+    const lus = reglagesDepuisLAdresse({ column: "relance_le", min: ["2026-10-25T02:30", "2026-09"], max: "2026-10-31T18:00" }, ENTETE)
+    expect([lus.filtre, lus.ignores]).toEqual([{ relance_le: { gte: "2026-09", lte: "2026-10-31T17:00:00.000Z" } }, true])
+    const relus = reglagesDepuisLAdresse({ f: new URLSearchParams(adresseDesReglages(lus)).getAll("f") }, ENTETE)
+    expect([relus.filtre, relus.ignores]).toEqual([lus.filtre, true])
+    expect(adresseDesReglages(relus)).not.toContain("10-25")
   })
 
   it("should read a month, a year, and a day of a datetime column as bounds, and write them back as they are", () => {

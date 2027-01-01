@@ -416,6 +416,66 @@ describe("TableauDuNoeud, dates at their precision", () => {
     expect(panneau("Relance le").getByLabelText("Au moins")).toHaveValue("2026-09-01T10:00")
     expect(panneau("Relance le").getByLabelText("Au moins")).not.toHaveAccessibleDescription()
   })
+
+  it("should keep the panel open on a time that happens twice or does not exist, say it on its field with the focus, then apply the corrected time", () => {
+    const deuxFois = (heure: string) => `${heure} existe deux fois le 25 octobre 2026 : choisissez une heure avant 02:00 ou à partir de 03:00.`
+    const absente = (heure: string) => `${heure} n'existe pas le 29 mars 2026 : l'horloge passe de 02:00 à 03:00.`
+    const cas: [string, string | null][] = [
+      ["2026-10-25T01:59", null],
+      ["2026-10-25T02:00", deuxFois("02:00")],
+      ["2026-10-25T02:30", deuxFois("02:30")],
+      ["2026-10-25T02:59", deuxFois("02:59")],
+      ["2026-10-25T03:00", null],
+      ["2026-03-29T01:59", null],
+      ["2026-03-29T02:00", absente("02:00")],
+      ["2026-03-29T02:30", absente("02:30")],
+      ["2026-03-29T02:59", absente("02:59")],
+      ["2026-03-29T03:00", null],
+    ]
+    for (const [saisie, erreur] of cas) {
+      naviguer.mockReset()
+      rendre({ parametres: { f: ["relance_le:gte:2026-09", "montant_estime:gte:5"] } })
+      ouvrir("Relance le")
+      const auPlus = panneau("Relance le").getByLabelText("Au plus")
+      fireEvent.change(auPlus, { target: { value: saisie } })
+      fireEvent.click(panneau("Relance le").getByRole("button", { name: "Filtrer" }))
+      if (erreur !== null) {
+        expect(naviguer, saisie).not.toHaveBeenCalled()
+        expect(auPlus, saisie).toBeInvalid()
+        expect(auPlus, saisie).toHaveAccessibleDescription(erreur)
+        expect(auPlus, saisie).toHaveValue(saisie)
+        expect(document.activeElement, saisie).toBe(auPlus)
+        expect(panneau("Relance le").getByLabelText("Au moins"), saisie).not.toBeInvalid()
+        fireEvent.change(auPlus, { target: { value: "2026-10-25T03:00" } })
+        fireEvent.click(panneau("Relance le").getByRole("button", { name: "Filtrer" }))
+      }
+      // La borne d'un mois déjà posée reste, celle d'une autre colonne aussi.
+      expect(derniereAdresse().searchParams.getAll("f"), saisie).toEqual(["montant_estime:gte:5", "relance_le:gte:2026-09", `relance_le:lte:${erreur === null ? saisie : "2026-10-25T03:00"}`])
+      expect(screen.queryByRole("form", { name: "Filtrer sur Relance le" }), saisie).toBeNull()
+      cleanup()
+    }
+  })
+
+  it("should forget the error of a time given up when the panel opens again", () => {
+    rendre()
+    ouvrir("Relance le")
+    fireEvent.change(panneau("Relance le").getByLabelText("Au moins"), { target: { value: "2026-10-25T02:30" } })
+    fireEvent.click(panneau("Relance le").getByRole("button", { name: "Filtrer" }))
+    expect(panneau("Relance le").getByLabelText("Au moins")).toBeInvalid()
+    ouvrir("Relance le")
+    expect(screen.queryByRole("form", { name: "Filtrer sur Relance le" })).toBeNull()
+    ouvrir("Relance le")
+    expect(panneau("Relance le").getByLabelText("Au moins")).not.toBeInvalid()
+  })
+
+  it("should say that a time of the address that happens twice or does not exist is ignored", () => {
+    for (const heure of ["2026-10-25T02:30", "2026-03-29T02:30"]) {
+      rendre({ parametres: { f: `relance_le:gte:${heure}` } })
+      expect(screen.getByText("Un réglage de l'adresse n'a pas été compris : il est ignoré."), heure).toBeInTheDocument()
+      expect(screen.getByRole("button", { name: "Filtrer sur Relance le" }), heure).toHaveAttribute("aria-pressed", "false")
+      cleanup()
+    }
+  })
 })
 
 describe("TableauDuNoeud, focus after a gesture (AC-x3)", () => {
