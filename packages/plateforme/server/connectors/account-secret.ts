@@ -35,6 +35,7 @@ import type { ConnectWhere } from "./connect-link"
 import { reconnectRefuser, reconnectSaid } from "./consent-accounts"
 import { loginSettings } from "./consent-address"
 import { changedSince } from "./consent-application"
+import { keptLevel, levelsOnForm } from "./consent-level"
 import { accountFieldNames, hostFieldsOf, readHostFields } from "./host-fields"
 import { fieldsOf, keptElsewhere, keyGoesElsewhere } from "./key-destination"
 import { linkedIdOf } from "./linked-id"
@@ -52,16 +53,16 @@ export type CallAccount = { id: string; label: string; access?: string; mode: Ac
 
 /**
  * Le chiffré du secret, les réglages, les champs posés, la version de la dernière saisie, l'origine pour laquelle le
- * secret a été posé (`secret_origin`, celui d'un connecteur privé), la marque d'un compte, l'application de l'organisation
- * qui l'a connecté, et si l'adresse vérifiée de l'appelant, celle de sa session, est dans les domaines de l'ouverture
+ * secret a été posé (`secret_origin`, celui d'un connecteur privé), la marque d'un compte, le niveau
+ * d'accès qu'il garde, l'application de l'organisation qui l'a connecté, et si l'adresse vérifiée de l'appelant, celle de sa session, est dans les domaines de l'ouverture
  * (`in_domains` ; toujours vrai d'un compte connecté par l'application de l'hôte).
  */
-type SecretRow = { secret: string | null; settings: Record<string, string>; secret_fields: string[]; secret_updated_at: string | null; secret_origin: string | null; mark: unknown; application_id: string | null; in_domains: boolean }
+type SecretRow = { secret: string | null; settings: Record<string, string>; secret_fields: string[]; secret_updated_at: string | null; secret_origin: string | null; mark: unknown; access_level: string | null; application_id: string | null; in_domains: boolean }
 
 function secretRow(db: PlatformDb, service: string, id: string): Promise<SecretRow | undefined> {
   return inTransaction(db, `${service}: account_secret`, (sql) => sql<SecretRow[]>`
     select platform.account_secret(${id}) as secret, a.settings, a.secret_fields, to_json(a.secret_updated_at) #>> '{}' as secret_updated_at,
-           a.secret_origin, a.health -> 'mark' as mark, a.application_id,
+           a.secret_origin, a.health -> 'mark' as mark, a.access_level, a.application_id,
            a.application_id is null or platform.email_in_domains(auth.jwt() ->> 'email', o.domains) as in_domains
       from platform.accounts a
       left join platform.connector_openings o on o.org_id = a.org_id and o.connector = a.connector
@@ -212,7 +213,7 @@ export const testedOnAccountOnly = (auth: DeclaredAccess["auth"]): boolean => au
 
 /** Les formulaires d'un connecteur déclaré, nommé `connector` (son nom, ou la clé d'un connecteur privé), un par accès. */
 export function connectorForms(connector: string, declared: DeclaredConnector | null): ConnectorAccountForm[] {
-  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe }) => {
+  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe, application }) => {
       const ownerKinds = formOwnerKinds(definition)
       if (ownerKinds.length === 0) return []
       const fields = definition.credential.filter((field) => field.holder !== "host").map(({ name: field, label, secret }) => ({ name: field, label, secret }))
@@ -220,7 +221,7 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
         {
           connector, label: definition.label,
           ...(name !== null && accessLabel !== null ? { access: { name, label: accessLabel } } : {}),
-          consent: definition.auth.kind === "oauth2_user", ...(auth.kind === "user_consent" && auth.revoke !== null ? { revocable: true as const } : {}),
+          consent: definition.auth.kind === "oauth2_user", ...levelsOnForm({ auth, definition, application }), ...(auth.kind === "user_consent" && auth.revoke !== null ? { revocable: true as const } : {}),
           ...(definition.accountIdentity ? { hosted: { ready: hostedLinks !== null } } : {}),
           ownerKinds,
           // La sonde à blanc refuse un mot de passe (`probe.ts`), et l'écran l'essaierait à chaque sortie de champ.
@@ -265,11 +266,10 @@ async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: Consen
   if (typeof application === "string") throw await held?.unavailable(application)
   if (!application) throw applicationMissing(definition.label)
   const settings = auth?.kind === "user_consent" ? loginSettings(auth, application) : {}
-  const { account, own } = remedy
+  const { account, account: { id }, own } = remedy
   if (!row?.secret) throw await remedy.refuse(`Account « ${account.label} » is not connected yet.`)
-  const ciphertext = row.secret
-  const id = account.id
-  const version = row.secret_updated_at
+  const level = await keptLevel(opening, row.access_level, remedy)
+  const { secret: ciphertext, secret_updated_at: version } = row
   const mark = accountMarker(db, row.mark, remedy)
   return async () => {
     const fieldsIn = (cipher: string) => {
@@ -322,7 +322,7 @@ async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: Consen
         return remedy.refuse(reconnectSaid(definition.name, account.label, reason, own))
       },
     }
-    return { fields: {}, settings, tokens, consent, mark }
+    return { fields: {}, ...level, settings, tokens, consent, mark }
   }
 }
 

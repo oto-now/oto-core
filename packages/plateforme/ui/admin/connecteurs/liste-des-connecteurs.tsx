@@ -80,6 +80,7 @@ function Geste({ ligne, retour }: { ligne: LigneDeConnecteur; retour: string }) 
         ressource={ligne.geste.ressource}
         connecteur={ligne.geste.connecteur}
         acces={ligne.geste.acces}
+        niveau={ligne.geste.niveau}
         libelle={ligne.geste.libelle}
         nomAccessible={`${ligne.geste.libelle} ${ligne.libelle}`}
         retour={retour}

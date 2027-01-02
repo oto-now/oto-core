@@ -170,10 +170,11 @@ const returnPathSchema = z
 /**
  * Le consentement d'une personne à un connecteur `oauth2_user` (`startConnectorConsent`, `POST connector-consent`) :
  * le connecteur, son accès à consentement pour un connecteur à plusieurs accès (`access`), et l'écran de l'hôte où
- * revenir ensuite (`return_to`, l'écran Connecteurs par défaut) ; `terms`, l'accord au texte de l'hôte.
+ * revenir ensuite (`return_to`, l'écran Connecteurs par défaut) ; `terms`, l'accord au texte de l'hôte ; `level`, le niveau
+ * d'accès choisi pour un connecteur à niveaux (`ConnectorAccountForm.levels`), `full` à défaut.
  */
 export const connectorConsentSchema = z
-  .object({ connector: connectorNameSchema, access: accessNameSchema.optional(), return_to: returnPathSchema.optional(), terms: agreementAcceptanceSchema.optional() })
+  .object({ connector: connectorNameSchema, access: accessNameSchema.optional(), return_to: returnPathSchema.optional(), terms: agreementAcceptanceSchema.optional(), level: accessNameSchema.optional() })
   .strict()
 export type ConnectorConsentInput = z.input<typeof connectorConsentSchema>
 
@@ -447,6 +448,11 @@ export type AccountView = {
    * chacun), le compte est à remplacer ; `origin` : une adresse a changé, la clé est à ressaisir ou le compte à reconnecter.
    */
   outdated?: "mode" | "origin"
+  /**
+   * Le niveau d'accès choisi en connectant le compte chez le tiers (`read`, `full`) ; il borne les fonctions que le compte
+   * sert, quel que soit `viewerLevel`. Absent : aucun gardé, le compte sert toutes ses fonctions.
+   */
+  accessLevel?: string
   /** `true` : le compte ne se partage jamais (`OrgConnector.accountsNeverShared`), seule sa personne s'en sert. Absent sinon. */
   neverShared?: true
   /** `true` : ouvrir ce compte personnel à quelqu'un demande de confirmer le rappel de l'hôte (`sharingNotices`). Absent sinon. */
@@ -559,6 +565,8 @@ export type ConnectorAccountForm = {
   access?: { name: string; label: string }
   /** Vrai pour un connecteur `oauth2_user` : ni champ ni réglage, chacun y connecte son compte par son consentement. */
   consent?: boolean
+  /** Les niveaux d'accès à choisir en se connectant (`connectorConsentSchema.level`), dans l'ordre déclaré, `full` compris ; absent : aucun choix. */
+  levels?: string[]
   /**
    * `false` pour le consentement d'un connecteur partagé dont l'hôte n'a pas fourni l'application OAuth : personne ne peut
    * s'y connecter, l'écran ne le propose pas. Absent pour tout autre, et pour une organisation qui le connecte par la sienne
@@ -664,6 +672,8 @@ export type ConnectionStepView =
       label: string
       space: string
       access?: string
+      /** Les niveaux d'accès à choisir avant de partir ; `current` : celui que garde le compte de la personne. Absent : aucun choix. */
+      levels?: { offered: string[]; current: string | null }
       application?: { state: "missing" | "stale"; url: string; administrators: { name: string }[] }
       /** Les autres organisations où le compte hébergé est déjà relié : leur nom, `null` quand la personne ne le lit plus. */
       elsewhere?: (string | null)[]

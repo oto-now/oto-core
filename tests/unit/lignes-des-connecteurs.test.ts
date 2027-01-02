@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest"
 import type { AccountView, ConnectorAccountForm, OrgConnector } from "@otomata_tech/oto_platform/schemas"
 import { etatDuCompte, formulaireDuCompte } from "../../packages/plateforme/ui/admin/connecteurs/etat-du-compte"
-import { adresseDeLaVue, comptesAuxPartagesLus, lignesDesConnecteurs, partagesVusDuProprietaire, vueDesConnecteurs, type VueDesConnecteurs } from "../../packages/plateforme/ui/admin/connecteurs/lignes-des-connecteurs"
+import { adresseDeLaVue, comptesAuxPartagesLus, lignesDesConnecteurs, niveauARedemander, partagesVusDuProprietaire, vueDesConnecteurs, type VueDesConnecteurs } from "../../packages/plateforme/ui/admin/connecteurs/lignes-des-connecteurs"
 import { ACCOUNT_LEVELS, accountLevelOf, callerOf } from "../../packages/plateforme/server/access-levels"
 import { accountRuleFact, ACCOUNTS, identityOf, ORG, TEAMS, teamOf } from "../helpers/reference-org"
 
@@ -23,6 +23,19 @@ function compte(champs: Partial<AccountView>): AccountView {
 
 const A_MOI: AccountView["owner"] = { kind: "user", userId: MOI, userName: "Léa Bernard" }
 const A_PAUL: AccountView["owner"] = { kind: "user", userId: PAUL, userName: "Paul Durand" }
+
+describe("niveauARedemander, the access level a reconnection asks for", () => {
+  const A_NIVEAUX: ConnectorAccountForm = { ...CONSENTEMENT, levels: ["read", "full"] }
+
+  it("should ask again for the kept level, full without one, nothing without levels, and leave the choice when the level is no longer offered", () => {
+    expect([
+      niveauARedemander(compte({ accessLevel: "read" }), A_NIVEAUX),
+      niveauARedemander(compte({}), A_NIVEAUX),
+      niveauARedemander(compte({ accessLevel: "full" }), CONSENTEMENT),
+      niveauARedemander(compte({ accessLevel: "support" }), A_NIVEAUX),
+    ]).toEqual(["read", "full", undefined, null])
+  })
+})
 
 describe("etatDuCompte, an account its private connector no longer serves, or whose OAuth application is not ready", () => {
   const PRIVE_A_CLE: ConnectorAccountForm = { ...CLE, connector: "custom_0a1b2c3d", label: "ERP" }

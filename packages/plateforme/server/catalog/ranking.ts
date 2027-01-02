@@ -299,9 +299,10 @@ const TO_CONNECT_GAP = 0.1
 
 /**
  * Ce qui manque pour appeler une fonction (`usablePredicate`) : « connect », aucun compte du connecteur que la personne
- * sert ; « access », ses comptes n'atteignent pas le niveau de la classe de la fonction ; `null`, rien.
+ * sert ; « access », ses comptes n'atteignent pas le niveau de la classe de la fonction ; « level », ils sont connectés à un
+ * niveau d'accès qui ne la couvre pas ; `null`, rien.
  */
-export type Missing = "connect" | "access" | null
+export type Missing = "connect" | "access" | "level" | null
 
 /** Une fonction classée ; `missing` : ce qui manque pour l'appeler (`usableFirst`). */
 export type RankedFunction = { fn: CatalogFunction; score: number; missing: Missing }
@@ -402,7 +403,7 @@ export function usableFirst(ranked: readonly Scored[], limit: number, missing?: 
 }
 
 /** La marque d'une fonction servie à laquelle il manque un compte ou un niveau, dans `find` et dans `context`. */
-export const MISSING_MARK = { connect: "to connect", access: "ask for access" } as const
+export const MISSING_MARK = { connect: "to connect", access: "ask for access", level: "connected for less" } as const
 
 /**
  * La consigne d'une marque (`MISSING_MARK`), une fois sous la liste, la même dans `find` et dans `context` : brancher le
@@ -412,11 +413,14 @@ export function toConnectLine(prefix: string, connectServed: boolean, missing: E
   if (missing === "access") {
     return `Marked "${MISSING_MARK.access}": the user's accounts of this connector do not allow this function; ask whoever manages the account for access instead of calling it.`
   }
+  if (missing === "level") {
+    return `Marked "${MISSING_MARK.level}": the account of this connector was connected at an access level that does not allow this function; a call sends nothing and gives the link where its owner connects it again at a wider level.`
+  }
   const how = connectServed ? ` with ${prefix}_call {"function": "connector.connect", "arguments": {"connector": "<connector>"}}` : ""
   return `Marked "${MISSING_MARK.connect}": no account the user can use yet; offer to connect the connector${how} instead of calling the function.`
 }
 
-/** Les consignes des marques présentes dans une liste servie, dans l'ordre connect puis access. */
+/** Les consignes des marques présentes dans une liste servie, dans l'ordre connect, access, level. */
 export function missingLines(prefix: string, connectServed: boolean, found: readonly Missing[]): string[] {
-  return (["connect", "access"] as const).filter((kind) => found.includes(kind)).map((kind) => toConnectLine(prefix, connectServed, kind))
+  return (["connect", "access", "level"] as const).filter((kind) => found.includes(kind)).map((kind) => toConnectLine(prefix, connectServed, kind))
 }

@@ -27,6 +27,10 @@ import { outcomes } from "../helpers/issues-du-journal"
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { oauthProvider } from "../helpers/oauth-provider"
 import { hex } from "../helpers/plateforme"
+import { assistantFunctions } from "../../packages/plateforme/server/catalog/registry"
+import { connectorAccountForms } from "../../packages/plateforme/server/connectors/account-secret"
+import type { OAuthApplication } from "../../packages/plateforme/server/connectors/definition"
+import { usablePredicate } from "../../packages/plateforme/server/connectors/usable-accounts"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, type TestSql } from "../helpers/sql"
 import { deferred, waitsForExchange } from "../helpers/verrou-consultatif"
@@ -88,8 +92,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   const who = (caller: Caller) => `${caller}@contoso.test`
   const label = (caller: Caller) => `${who(caller)} (${CONNECTOR})`
 
-  const register = (withApplication = true) =>
-    registerConnectors([consentConnector(CONNECTOR), leveledConsentConnector(LEVELED)], withApplication ? { oauthApplications: { [CONNECTOR]: TEST_APPLICATION, [LEVELED]: TEST_APPLICATION } } : {})
+  const register = (withApplication = true, leveled: OAuthApplication = { ...TEST_APPLICATION, restrictedLevels: true }) =>
+    registerConnectors([consentConnector(CONNECTOR), leveledConsentConnector(LEVELED)], withApplication ? { oauthApplications: { [CONNECTOR]: TEST_APPLICATION, [LEVELED]: leveled } } : {})
 
   async function gate(caller: Caller, method: string, path: string, body?: unknown): Promise<Response> {
     return gateFrom(origin(), caller, { method, path, body })
@@ -621,6 +625,84 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     ])
     // Les droits accordés sont ceux que dit la réponse de jeton, gardés comme pour tout consentement.
     expect(await accountOf("ada", LEVELED)).toMatchObject({ label: `${who("ada")} (${LEVELED})`, owner_kind: "user", status: "active", granted_scopes: ["offline_access", "contacts.read"] })
+  })
+
+  describe("the access level of a consent", () => {
+    const levelOf = async (caller: Caller) =>
+      (await admin<{ access_level: string | null }[]>`select access_level from platform.accounts where org_id = ${o.org.id} and connector = ${LEVELED} and owner_user_id = ${o.people[caller].id}`)[0]?.access_level
+    const connectAt = async (caller: Caller, level?: string) => {
+      const { url } = await start(caller, { connector: LEVELED, ...(level === undefined ? {} : { level }) })
+      const location = await back(caller, provider.authorize(url, who(caller)))
+      expect(location.searchParams.get("consent")).toBe("connected")
+      return new URL(url).searchParams.get("scope")
+    }
+    const callAs = (caller: Caller, name: string, args: Record<string, unknown> = {}) => {
+      const person = people.get(caller)
+      if (!person) throw new Error(`no person ${caller}`)
+      return callFunction(person.db, person.identity, { function: `${LEVELED}.${name}`, arguments: args }, { origin: origin() })
+    }
+    const RENAME = { contact_id: "c-1", name: "Ada" }
+
+    it("should ask for the scopes of the chosen level, keep it, serve a read and refuse a write before anything is sent", async () => {
+      expect(await connectAt("lea", "read")).toBe("offline_access contacts.read openid email")
+      expect(await levelOf("lea")).toBe("read")
+      expect((await callAs("lea", "list_contacts")).status).toBe("done")
+      const sent = provider.sent.length
+      const error = await refusal(callAs("lea", "rename_contact", RENAME))
+      expect([error.code, error.details?.refusal, error.details?.level, error.details?.reason]).toEqual(["not_enabled", "access_level_denied", "read", "access_level"])
+      for (const inner of ["rename_contact", "contacts.write", ...provider.issued()]) expect(`${error.message} ${JSON.stringify(error.details)}`).not.toContain(inner)
+      expect(provider.sent).toHaveLength(sent)
+      // La recherche le dit avant l'appel : la fonction reste visible, marquée.
+      const { db, identity } = people.get("lea")!
+      const missing = await usablePredicate(db, identity, assistantFunctions(), "test")
+      const marks = ["list_contacts", "rename_contact"].map((name) => assistantFunctions().find((fn) => fn.name === `${LEVELED}.${name}`))
+      expect(marks.map((fn) => (fn && missing ? missing(fn) : "absent"))).toEqual([null, "level"])
+    })
+
+    it("should keep the level of the request: the return's query changes nothing, and only a new consent widens the account", async () => {
+      await connectAt("lea", "read")
+      const { url } = await start("lea", { connector: LEVELED, level: "read" })
+      await back("lea", { ...provider.authorize(url, who("lea")), level: "full", access_level: "full" })
+      expect(await levelOf("lea")).toBe("read")
+      expect(await connectAt("lea", "full")).toBe("offline_access contacts.write entries.write openid email")
+      expect(await levelOf("lea")).toBe("full")
+      await connectAt("lea", "read")
+      expect(await levelOf("lea")).toBe("read")
+    })
+
+    it("should refuse to start without a level once an account was connected for less, and a level that does not exist or has no meaning here", async () => {
+      await connectAt("lea", "read")
+      const unnamed = await start("lea", { connector: LEVELED })
+      expect([unnamed.status, unnamed.url, unnamed.error?.code]).toEqual([400, "", "invalid_arguments"])
+      for (const body of [{ connector: LEVELED, level: "admin" }, { connector: LEVELED, level: "constructor" }, { connector: CONNECTOR, level: "read" }]) {
+        const refused = await start("lea", body)
+        expect([refused.status, refused.url, refused.error?.code]).toEqual([400, "", "invalid_arguments"])
+      }
+      expect(await levelOf("lea")).toBe("read")
+    })
+
+    it("should offer no level, and refuse a restricted one, when the host does not say its application declared their scopes", async () => {
+      register(true, TEST_APPLICATION)
+      const forms = connectorAccountForms().filter((form) => form.connector === LEVELED)
+      expect(forms.map((form) => form.levels)).toEqual([undefined])
+      const refused = await start("claire", { connector: LEVELED, level: "read" })
+      expect([refused.status, refused.url, refused.error?.code]).toEqual([400, "", "invalid_arguments"])
+      expect(new URL((await start("claire", { connector: LEVELED })).url).searchParams.get("scope")).toBe("offline_access contacts.write entries.write openid email")
+      register()
+      expect(connectorAccountForms().find((form) => form.connector === LEVELED)?.levels).toEqual(["read", "full"])
+      expect(() => registerConnectors([consentConnector(CONNECTOR)], { oauthApplications: { [CONNECTOR]: { ...TEST_APPLICATION, restrictedLevels: true } } })).toThrow("restrictedLevels is true or absent")
+    })
+
+    it("should leave an account connected before levels at full, and refuse one whose level is no longer declared, sending nothing", async () => {
+      await connectAt("lea", "full")
+      await admin`update platform.accounts set access_level = null where org_id = ${o.org.id} and connector = ${LEVELED} and owner_user_id = ${o.people.lea.id}`
+      const before = await refusal(callAs("lea", "rename_contact", RENAME)).catch(() => null)
+      expect(before?.details?.refusal).not.toBe("access_level_denied")
+      await admin`update platform.accounts set access_level = 'support' where org_id = ${o.org.id} and connector = ${LEVELED} and owner_user_id = ${o.people.lea.id}`
+      const sent = provider.sent.length
+      const error = await refusal(callAs("lea", "list_contacts"))
+      expect([error.code, error.details?.reason, provider.sent.length]).toEqual(["not_enabled", "reconnect", sent])
+    })
   })
 
   it("should refuse an identity address whose answer does not say who consented, saving nothing", async () => {

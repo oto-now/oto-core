@@ -2,7 +2,8 @@
 // docs/conception/niveaux-d-acces.md`) : `accessLevels` (un nom, ses droits ; `full` exigé, qui ne filtre rien) et
 // `scopeImplies` (un droit et ceux qu'il couvre), communs au consentement d'une personne et au compte de service. Lus à
 // la déclaration ; à l'appel, une fonction dont un droit n'est ni un droit du niveau ni couvert par l'un d'eux est
-// refusée avant tout envoi (`access_level_denied`). Sans ce module, chaque authentification relirait les niveaux à sa
+// refusée avant tout envoi (`access_level_denied`). Un compte connecté par une personne garde le niveau qu'elle a choisi
+// (`accounts.access_level`, `accountLevelOf`) ; la résolution l'écarte déjà d'une fonction hors de son niveau. Sans ce module, chaque authentification relirait les niveaux à sa
 // façon, et une fonction d'écriture partirait sous un compte en lecture.
 import { PlatformError } from "../errors"
 import { isJsonObject } from "../json"
@@ -84,25 +85,38 @@ export function resolveLevel(connector: string, declared: AccessLevels | null, r
     throw new PlatformError("internal", "Internal error.")
   }
   const level = requested ?? fallback
-  if (!(level in declared.levels)) {
+  if (!Object.hasOwn(declared.levels, level)) {
     console.error(`[platform] connector ${connector}: access level ${JSON.stringify(level)} is not declared (it declares ${Object.keys(declared.levels).sort().join(", ")})`)
     throw new PlatformError("internal", "Internal error.")
   }
   return level
 }
 
+/** Vrai si une fonction qui exige `scopes` se sert à ce niveau : toujours à `full`, et sans niveaux (`level` nul). */
+export const servedAt = (declared: AccessLevels | null, level: string | null, scopes: readonly string[] | undefined): boolean =>
+  declared === null || level === null || level === FULL_LEVEL || grants(declared, level, scopes ?? [])
+
+/**
+ * Le niveau d'un compte connecté par une personne, d'après celui qu'il garde (`kept`) : sans niveau gardé (connecté avant
+ * que le paquet n'en garde), `full`, ce que son consentement a demandé ; `null` pour un connecteur sans niveaux.
+ * `undeclared` : un niveau restreint que la description ne déclare plus ; le compte est à reconnecter, jamais pris à
+ * `full` à sa place.
+ */
+export function accountLevelOf(declared: AccessLevels | null, kept: string | null): { level: string | null } | "undeclared" {
+  if (kept === null || kept === FULL_LEVEL) return { level: declared === null ? null : FULL_LEVEL }
+  return declared !== null && Object.hasOwn(declared.levels, kept) ? { level: kept } : "undeclared"
+}
+
 /**
  * Refuse, avant tout envoi, une fonction que le niveau n'accorde pas : `not_enabled`, nommé `access_level_denied` dans
- * `details.refusal`, qui dit le niveau et les droits qu'il faudrait. `full`, ou un connecteur sans niveaux, ne refuse
- * rien.
+ * `details.refusal`, avec le niveau ; les droits qui manquent, des noms propres au tiers, n'y figurent pas. `full`, ou un
+ * connecteur sans niveaux, ne refuse rien.
  */
-export function refuseUnserved(label: string, fn: { name: string; scopes?: readonly string[] }, declared: AccessLevels | null, level: string | null): void {
-  if (declared === null || level === null || level === FULL_LEVEL) return
-  const needs = fn.scopes ?? []
-  if (grants(declared, level, needs)) return
+export function refuseUnserved(label: string, fn: { scopes?: readonly string[] }, declared: AccessLevels | null, level: string | null): void {
+  if (servedAt(declared, level, fn.scopes)) return
   throw new PlatformError(
     "not_enabled",
-    `${label}: ${fn.name} is not allowed at the access level « ${level} » of this account; it needs a level that grants ${needs.join(", ")}.`,
+    `${label}: the access level « ${level} » of this account does not allow this function. Nothing was sent.`,
     { refusal: "access_level_denied", level },
   )
 }

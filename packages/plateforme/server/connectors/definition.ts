@@ -36,8 +36,11 @@ export const HOST_CONSENT_CONNECTOR_LABEL = "Host API"
  * `provider` : le nom du tiers chez qui l'autorisation se retire (« Google »), quand le libellé du connecteur en nomme un
  * service (« Google Agenda ») ; le libellé sans lui. `revocationGroup` : ce que le tiers révoque d'un coup, exigé dès que le connecteur déclare `revoke` ; chez Google, le
  * projet Cloud, dont tous les clients tombent ensemble. Le même pour toutes les applications de ce groupe.
+ * `restrictedLevels` : `true` quand l'application a aussi déclaré chez le tiers les droits des niveaux d'accès restreints
+ * (`accessLevels`, `gmail.readonly` par exemple) : la personne choisit alors le niveau en se connectant. Sans lui, aucun
+ * choix : le consentement demande `full`, et aucun droit que l'application n'a pas déclaré ne part chez le tiers.
  */
-export type OAuthApplication = { readonly clientId: string; readonly clientSecret: string; readonly name?: string; readonly provider?: string; readonly revocationGroup?: string }
+export type OAuthApplication = { readonly clientId: string; readonly clientSecret: string; readonly name?: string; readonly provider?: string; readonly revocationGroup?: string; readonly restrictedLevels?: true }
 
 export type ConnectorFunctionClass = "read" | "write" | "sensitive"
 
@@ -124,8 +127,8 @@ export type ConnectorAccessLevel = { readonly scopes: readonly string[] }
 
 /**
  * Les droits d'un consentement. Sans niveaux : `scopes`, qui est le niveau `full`. Avec niveaux (`accessLevels`, `full`
- * exigé, et `scopeImplies`, un droit qui en couvre d'autres) : chaque fonction déclare ses `scopes`. Le paquet n'applique
- * pas encore les niveaux : le consentement demande les droits de `full`, qui ne filtre rien.
+ * exigé, et `scopeImplies`, un droit qui en couvre d'autres) : chaque fonction déclare ses `scopes`. La personne choisit le
+ * niveau au départ : le consentement en demande les droits, et le compte ne sert que les fonctions qu'il couvre.
  */
 export type ConnectorOAuthScopes =
   | { readonly scopes?: readonly string[]; readonly accessLevels?: never; readonly scopeImplies?: never }

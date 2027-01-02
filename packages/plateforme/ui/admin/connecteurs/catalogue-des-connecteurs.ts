@@ -47,6 +47,8 @@ export type OutilAAjouter = {
   miens: string[]
   /** Les identifiants de ces connecteurs : un retour de chez le tiers reconnaît le nouveau, absent de cette liste. */
   mesComptes: string[]
+  /** Le niveau d'accès que garde chacun de ces connecteurs, et la façon dont il se connecte ; `full` sans niveau gardé. */
+  mesNiveaux: { acces?: string; niveau: string }[]
   /** Combien de ces connecteurs servent (`fonctionne`) : « Connecté » au catalogue. */
   connectes: number
   /** Ses comptes sont personnels et ne se partagent jamais (`OrgConnector.accountsNeverShared`) : la fiche ne propose aucun partage. */
@@ -60,7 +62,7 @@ export type OutilAAjouter = {
 export type FaconDeLOutil = Required<Pick<OutilAAjouter, "acces">> & Pick<OutilAAjouter, "facon" | "proprietaires" | "formulaire"> & { phrase: string }
 
 /** Un connecteur personnel de la personne, tel que le catalogue le compte. */
-export type MonConnecteur = { id: string; connecteur: string; libelle: string; fonctionne: boolean }
+export type MonConnecteur = { id: string; connecteur: string; libelle: string; fonctionne: boolean; acces?: string; niveau?: string }
 
 /** L'ordre dans lequel les propriétaires se proposent : soi d'abord ; la page de connexion range ses façons de même. */
 export const ORDRE: readonly Proprietaire[] = ["user", "org", "team"]
@@ -125,6 +127,7 @@ export function outilsAAjouter(connecteurs: readonly OrgConnector[], formulaires
           fonctions: connecteur.functions,
           miens: miens.map((un) => un.libelle),
           mesComptes: miens.map((un) => un.id),
+          mesNiveaux: miens.map(({ acces, niveau }) => ({ acces, niveau: niveau ?? "full" })),
           connectes: miens.filter((un) => un.fonctionne).length,
           ...(connecteur.accountsNeverShared ? { jamaisPartage: true as const } : {}),
           ...(connecteur.provider ? { prestataire: connecteur.provider } : {}),

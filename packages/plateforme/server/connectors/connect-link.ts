@@ -37,8 +37,8 @@ import { mayOpenProvider } from "./provider-notice"
  */
 export type ConnectGesture = "oauth" | "key" | "hosted_link" | "admin_activation" | "admin_application"
 
-/** Ce qui manque : le connecteur est éteint, aucun compte ne sert, ou le compte est à reconnecter. */
-export type ConnectReason = "connector_off" | "no_account" | "reconnect"
+/** Ce qui manque : le connecteur est éteint, aucun compte ne sert, le compte est à reconnecter, ou son niveau d'accès ne couvre pas la fonction. */
+export type ConnectReason = "connector_off" | "no_account" | "reconnect" | "access_level"
 
 /** Un administrateur nommé dans un refus ou sur la page : à qui transmettre l'adresse. */
 export type NamedAdministrator = { name: string }

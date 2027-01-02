@@ -21,6 +21,8 @@ import { AjoutePar } from "./ajoute-par"
 import { PrestataireDeLOutil } from "./blocage-de-l-outil"
 import { Section } from "./section-du-detail"
 import { TexteAAccepter } from "./texte-a-accepter"
+import { ChangementDeNiveau } from "./changement-de-niveau"
+import { nomDuNiveau } from "./choix-du-niveau"
 import { ConnexionParConsentement } from "./connexion-par-consentement"
 import { ANCRE_DE_L_ETAT, ANCRE_DU_PARTAGE, connexionDe, echecDuDernierTest, estAMoi, etatDuCompte, type BloqueurDeLOutil as Blocage, type EtatDuCompte } from "./etat-du-compte"
 import { classesDuNiveau, FonctionsDuConnecteur } from "./fonctions-du-connecteur"
@@ -28,7 +30,7 @@ import { EnvoisDuCompte } from "./envois-du-compte"
 import { GestesDArret, type GouvernanceDeLOutil } from "./gestes-d-arret"
 import { JournalDesPartages } from "./journal-des-partages"
 import { actionsParClasse, JAMAIS_PARTAGE, NIVEAUX_DU_COMPTE, nomDe, TON_DU_NIVEAU } from "./libelles-des-partages"
-import { partagesVusDuProprietaire, type PartagesDuCompte } from "./lignes-des-connecteurs"
+import { niveauARedemander, partagesVusDuProprietaire, type PartagesDuCompte } from "./lignes-des-connecteurs"
 import { ModificationDuConnecteur } from "./modification-du-connecteur"
 import { PartageDuConnecteur } from "./partage-du-connecteur"
 import { SaisieDuCompte } from "./saisie-du-compte"
@@ -67,11 +69,14 @@ function Etat({ compte, formulaire, etat, ici, siegesIci }: Detail) {
       {etat.precision && !surSaLigne && <span className="oto-caption">{`· ${etat.precision.charAt(0).toLowerCase()}${etat.precision.slice(1)}`}</span>}
     </p>
   )
-  const depart = chezLeTiers && (
+  const niveau = niveauARedemander(compte, formulaire)
+  // Un niveau d'accès que l'outil ne propose plus : le geste est au choix du niveau, plus bas.
+  const depart = chezLeTiers && niveau !== null && (
     <ConnexionParConsentement
       ressource={connexionDe(formulaire) === "branchement" ? "hosted-link" : "connector-consent"}
       connecteur={compte.connector}
       acces={compte.access}
+      niveau={niveau}
       libelle={etat.geste === "connecter" ? "Connecter" : "Reconnecter"}
       retour={ici}
       key={String(siegesIci)}
@@ -218,7 +223,8 @@ function contexte(compte: AccountView, formulaire: ConnectorAccountForm | undefi
   if (connexion === "saisie") return `${outil} · ${date ? `clé posée le ${date}` : "aucune clé posée"}`
   const compteDe = estAMoi(compte, moi) ? "votre compte" : compte.owner.kind === "user" ? `compte de ${compte.owner.userName ?? "une personne qui n'est plus membre"}` : "compte relié"
   if (connexion === "branchement") return `${outil} · ${compteDe}, relié chez le service`
-  return `${outil} · ${compteDe}, ${date ? `connecté le ${date}` : "pas encore connecté"}`
+  const restreint = compte.accessLevel && compte.accessLevel !== "full" ? `, ${nomDuNiveau(compte.accessLevel).toLowerCase()}` : ""
+  return `${outil} · ${compteDe}, ${date ? `connecté le ${date}` : "pas encore connecté"}${restreint}`
 }
 
 type DetailDuConnecteurProps = {
@@ -302,6 +308,9 @@ export function DetailDuConnecteur({ compte, formulaire, outil, logo, fonctions,
           }
         />
         {sieges && <SectionDesSieges {...sieges} />}
+        {formulaire?.levels && estAMoi(compte, moi) && !eteint && (!etat.geste || niveauARedemander(compte, formulaire) === null) && (
+          <ChangementDeNiveau connecteur={compte.connector} acces={compte.access} outil={outil} niveaux={formulaire.levels} actuel={compte.accessLevel ?? "full"} ici={ici} />
+        )}
         {recu && <CommentVousEnServir compte={compte} formulaire={formulaire} />}
         {compte.sends && (
           <Section titre="Envois">

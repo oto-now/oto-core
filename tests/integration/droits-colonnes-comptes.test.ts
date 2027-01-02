@@ -51,6 +51,7 @@ const NOT_INSERTED: Record<string, string> = {
   provider_grant: BY_THE_SERVER,
   application_id: BY_THE_SERVER,
   provider_org_id: BY_THE_SERVER,
+  access_level: BY_THE_SERVER,
 }
 
 /** Colonnes que `platform_server` modifie, et lui seul : `authenticated` ne modifie aucune colonne d'un compte. */
@@ -79,6 +80,8 @@ const UPDATED_BY_SERVER = [
   "application_id",
   // L'organisation du tiers sous laquelle le compte a été rangé (`20270102080000`), écrite avec ses jetons.
   "provider_org_id",
+  // Le niveau d'accès choisi au consentement (`20270102100000`), écrit avec ses jetons.
+  "access_level",
   // Renommer et décrire un compte (`updateAccount`, `20261114120000`) : le service décide qui le gère, puis écrit.
   "label",
   "description",

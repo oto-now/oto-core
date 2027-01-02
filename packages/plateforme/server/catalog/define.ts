@@ -163,6 +163,11 @@ export type CatalogFunction = {
    */
   spends?: true
   /**
+   * Si un compte sert la fonction au niveau d'accès qu'il garde (`accounts.access_level`, `null` : aucun), par l'accès qu'il
+   * retient ; absent : tout compte la sert. Lu par la résolution d'un compte et par ce que la personne peut appeler.
+   */
+  servedAt?: (access: string | null, accessLevel: string | null) => boolean
+  /**
    * Une fonction d'un connecteur privé (`private-connectors/served.ts`) : ce que le registre lirait de son connecteur
    * déclaré, que seule la vue de l'organisation connaît : sans clé (`auth: none`, aucun compte requis), sa description, et la liaison de la version qui
    * l'a déclarée (`origin`, `secretOrigin`) : à l'appel, un secret ne s'ouvre que pour elle (`liveCredential`).

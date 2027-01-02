@@ -245,12 +245,16 @@ export function checkedApplications(definitions: readonly ConnectorDefinition[],
     if (!complete) throw new CatalogRegistrationError(`OAuth application for ${name} needs a non-empty clientId and clientSecret.`)
     const empty = (["name", "provider"] as const).find((key) => application[key] !== undefined && !filled(application[key]))
     if (empty) throw new CatalogRegistrationError(`OAuth application for ${name}: ${empty} must not be empty.`)
-    const { clientId, clientSecret, name: shown, provider, revocationGroup } = application
+    const { clientId, clientSecret, name: shown, provider, revocationGroup, restrictedLevels } = application
+    const leveled = accessesOf(definition).some((access) => access.auth?.kind === "oauth2_user" && "accessLevels" in access.auth && access.auth.accessLevels !== undefined)
+    if (restrictedLevels !== undefined && (restrictedLevels !== true || !leveled)) {
+      throw new CatalogRegistrationError(`OAuth application for ${name}: restrictedLevels is true or absent, and only for a connector whose sign-in declares accessLevels.`)
+    }
     const revokes = accessesOf(definition).some((access) => access.auth?.kind === "oauth2_user" && "revoke" in access.auth && access.auth.revoke !== undefined)
     if ((revokes || revocationGroup !== undefined) && !filled(revocationGroup)) {
       throw new CatalogRegistrationError(`OAuth application for ${name} needs a non-empty revocationGroup: what the provider revokes in one go (for Google, the Cloud project), the same for every application of that group.`)
     }
-    applications.set(name, { clientId, clientSecret, ...(shown !== undefined ? { name: shown } : {}), ...(provider !== undefined ? { provider } : {}), ...(revocationGroup !== undefined ? { revocationGroup } : {}) })
+    applications.set(name, { clientId, clientSecret, ...(shown !== undefined ? { name: shown } : {}), ...(provider !== undefined ? { provider } : {}), ...(revocationGroup !== undefined ? { revocationGroup } : {}), ...(restrictedLevels ? { restrictedLevels } : {}) })
   }
   return applications
 }

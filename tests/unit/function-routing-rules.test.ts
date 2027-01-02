@@ -256,5 +256,10 @@ describe("rankFunctions: usable first (test of 26/11/2026)", () => {
       "- affinity_act.create_note (ask for access): Creates a note.",
       `Marked "ask for access": the user's accounts of this connector do not allow this function; ask whoever manages the account for access instead of calling it.`,
     ])
+    // Un compte connecté à un niveau d'accès qui ne la couvre pas : le reconnecter, par le lien du refus.
+    expect(hintLines({ functions: [{ name: "affinity_act.create_note", sentence: "Creates a note.", missing: "level" }], help: null }, "acme").slice(1)).toEqual([
+      "- affinity_act.create_note (connected for less): Creates a note.",
+      `Marked "connected for less": the account of this connector was connected at an access level that does not allow this function; a call sends nothing and gives the link where its owner connects it again at a wider level.`,
+    ])
   })
 })

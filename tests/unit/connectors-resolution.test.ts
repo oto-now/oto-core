@@ -602,6 +602,48 @@ describe("accountRefusal: lists of 1,000 accounts (N32)", () => {
     Array.from({ length: 1000 }, (_, index) => account(`a-${index}`, label(index), {}, level))
   const first20 = (accounts: ConnectorAccount[], render: (item: ConnectorAccount) => string) => accounts.slice(0, 20).map(render).join(", ")
 
+  describe("the access level an account was connected at", () => {
+    // Une fonction que seul le niveau `full` couvre : un compte sans niveau gardé la sert, comme avant les niveaux.
+    const WIDE: FunctionTraits = { ...CREATE, servedAt: (_access, level) => level === null || level === "full" }
+    const own = (id: string, accessLevel: string | null) => ({ ...account(id, `Mail ${id}`, { personal: true, owner: ADA }, 3), accessLevel })
+    const caller = ADA
+
+    it("should serve an account without a kept level, or at full, and never one connected for less, unnamed", () => {
+      for (const level of [null, "full"]) expect(accountOf(chooseAccount({ fn: WIDE, accounts: [own("a", level)], team: null, caller })).id).toBe("a")
+      expect(accountOf(chooseAccount({ fn: LIST, accounts: [own("a", "read")], team: null, caller })).id).toBe("a")
+    })
+
+    it("should refuse the caller's own account connected for less, named or not, without the function's scopes, with the link to connect it again", () => {
+      for (const named of [undefined, "Mail a"]) {
+        const error = refusalOf(chooseAccount({ fn: WIDE, accounts: [own("a", "read")], team: null, caller, account: named }), WORDS, WIDE)
+        expect([error.code, error.details?.refusal, error.details?.level, error.details?.reason, error.details?.url]).toEqual(["not_enabled", "access_level_denied", "read", "access_level", CONNECT_URL])
+        expect(error.message).toContain("is connected at the access level « read », which does not allow this function: nothing was sent.")
+        expect(error.message).not.toContain(WIDE.name)
+      }
+    })
+
+    it("should never replace the caller's own account connected for less by another one unless the call names it", () => {
+      for (const other of [own("b", "full"), MAIL_VENTES, MAIL_ACME]) {
+        const accounts = [own("a", "read"), other]
+        const choice = chooseAccount({ fn: WIDE, accounts, team: VENTES, caller })
+        expect(choice).toMatchObject({ kind: "outside_level", account: { id: "a" }, able: [{ id: other.id }] })
+        const error = refusalOf(choice, WORDS, WIDE)
+        expect(error.message).toContain(`used here only when named: « ${other.label} »`)
+        expect(error.details?.other_accounts).toEqual([{ id: other.id, label: other.label }])
+        expect(accountOf(chooseAccount({ fn: WIDE, accounts, team: VENTES, caller, account: other.label })).id).toBe(other.id)
+        // Une fonction que son niveau couvre le prend, comme avant.
+        expect(accountOf(chooseAccount({ fn: LIST, accounts: [own("a", "read"), MAIL_ACME], team: VENTES, caller })).id).toBe("a")
+      }
+    })
+
+    it("should refuse a shared account connected for less when the call names it, and leave it out of the accounts to name", () => {
+      const shared = { ...MAIL_CLAIRE, accessLevel: "read" }
+      expect(chooseAccount({ fn: WIDE, accounts: [shared], team: null, caller, account: "Mail Claire" }).kind).toBe("named_outside_level")
+      const choice = chooseAccount({ fn: WIDE, accounts: [shared], team: null, caller })
+      expect("shared" in choice ? choice.shared : null).toEqual([])
+    })
+  })
+
   it("should name 20 usable accounts when the named one is unknown", () => {
     const accounts = many(2)
     const error = refusalOf(chooseAccount({ caller: ADA, fn: CREATE, accounts, team: null, account: "mail compta" }))

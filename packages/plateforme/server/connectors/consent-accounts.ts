@@ -57,6 +57,18 @@ export function consentRefusal(plan: ConnectionPlan, orgName: string, account: C
 }
 
 /**
+ * Le refus d'une fonction que le niveau d'accès du compte ne couvre pas (`access_level_denied`, avec ce niveau), rien n'étant
+ * parti : sa personne seule le reconnecte à un autre niveau, qu'elle choisit sur la page de l'adresse. `owner` : son nom,
+ * quand le compte est partagé par une autre. Le refus ne nomme ni droit ni scope du tiers.
+ */
+export function outsideLevelRefusal(plan: ConnectionPlan, orgName: string, account: ConnectorAccount, { owner, shared }: { owner?: string; shared?: { text: string; details?: Record<string, unknown> } }): PlatformError {
+  const level = account.accessLevel ?? null
+  const said = `The ${plan.connector} account « ${account.label} » is connected at the access level « ${level} », which does not allow this function: nothing was sent. It must be connected again at a wider level, chosen on the page of the link.`
+  const refusal = refusalFromPlan(plan, orgName, { reason: "access_level", said, ...(owner === undefined ? {} : { owner }), ...(shared ? { shared } : {}) })
+  return new PlatformError(refusal.code, refusal.message, { ...refusal.details, refusal: "access_level_denied", level })
+}
+
+/**
  * Le refus d'un compte à reconnecter de l'appel, avec l'adresse de la connexion (`connect-link.ts`) : à transmettre à
  * la personne à qui il est, nommée par l'annuaire, quand il est partagé par une autre. Un compte personnel partagé
  * n'est jamais celui d'une personne partie (`chooseAccount`) : un propriétaire absent de l'annuaire est une faute.

@@ -10,6 +10,7 @@ import { byHostApplication, openAccesses, requestedAccess } from "./accesses"
 import { connectorAccounts, type ConnectorAccount } from "./accounts"
 import { actionSentence, planConnection, type ConnectionPlan } from "./connect-link"
 import { parseSpace, spaceParam } from "./connect-url"
+import { FULL_LEVEL } from "./levels"
 
 /** Le compte est-il celui de l'espace du plan : le sien, celui de l'organisation, ou celui de l'équipe nommée. */
 function inSpace(account: ConnectorAccount, plan: ConnectionPlan, userId: string): boolean {
@@ -24,7 +25,7 @@ function inSpace(account: ConnectorAccount, plan: ConnectionPlan, userId: string
  * client MCP ne reçoit jamais (`{kind: "user", name, yours}`, comme les noms des administrateurs d'un refus). Les données
  * d'un appel le gardent : le journal en lit qui a prêté le compte (`lender`).
  */
-type ConnectedAccount = Omit<CallAccount, "owner"> & { owner: Exclude<CallAccountOwner, { kind: "user" }> | { kind: "user"; name: string; yours: boolean } }
+type ConnectedAccount = Omit<CallAccount, "owner"> & { owner: Exclude<CallAccountOwner, { kind: "user" }> | { kind: "user"; name: string; yours: boolean }; accessLevel?: string }
 
 /**
  * Le compte qui marche déjà dans l'espace du plan, pour l'accès du plan : actif, sans marque, dont la personne
@@ -45,6 +46,7 @@ async function workingAccount(context: FunctionContext, plan: ConnectionPlan): P
     id: found.id,
     label: found.label,
     mode: found.mode,
+    ...(found.accessLevel && found.accessLevel !== FULL_LEVEL ? { accessLevel: found.accessLevel } : {}),
     owner: owner.kind === "user" ? { kind: "user", name: identity.user.name, yours: true } : { kind: owner.kind, description: owner.description },
   }
 }
@@ -60,8 +62,9 @@ export async function runConnectorConnect(context: FunctionContext, args: Connec
   const space = spaceParam(plan.space)
   const account = await workingAccount(context, plan)
   if (account) {
+    const narrow = account.accessLevel ? ` It is connected at the access level « ${account.accessLevel} »: to allow more, ask the user to connect it again at a wider level: open ${plan.url}` : ""
     return {
-      text: `${plan.label} is already connected (${space}): account « ${account.label} ». Call its functions; name the account if several serve.`,
+      text: `${plan.label} is already connected (${space}): account « ${account.label} ». Call its functions; name the account if several serve.${narrow}`,
       data: { gesture: "none", connector: plan.connector, ...(plan.access?.name ? { access: plan.access.name } : {}), space, account },
     }
   }

@@ -14,9 +14,11 @@ import { ownerNames } from "../directory"
 import { invalidInput, isPlatformError, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { connectorScopeFor } from "../private-connectors/served"
-import { providerOf, type ConnectorScope } from "../catalog/connector-source"
+import { providerOf, type ConnectorScope, type DeclaredAccess } from "../catalog/connector-source"
 import { accountAccess, byHostApplication, openAccesses } from "./accesses"
 import { connectorForms } from "./account-secret"
+import { offeredLevels } from "./consent-level"
+import { connectorAccounts } from "./accounts"
 import { accountOwner } from "./account-rows"
 import { accountView, managedAccount } from "./accounts"
 import { accessChoices, accountSpace, connectorLabel, planConnection, type ConnectWhere } from "./connect-link"
@@ -24,6 +26,7 @@ import { parseSpace, spaceParam } from "./connect-url"
 import { accountFieldNames } from "./host-fields"
 import { hostedLinkedElsewhere } from "./hosted-link"
 import { accountTermsToAccept, termsToAccept } from "./agreement-view"
+import { FULL_LEVEL } from "./levels"
 import { creatableModes } from "./modes"
 
 /**
@@ -65,8 +68,9 @@ export async function connectionStep(db: PlatformDb, identity: Identity, input: 
   // Le texte de l'hôte à accepter avant ce geste, clé, consentement ou branchement ; rien quand la personne l'a déjà fait.
   const asked = plan.access ? await termsToAccept(db, identity, plan.access) : {}
   if (plan.gesture === "oauth" || plan.gesture === "hosted_link") {
+    const levels = plan.access ? await levelsToChoose(where, plan.connector, plan.access, scope) : {}
     const elsewhere = plan.gesture === "hosted_link" ? await hostedLinkedElsewhere(db, identity, plan.connector) : []
-    return { kind: "authorize", gesture: plan.gesture, ...base, ...(accessName ? { access: accessName } : {}), ...(elsewhere.length > 0 ? { elsewhere } : {}), ...asked, ...offered }
+    return { kind: "authorize", gesture: plan.gesture, ...base, ...(accessName ? { access: accessName } : {}), ...levels, ...(elsewhere.length > 0 ? { elsewhere } : {}), ...asked, ...offered }
   }
   const form = connectorForms(plan.connector, scope.declared(plan.connector)).find((candidate) => (candidate.access?.name ?? null) === accessName) ?? null
   return {
@@ -93,6 +97,20 @@ function openRequest(scope: ConnectorScope, { connector, access, space }: Connec
   if (!declared || !named) return { access, space }
   const open = openAccesses(declared, byHostApplication(scope, connector))
   return open.length > 0 && !open.includes(named) ? {} : { access, space }
+}
+
+/**
+ * Les niveaux d'accès à choisir avant de partir chez le tiers, et celui que garde le compte de la personne (`current`,
+ * un niveau restreint d'abord si elle en a plusieurs) : la page le coche, une reconnexion ne l'élargit pas par défaut ; `null` sans compte, ou à un niveau qui n'est plus offert. Rien
+ * pour un accès qui n'en offre pas plusieurs.
+ */
+async function levelsToChoose({ db, identity }: ConnectWhere, connector: string, access: DeclaredAccess, scope: ConnectorScope): Promise<{ levels?: { offered: string[]; current: string | null } }> {
+  const offered = offeredLevels(access)
+  if (offered.length < 2) return {}
+  const own = (await connectorAccounts(db, identity, connector, scope)).filter(({ owner, access: kept }) => owner.userId === identity.user.id && (kept ?? null) === access.name)
+  const restricted = own.find(({ accessLevel }) => accessLevel && accessLevel !== FULL_LEVEL) ?? own.at(0)
+  const kept = restricted ? (restricted.accessLevel ?? FULL_LEVEL) : null
+  return { levels: { offered, current: kept !== null && offered.includes(kept) ? kept : null } }
 }
 
 /** Les accès offerts, chacun avec l'espace que l'adresse nomme, que son lien garde ; sans espace nommé, chaque accès prend le sien. */
