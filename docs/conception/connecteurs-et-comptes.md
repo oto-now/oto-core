@@ -1,7 +1,7 @@
 # Connecteurs et comptes
 
 - **Statut** : validé avec JB le 30/09/2026
-- **Dernière révision** : 2027-01-01
+- **Dernière révision** : 2027-01-02
 
 ## Résumé
 
@@ -28,7 +28,7 @@ Le paquet porte les fonctions natives `table.*` et `node.*`, et les fonctions m�
 - Un connecteur propre à l'hôte qui se dit dans cette forme (une API REST à jeton) se déclare de même, écrit à la main ; le reste s'écrit au contrat de fonction (ci-dessus).
 - Les deux s'exécutent dans le serveur de l'application hôte, sans service intermédiaire (ADR-019 § 1) : installé dans l'ERP d'un client, le paquet exécute les connecteurs chez lui.
 - **Le secret est toujours fourni par le consommateur** : la bibliothèque n'en lit aucun (garde mécanique) et un connecteur le reçoit en paramètre ; un appel sans secret échoue au lieu de retomber sur une clé par défaut (ADR-007 § 3). Côté paquet, le secret d'un compte vit dans le coffre du paquet, déchiffré par le serveur de l'hôte pour le seul appel au tiers ; il ne revient jamais vers un écran, le modèle ou le journal (ADR-019 § 3, NFR-ADMIN-01).
-- Le contrat vu des assistants ne change pas (ADR-019 § 4). Le branchement « distant » d'ADR-007 § 5 (un serveur MCP tiers, ou l'ERP existant d'un client) reste possible ; il ne sert pas aux connecteurs écrits par l'équipe (ADR-019 § 5, hypothèse à confirmer par JB).
+- Le contrat vu des assistants ne change pas (ADR-019 § 4). Le branchement « distant » d'ADR-007 § 5 (un serveur MCP tiers, ou l'ERP existant d'un client) reste possible. Proposé le 02/01/2027, à confirmer par JB : un connecteur décrit peut joindre le serveur MCP officiel d'un service (§ Connecteur par le serveur MCP d'un service).
 - Une dépendance ajoutée pour un tiers pèse sur tous les hôtes : un appel `fetch` sans SDK est préféré (`CLAUDE.md § Justifier une surface nouvelle`).
 - **La règle de convergence** (validée par Alexis le 21/10) : une capacité neuve n'existe que dans ce paquet ; un connecteur partagé se décrit une seule fois, et la fabrique le génère pour les deux côtés, Python pour oto 1 et TypeScript pour ce paquet ; oto 1 ne prend que des correctifs ; une organisation passe d'oto 1 à oto 2 quand tout ce qu'elle utilise y est couvert. Une forme neuve d'un connecteur décrit (un coût, un fichier rendu) s'écrit donc ici et dans la lib à la fois, avec des cas communs joués des deux côtés (`connectors : docs/conception/fabrique.md`, « La règle de convergence »).
 - **Épingles** (décidé par Alexis le 21/10) : chez un hôte, l'épingle de `connectors` et celle de ce paquet montent ensemble. Une forme neuve d'une description (un coût, un fichier rendu) n'est exécutée que par le paquet qui l'écrit ; un paquet plus ancien la refuse à la déclaration, ou l'ignore, et une épingle de `connectors` montée seule servirait une description que le paquet ne sait pas exécuter.
@@ -222,6 +222,20 @@ Pour un service que le moteur ne sait pas lire par une requête HTTP par appel (
 - **Erreurs** : un `PlatformError` de l'hôte passe tel quel, sauf `credential_rejected` et `quota_exhausted`, qui deviennent `upstream_error`. Toute autre erreur devient `upstream_error` ; seul son nom va au log, son texte pourrait porter un secret. Le délai de la fonction est tenu même si le code de l'hôte ignore `signal`.
 - **Limite** : ce code est celui de l'hôte, le paquet ne contrôle pas où il se connecte. Le contrôle des adresses (§ Comptes à plusieurs champs et réglages) ne s'y applique pas : il ne doit joindre que des hôtes fixes ou contrôlés par lui.
 - **Code et contrôles** : `server/connectors/host-runner.ts`, `host-call.ts`, `session-login.ts` ; `connectors-host-runner.test.ts`.
+
+### Connecteur par le serveur MCP d'un service (proposé, pas encore écrit)
+
+Des services n'offrent la connexion OAuth d'une personne que par leur serveur MCP officiel ; leur API ne prend qu'une clé. Un connecteur partagé peut alors passer par ce serveur. Il reste un connecteur décrit : seul le transport change, et la personne voit le même bouton, le même accord et les mêmes fonctions.
+
+- **Description** : `mcp: { url }`, une adresse `https` fixe, et sur chaque fonction `tool`, le nom de l'outil du serveur, à la place de la requête HTTP. Seules les fonctions décrites existent, avec nos noms, nos textes, nos schémas et nos classes. Aucun outil du serveur n'entre tel quel au catalogue, et un outil qui en appelle d'autres par leur nom ne se décrit pas. Les six outils MCP du paquet ne changent pas.
+- **Connexion** : `oauth2_user`, avec `resource` et PKCE S256. Les adresses d'autorisation, de jeton et de révocation sont écrites dans la description ; le moteur n'en découvre aucune et ne suit aucune adresse annoncée par le serveur. L'application est enregistrée une fois par l'opérateur de l'hôte, jamais pendant une connexion.
+- **Application sans secret** : admise seulement si la description le dit ; un secret qui manque reste une erreur de déclaration. Un tel connecteur a sa propre adresse de retour, jamais le retour commun. Si le service donne un secret à l'enregistrement, il sert. Si le retour porte `iss`, il est comparé à la valeur de la description.
+- **Appel** : `initialize`, puis `tools/call`, par `POST` à la seule adresse décrite, redirections refusées, sans le client OAuth du SDK. Les versions du protocole admises sont une liste fermée. Un `Mcp-Session-Id` rendu sert le temps de l'appel, borné, hors du journal, puis la session est fermée. Le paquet n'annonce aucune capacité : une demande du serveur (`sampling`, `elicitation`, `roots`) est refusée. Un flux est borné en octets, en événements et en durée, et seule la réponse au numéro de la demande compte.
+- **Réponse** : une donnée du tiers, comme toute réponse de connecteur. De `structuredContent`, seuls les champs du schéma de sortie passent ; à défaut, le texte. `isError` devient une erreur, son texte rendu comme une donnée bornée, hors du journal. Les consignes, le nom, les annotations et `_meta` du serveur sont ignorés. Images, sons et ressources embarquées sont refusés au départ ; un lien n'est jamais suivi.
+- **Écritures** : notre classe décide. Un envoi, une suppression ou une dépense est `sensitive`, avec notre récapitulatif ; une écriture n'est jamais rejouée après une réponse perdue.
+- **Changement d'un outil** : une sonde compare chaque outil nommé à l'empreinte attendue (nom, description, arguments, sortie, annotations). Des arguments changés, ou une lecture seule qui n'est plus annoncée, ferment la fonction sans toucher aux autres ; une description seule appelle une relecture. Une écriture se compare aussi dans la session même, juste avant l'appel.
+- **Compte** : une personne, sans partage. Un identifiant stable du service le désigne ; sans lui, rien ne se déduit de l'identité. Débrancher efface le jeton et le révoque si le service le permet ; sinon l'écran dit où retirer l'accès. Si le service n'a pas de droit de lecture à part, le texte dit ce que l'application appelle, pas ce que le jeton permettrait.
+- **Hors de cette proposition** : brancher un serveur MCP quelconque donné par une organisation ; le même transport côté Python, où une description qui porte `mcp` est refusée à la déclaration.
 
 ### Plusieurs accès
 
@@ -719,7 +733,7 @@ Décidé par Alexis le 21/10 (chantier « fichier », étape 1 ; `connectors : d
 - Une suppression qui échoue après la révocation (panne du stockage ou de la base) laisse les comptes à reconnecter ; la relancer finit le geste.
 - Un compte rattaché (`accountIdentity`) dans un connecteur à plusieurs accès : refusé tant qu'aucune description n'en a besoin (§ Plusieurs accès). À décider quand l'une en aura besoin.
 
-- Le branchement distant d'ADR-007 § 5 reste-t-il permis (ADR-019 § 5, hypothèse à confirmer par JB) ?
+- Un connecteur décrit peut-il joindre le serveur MCP officiel d'un service, dans la forme étroite de § Connecteur par le serveur MCP d'un service ? Proposé le 02/01/2027, à confirmer par JB (ADR-007 § 5, ADR-019 § 5). Le branchement d'un serveur quelconque reste une autre question.
 - Un administrateur peut-il restreindre le compte personnel d'un membre ? Aujourd'hui, ni par les services ni par l'écran : il ne gère pas un compte personnel (`accountLevelOf`), ne le voit pas sans partage (`not_found`), et, partagé avec lui, n'y pose aucune règle (`forbidden`). Depuis le 19/10, une règle posée hors des services (outillage, SQL) ne le restreint pas non plus : son propriétaire le gère avant toute règle (§ Écran Connecteurs). Une restriction, si elle est décidée, passera par un autre moyen qu'une règle sur le compte. À trancher par Alexis. Le compte d'un membre parti n'est pas concerné : l'administrateur le supprime ou en retire les partages, sans s'en servir (§ Écran Connecteurs, Comptes d'anciens membres).
 
 ## Historique
