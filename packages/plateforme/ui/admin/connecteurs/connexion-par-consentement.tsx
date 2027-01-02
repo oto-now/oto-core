@@ -47,6 +47,8 @@ type ConnexionProps = {
   connecteur: string
   /** L'accès à consentement d'un connecteur à plusieurs accès ; absent pour un connecteur à un seul. */
   acces?: string
+  /** Le niveau d'accès à demander (`ChoixDuNiveau`), ou celui que garde le compte à reconnecter ; absent : le complet. */
+  niveau?: string
   /** Le libellé du bouton : « Connecter mon compte Microsoft 365 », « Reconnecter ». */
   libelle: string
   /** Le nom accessible du bouton, quand le libellé ne nomme pas le compte. */
@@ -72,7 +74,7 @@ type ConnexionProps = {
   siegesIci?: string
 }
 
-export function ConnexionParConsentement({ ressource, connecteur, acces, libelle, nomAccessible, retour, avantDePartir, apresUnEchec, variante = "secondary", dansLePied = false, accord, bloque = false, siegesIci }: ConnexionProps) {
+export function ConnexionParConsentement({ ressource, connecteur, acces, niveau, libelle, nomAccessible, retour, avantDePartir, apresUnEchec, variante = "secondary", dansLePied = false, accord, bloque = false, siegesIci }: ConnexionProps) {
   const [enCours, setEnCours] = useState(false)
   const [erreur, setErreur] = useState("")
 
@@ -80,7 +82,7 @@ export function ConnexionParConsentement({ ressource, connecteur, acces, libelle
     if (avantDePartir && !(await avantDePartir())) return
     setErreur("")
     setEnCours(true)
-    const corps = { connector: connecteur, ...(acces !== undefined ? { access: acces } : {}), ...(retour ? { return_to: retour } : {}), ...(accord ? { terms: accord } : {}) }
+    const corps = { connector: connecteur, ...(acces !== undefined ? { access: acces } : {}), ...(niveau !== undefined ? { level: niveau } : {}), ...(retour ? { return_to: retour } : {}), ...(accord ? { terms: accord } : {}) }
     const reponse = await appelerPlateforme<{ url: string }>({ methode: "POST", ressource, corps })
     if (reponse.erreur) {
       apresUnEchec?.()

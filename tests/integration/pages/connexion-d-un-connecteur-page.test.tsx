@@ -83,6 +83,30 @@ describe("connection page of a connector", () => {
     }
   })
 
+  it("should offer the access levels before the consent, the kept one checked, and send the chosen one", async () => {
+    const envoi = vi.fn(async () => new Response(JSON.stringify({ data: { url: "https://login.crm.example.test/authorize?state=s" } }), { status: 200 }))
+    vi.stubGlobal("fetch", envoi)
+    vi.stubGlobal("location", { ...window.location, assign: vi.fn() })
+    const niveaux = (current: string | null) =>
+      vi.mocked(connectionStep).mockResolvedValue({ kind: "authorize", gesture: "oauth", connector: "crm", label: "Crm", space: "me", levels: { offered: ["read", "full"], current } })
+    const coche = (nom: RegExp) => screen.getByRole<HTMLInputElement>("radio", { name: nom }).checked
+    try {
+      niveaux(null)
+      await montrer({ space: "me" })
+      expect([coche(/Lecture seule/), coche(/Accès complet/)]).toEqual([false, true])
+      cleanup()
+      niveaux("read")
+      await montrer({ space: "me" })
+      expect([coche(/Lecture seule/), coche(/Accès complet/)]).toEqual([true, false])
+      fireEvent.click(screen.getByRole("button", { name: "Autoriser Crm" }))
+      await waitFor(() => expect(envoi).toHaveBeenCalled())
+      const [, envoye] = envoi.mock.calls[0] as unknown as [string, RequestInit]
+      expect(JSON.parse(String(envoye.body))).toMatchObject({ connector: "crm", level: "read" })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
   it("should say what is read, changed, why and to whom the data goes above the consent button, and only its own sentence without that text", async () => {
     const details = { reads: "Les fichiers que vous choisissez.", changes: null, purpose: "Répondre à vos demandes.", recipients: "L'assistant IA que vous utilisez.", privacyUrl: "https://acme.example.test/confidentialite" }
     vi.mocked(connectionStep).mockResolvedValue({ kind: "authorize", gesture: "oauth", connector: "crm", label: "Crm", space: "me", terms: { version: "v1", locale: "fr", title: "Relier Crm", text: "Texte", checks: [{ id: "lu", label: "J'ai lu" }], button: "Relier", details } })

@@ -1,6 +1,6 @@
 // Le consentement d'une personne, `oauth2_user` (`connecteurs-et-comptes.md` § Consentement d'une personne) : ce que le
 // moteur en exécute à partir de la seule description. Contrôle de la description à la déclaration ; adresse
-// d'autorisation (scopes joints par des espaces, ceux du niveau `full` pour un connecteur à niveaux d'accès,
+// d'autorisation (scopes joints par des espaces, ceux du niveau choisi pour un connecteur à niveaux d'accès,
 // `authorizeParams`, `state`, PKCE S256, `resource`) ; échange du code contre les
 // jetons au point de jeton, en formulaire, avec l'application OAuth que fournit l'hôte ; puis, à chaque appel, le jeton
 // d'accès gardé tant qu'il n'est pas échu, renouvelé selon `refresh` (jeton de rafraîchissement, rotation comprise, ou
@@ -82,18 +82,15 @@ export type ConsentFlow = {
   token: AddressSpec
   clientAuth: "body" | "basic"
   /**
-   * Les droits que le consentement demande : `scopes` sans niveaux, ceux du niveau `full` avec niveaux, puis ceux de
-   * l'identité lue à une adresse qui n'y sont pas déjà.
+   * Les droits que le consentement demande : `scopes` sans niveaux, ceux du niveau avec niveaux (`full` à la déclaration,
+   * celui que la personne choisit au départ, `consentAt`), puis ceux de l'identité lue à une adresse qui n'y sont pas déjà.
    */
   scopes: string[]
   /** Ce qui joint les droits à l'autorisation, une espace par défaut ; déclaré, il sépare aussi ceux que le tiers rend. */
   scopeSeparator?: ","
   /** L'en-tête où chaque appel porte l'organisation du tiers ; absent : aucun. */
   organizationHeader?: string
-  /**
-   * Les niveaux d'accès déclarés, par nom, `full` compris ; `null` : sans niveaux. Gardés sans être appliqués : ni
-   * filtrage des fonctions, ni niveau choisi, le consentement demande `full` (issue oto-now/oto-core#71).
-   */
+  /** Les niveaux d'accès déclarés, par nom, `full` compris ; `null` : sans niveaux. */
   accessLevels: Record<string, string[]> | null
   /** Un droit et ceux qu'il couvre, tels que le fournisseur le définit ; vide sans niveaux. */
   scopeImplies: Record<string, string[]>
@@ -144,6 +141,12 @@ function scopesOf(head: string, auth: Record<string, unknown>): Pick<UserConsent
   if (typeof declared === "string") return declared
   return { scopes: declared.levels.full, accessLevels: declared.levels, scopeImplies: declared.implies }
 }
+
+/** Les droits d'un niveau, et ceux de l'identité lue à une adresse, chacun une fois. */
+const withIdentity = (scopes: string[], identity: ConsentIdentity): string[] => ("address" in identity ? [...new Set([...scopes, ...identity.scopes])] : scopes)
+
+/** Le consentement au niveau `level`, déclaré (`offeredLevels`) : le même parcours, aux droits de ce niveau. */
+export const consentAt = (auth: UserConsentAuth, level: string): UserConsentAuth => ({ ...auth, scopes: withIdentity(auth.accessLevels?.[level] ?? [], auth.identity) })
 
 /** Les clés que connaît une identité : une autre se refuse, car l'ignorer ferait lire une autre personne. */
 const IDENTITY_KEYS = ["function", "url", "urls", "query", "path", "subject", "scopes", "organization"]
@@ -237,9 +240,10 @@ export function prepareUserConsent(definition: ConnectorView, auth: Record<strin
   if (typeof identity === "string") return identity
   const refresh = refreshOf(head, auth)
   if (typeof refresh === "string") return refresh
-  const scopes = "address" in identity ? [...new Set([...declared.scopes, ...identity.scopes])] : declared.scopes
+  const scopes = withIdentity(declared.scopes, identity)
+  const everyLevel = Object.values(declared.accessLevels ?? {}).flat()
   const { scopeSeparator, organizationHeader } = auth
-  if (scopeSeparator !== undefined && (scopeSeparator !== "," || scopes.some((scope) => scope.includes(",")))) return `${head}: scopeSeparator must be a comma, which no scope holds.`
+  if (scopeSeparator !== undefined && (scopeSeparator !== "," || [...scopes, ...everyLevel].some((scope) => scope.includes(",")))) return `${head}: scopeSeparator must be a comma, which no scope holds.`
   if (organizationHeader !== undefined && (!login || typeof organizationHeader !== "string" || !HEADER_NAME.test(organizationHeader) || organizationHeader.toLowerCase() === "authorization")) {
     return `${head}: organizationHeader must be a header name other than authorization, with a login address that comes from a setting.`
   }

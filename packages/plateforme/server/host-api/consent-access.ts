@@ -93,6 +93,8 @@ export async function consentAccessFor(imported: ImportedHost): Promise<ConsentA
     consented: async () => ({ label: imported.title.slice(0, 80).toWellFormed(), providerGrant: null }),
     settings: { resource: imported.resource },
     single: true,
+    level: null,
+    offered: [],
     ask: null,
     keep: async (sql) => {
       await sql`select platform.declare_connector(${HOST_CONSENT_CONNECTOR}, ${HOST_CONSENT_CONNECTOR_LABEL})`

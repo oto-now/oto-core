@@ -174,12 +174,12 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
     expect((await refusal(step(lea, { space: "team:inconnue" }))).code).toBe("not_found")
     // Les autres accès offerts à côté du geste d'un accès gardent aussi l'espace nommé.
     expect(await step(lea, { access: SIGN_IN, space: "me" })).toMatchObject({ kind: "authorize", space: "me", others: [{ ...service, space: "me" }] })
-    expect(await step(lea, { access: SIGN_IN })).toEqual({ kind: "authorize", gesture: "oauth", connector: CONNECTOR, label: "Crm", space: "me", access: SIGN_IN, others: [service] })
+    expect(await step(lea, { access: SIGN_IN })).toEqual({ kind: "authorize", gesture: "oauth", connector: CONNECTOR, label: "Crm", space: "me", access: SIGN_IN, levels: { offered: ["read", "full"], current: null }, others: [service] })
     // Le texte à accepter vaut pour le connecteur, quel que soit l'accès, avec les précisions de l'hôte.
     const details = { reads: "Vos contacts.", changes: null, purpose: "Répondre.", recipients: "Votre assistant.", privacyUrl: "https://acme.example.test/privacy" }
     registerConnectors([{ ...twoAccessConnector(CONNECTOR), terms: TERMS }], { oauthApplications: { [CONNECTOR]: TEST_APPLICATION }, agreement: AGREEMENT, agreementDetails: { [CONNECTOR]: details } })
     const terms = expect.objectContaining({ version: agreementOf(CONNECTOR).version, details })
-    expect(await step(lea, { access: SIGN_IN })).toEqual({ kind: "authorize", gesture: "oauth", connector: CONNECTOR, label: "Crm", space: "me", access: SIGN_IN, terms, others: [service] })
+    expect(await step(lea, { access: SIGN_IN })).toEqual({ kind: "authorize", gesture: "oauth", connector: CONNECTOR, label: "Crm", space: "me", access: SIGN_IN, levels: { offered: ["read", "full"], current: null }, terms, others: [service] })
     expect(await step(ada, { access: SERVICE })).toMatchObject({ kind: "key", terms })
     register()
     const key = await step(ada, { access: SERVICE })

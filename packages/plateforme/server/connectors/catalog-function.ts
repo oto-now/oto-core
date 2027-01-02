@@ -19,6 +19,7 @@ import type { ForwardRead } from "./forward-read"
 import { keylessCall } from "./keyless"
 import { ledgeredRun } from "./ledger"
 import { callerTransitFiles } from "./multipart"
+import { accountLevelOf, declaredLevels, servedAt } from "./levels"
 import type { UserConsentAuth } from "./oauth-user"
 import type { AddressSpec } from "./settings"
 import { holderReadsLine, limitedSend, refuseSend } from "./send-limits"
@@ -167,6 +168,25 @@ async function summaryWithReads({ fn, byAccess, sibling }: ServedFunction, templ
 }
 
 /**
+ * Si un compte d'un accès à consentement, au niveau qu'il garde, sert la fonction (`CatalogFunction.servedAt`) ; absent
+ * quand aucun accès à consentement ne déclare de niveaux. Un niveau que la description ne déclare plus passe : l'ouverture
+ * du compte dit alors de le reconnecter.
+ */
+function levelTrait({ fn, byAccess }: ServedFunction): Pick<CatalogFunction, "servedAt"> {
+  const leveled = [...byAccess.values()].some(({ auth }) => auth.kind === "user_consent" && auth.accessLevels !== null)
+  if (!leveled) return {}
+  return {
+    servedAt: (access, kept) => {
+      const auth = byAccess.get(access)?.auth
+      if (auth?.kind !== "user_consent") return true
+      const declared = declaredLevels(auth)
+      const found = accountLevelOf(declared, kept)
+      return found === "undeclared" || servedAt(declared, found.level, fn.scopes)
+    },
+  }
+}
+
+/**
  * Une fonction décrite au contrat du catalogue : origine `connecteur`, exemples sans titre, exécution par le moteur,
  * préparée pour chaque accès du connecteur (`byAccess`), courue par celui du compte de l'appel.
  */
@@ -186,6 +206,7 @@ export function catalogFunction(served: ServedFunction): CatalogFunction {
     ...(fn.freeRead === true ? { freeRead: true as const } : {}),
     // Un coût en unité facturée : chaque appel dépense sur le compte qui la sert ; le niveau exigé reste celui de la classe.
     ...(spendsOnCall(fn) ? { spends: true as const } : {}),
+    ...levelTrait(served),
     schema,
     examples: fn.examples.map((example) => ({ ...example.input })),
     refusals,

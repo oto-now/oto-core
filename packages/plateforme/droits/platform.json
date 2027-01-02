@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20270102080000_platform_regions_d_une_application_oauth",
+  "derniere_migration": "20270102100000_platform_niveau_d_acces_d_un_consentement",
   "roles": [
     "PUBLIC",
     "anon",
@@ -46,6 +46,7 @@
           ],
           "SELECT": [
             "access",
+            "access_level",
             "application_id",
             "connector",
             "created_at",
@@ -80,6 +81,7 @@
             "terms_agreements"
           ],
           "UPDATE": [
+            "access_level",
             "application_id",
             "description",
             "granted_scopes",
@@ -282,6 +284,7 @@
         },
         "platform_server": {
           "INSERT": [
+            "access_level",
             "address",
             "application_id",
             "client_id",
@@ -290,6 +293,7 @@
             "terms_agreement_id"
           ],
           "SELECT": [
+            "access_level",
             "address",
             "application_id",
             "client_id",

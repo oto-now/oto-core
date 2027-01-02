@@ -23,7 +23,7 @@ import { sameId } from "./expectations"
 import { runFileOutput } from "./file-output"
 import { ranByHost } from "./host-call"
 import { lostAnswer, requestJson, type ApiRequest, type ConnectorApi, type Fetch, type Resign } from "./http"
-import { declaredLevels, refuseUnserved } from "./levels"
+import { declaredLevels, FULL_LEVEL, refuseUnserved, resolveLevel } from "./levels"
 import { metered, type RequestMeter } from "./request-meter"
 import { inlineFilesFor, type InlineSent } from "./inline-files"
 import type { ForwardReads } from "./forward-read"
@@ -276,7 +276,7 @@ export function pageCount(fn: ConnectorFunctionDefinition, args: Record<string, 
 
 /**
  * Exécute la fonction et rend ses réponses, une par page, et le curseur de la suite. Sans `all_pages`, une page ; avec,
- * jusqu'à `max_pages` (borné par `maxPages`). Refus : une fonction que le niveau d'un compte de service n'accorde pas
+ * jusqu'à `max_pages` (borné par `maxPages`). Refus : une fonction que le niveau du compte n'accorde pas
  * (`access_level_denied`, `levels.ts`), puis un contrôle des arguments, rien d'envoyé ; une erreur du tiers
  * traduite par la table ; un contrôle de la réponse ; une adresse saisie qui mène à un hôte interne. Sans secret :
  * `internal` (le compte réel en a un, `runCall` l'a vérifié). Une adresse issue d'une saisie part par le transport gardé
@@ -299,9 +299,9 @@ export async function executeDescribed(
     console.error(`[platform] connector ${connector.name}: ${fn.name} called without the secret of a live account`)
     throw new PlatformError("internal", "Internal error.")
   }
-  if (prepared.auth.kind === "service_account") {
-    refuseUnserved(connector.label, fn, declaredLevels(prepared.auth), serviceAccountLevel(connector, prepared.auth, credential.accessLevel))
-  }
+  const { auth: opened } = prepared
+  if (opened.kind === "service_account") refuseUnserved(connector.label, fn, declaredLevels(opened), serviceAccountLevel(connector, opened, credential.accessLevel))
+  if (opened.kind === "user_consent") refuseUnserved(connector.label, fn, declaredLevels(opened), resolveLevel(connector.name, declaredLevels(opened), credential.accessLevel, FULL_LEVEL))
   runChecks(fn, args)
   const upload = await uploadFor(fn, call, args)
   const message = await messageFor(fn, call.files, args, call.forward)

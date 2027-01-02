@@ -36,6 +36,7 @@ import type { ConnectWhere } from "./connect-link"
 import { applicationOfConsent, changedSince, type OrganisationConsent, type StartedWith } from "./consent-application"
 import { consentingIdentity } from "./consent-identity"
 import { consentLabel } from "./consent-label"
+import { consentAtLevel, requireNamedLevel } from "./consent-level"
 import { CONSENT_DEFAULT_RETURN } from "./return-address"
 import { connectorConsentRedirectUri, returnKeyOf, stateHash } from "./consent-return"
 import { keepDeclaredConnector } from "./declaration"
@@ -62,7 +63,7 @@ const challengeOf = (verifier: string) => createHash("sha256").update(verifier, 
  * son application OAuth, et ce qui la dit de l'organisation (`organisation`, `null` pour toute autre), la liaison servie d'un connecteur privé (`origin`, `null` pour tout autre), par où partent ses
  * demandes (`fetcher` : le transport gardé d'un connecteur privé), et ce que le retour range. `consented` : le libellé du compte et
  * l'empreinte de l'autorisation (`provider-grant.ts` ; `null` : rien à révoquer), lus chez le tiers en une fois avec les jetons neufs ; `settings` : les réglages rangés sur le compte ; `single` : un seul compte par personne pour ce connecteur, que
- * la reconnexion reprend quel que soit son libellé ; `keep` : ajoute le connecteur à `platform.connectors` avant la
+ * la reconnexion reprend quel que soit son libellé ; `level` : le niveau d'accès demandé (`consent-level.ts`), `null` sans niveaux, et `offered`, ceux qui s'offrent au choix ; `keep` : ajoute le connecteur à `platform.connectors` avant la
  * première ligne qui le cite. Un accès déclaré (`declaredConsent`), ou l'API de l'hôte de l'organisation
  * (`host-api/consent-access.ts`).
  */
@@ -78,6 +79,8 @@ export type ConsentAccess = {
   consented: (tokens: ConsentTokens, pacingKey: string) => Promise<Consented>
   settings: Record<string, string>
   single: boolean
+  level: string | null
+  offered: readonly string[]
   /** Le texte à accepter avant de partir ; `null` : aucun (connecteur privé, API de l'hôte). */
   ask: AgreementAsk | null
   keep: (sql: Tx) => Promise<void>
@@ -89,27 +92,31 @@ type Consented = { label: string; providerGrant: string | null; organizations?: 
 /** Le `fetch` de l'hôte, lu à l'appel, jamais au chargement : l'hôte (et un test) peut le remplacer. */
 const hostFetcher = (): Fetch => (address, init) => fetch(address, init)
 
+/** Ce qu'une demande nomme : l'accès d'un connecteur à plusieurs, et le niveau d'accès d'un connecteur à niveaux. */
+type Asked = { access?: string; level?: string }
+
 /**
  * L'accès à consentement d'un connecteur déclaré, dans la vue de l'organisation, avec son application OAuth : le seul d'un connecteur à un seul accès,
  * ou celui que la saisie nomme (`access`, exigé pour un connecteur à plusieurs, `requestedAccess`) ; sinon le refus
- * nommé. Le compte porte le nom de qui a consenti, lu par l'identité déclarée. Au retour (`started`), la définition d'un
+ * nommé ; aux droits du niveau d'accès demandé (`consentAtLevel`). Le compte porte le nom de qui a consenti, lu par l'identité déclarée. Au retour (`started`), la définition d'un
  * connecteur privé doit être liée aux mêmes adresses qu'au départ (`definition_changed`), avant toute lecture de son
  * application.
  */
-async function declaredConsent(where: ConnectWhere, name: string, access: string | undefined, started: StartedWith | null): Promise<ConsentAccess> {
+async function declaredConsent(where: ConnectWhere, name: string, asked: Asked, started: StartedWith | null): Promise<ConsentAccess> {
   const { db, identity: caller } = where
   const scope = await connectorScopeFor(db, caller, name)
   const origin = scope.secretOrigin(name)
   const connector = scope.declared(name)
   if (started && connector && origin !== started.origin) throw changedSince(`The addresses of ${connector.definition.label}`, "definition_changed")
   if (!connector) throw new PlatformError("invalid_arguments", `Connector ${name} does not connect by a person's consent.`)
-  const declared = requestedAccess(connector, access)
-  const { auth, identity } = declared
-  if (auth.kind !== "user_consent" || !identity) {
+  const declared = requestedAccess(connector, asked.access)
+  const { identity } = declared
+  if (declared.auth.kind !== "user_consent" || !identity) {
     const of = declared.name === null ? `Connector ${name}` : `Access ${declared.name} of ${name}`
     throw new PlatformError("invalid_arguments", `${of} does not connect by a person's consent.`)
   }
   const definition = declared.definition
+  const { auth, level, offered } = consentAtLevel({ definition, auth: declared.auth }, asked.level)
   const { application, organisation } = await applicationOfConsent(where, { connector: name, origin }, declared, started)
   // Un connecteur privé ne révoque jamais : il n'a pas d'empreinte, quoi que dise sa définition.
   const revoke = origin === null ? auth.revoke : null
@@ -129,6 +136,8 @@ async function declaredConsent(where: ConnectWhere, name: string, access: string
     },
     settings: {},
     single: false,
+    level,
+    offered,
     ask: accessAsk(declared),
     keep: (sql) => keepDeclaredConnector(sql, name, scope),
   }
@@ -138,9 +147,10 @@ async function declaredConsent(where: ConnectWhere, name: string, access: string
  * Ce qui se consent sous ce nom de connecteur : l'API de l'hôte de l'organisation (`HOST_CONSENT_CONNECTOR`, sans accès),
  * ou un accès à consentement déclaré.
  */
-async function consentAccessOf(where: ConnectWhere, name: string, access: string | undefined, started: StartedWith | null = null): Promise<ConsentAccess> {
-  if (name !== HOST_CONSENT_CONNECTOR) return declaredConsent(where, name, access, started)
-  if (access !== undefined) throw new PlatformError("invalid_arguments", `Connector ${name} has a single access: do not name one.`)
+async function consentAccessOf(where: ConnectWhere, name: string, asked: Asked, started: StartedWith | null = null): Promise<ConsentAccess> {
+  if (name !== HOST_CONSENT_CONNECTOR) return declaredConsent(where, name, asked, started)
+  if (asked.access !== undefined) throw new PlatformError("invalid_arguments", `Connector ${name} has a single access: do not name one.`)
+  if (asked.level !== undefined) throw new PlatformError("invalid_arguments", `Connector ${name} has no access levels: do not name one.`, { reason: "access_level" })
   return hostConsentAccess(where.db, where.identity)
 }
 
@@ -176,10 +186,10 @@ export async function beginConsent(
       await connector.keep(sql)
       const agreement = connector.ask && acceptance ? await agreementIn(sql, identity, connector.ask, acceptance) : null
       await sql`
-        insert into platform.connector_consents (state_hash, org_id, user_id, connector, access, return_to, origin, secret_origin, client_id, application_id, address, terms_agreement_id, expires_at)
+        insert into platform.connector_consents (state_hash, org_id, user_id, connector, access, return_to, origin, secret_origin, client_id, application_id, address, access_level, terms_agreement_id, expires_at)
         values (${stateHash(state)}, ${identity.org.id}, ${identity.user.id}, ${connector.connector}, ${connector.name}, ${returnTo}, ${retained},
                 ${connector.origin}, ${connector.origin === null && connector.organisation === null ? null : connector.application.clientId},
-                ${connector.organisation?.id ?? null}, ${(connector.organisation && connector.application.address) ?? null}, ${agreement?.id ?? null},
+                ${connector.organisation?.id ?? null}, ${(connector.organisation && connector.application.address) ?? null}, ${connector.level}, ${agreement?.id ?? null},
                 now() + make_interval(mins => ${CONSENT_TTL_MINUTES}))`
     }, "server")
     .catch((error) => {
@@ -192,13 +202,13 @@ export async function beginConsent(
 /**
  * Démarre le consentement de la personne connectée à un connecteur `oauth2_user`, ou à l'accès `oauth2_user` que la
  * saisie nomme d'un connecteur à plusieurs accès (`access`, gardé avec la demande), et rend l'adresse d'autorisation du
- * tiers, où l'envoyer : scopes de la description (ceux du niveau `full` pour un connecteur à niveaux d'accès, que le
- * paquet n'applique pas encore), `state` à usage unique, preuve PKCE (S256), adresse de retour du paquet à l'adresse
+ * tiers, où l'envoyer : scopes de la description (pour un connecteur à niveaux d'accès, ceux du niveau `level` que la
+ * personne a choisi, `full` à défaut, que la demande retient), `state` à usage unique, preuve PKCE (S256), adresse de retour du paquet à l'adresse
  * de l'organisation (`connectorConsentRedirectUri`) ; `linkOrigin`, l'origine de confiance de l'organisation
  * que la demande retient pour le retour commun (`beginConsent`). `return_to` : l'écran de l'hôte où revenir ensuite
  * (l'écran Connecteurs par défaut). Les demandes échues de l'organisation sont purgées au passage. Le connecteur
  * `host_api` consent à l'API de l'hôte de l'organisation (`host-api/consent-access.ts`). Refus : saisie invalide,
- * connecteur ou accès sans consentement, accès absent, inconnu ou de trop, organisation sans API d'hôte
+ * connecteur ou accès sans consentement, accès ou niveau d'accès inconnu ou de trop, niveau non dit alors que la personne a un compte restreint (`requireNamedLevel`), organisation sans API d'hôte
  * (`invalid_arguments`), application OAuth absente, ou à ressaisir pour un connecteur privé (`not_enabled`), connecteur bloqué par un administrateur
  * (`not_enabled`, `closed`) : ouvert par défaut, il ne se connecte plus une fois bloqué ; texte de l'hôte non accepté dans sa
  * version courante (`forbidden`, `terms_required`, avec l'adresse de la page), avant toute demande posée.
@@ -206,15 +216,16 @@ export async function beginConsent(
 export async function startConnectorConsent(db: PlatformDb, identity: Identity, input: unknown, options: { origin: string; linkOrigin?: string }): Promise<{ url: string }> {
   const parsed = connectorConsentSchema.safeParse(input)
   if (!parsed.success) throw invalidInput(parsed.error)
-  const connector = await consentAccessOf({ db, identity, origin: options.linkOrigin ?? options.origin }, parsed.data.connector, parsed.data.access)
+  const connector = await consentAccessOf({ db, identity, origin: options.linkOrigin ?? options.origin }, parsed.data.connector, { access: parsed.data.access, level: parsed.data.level })
   await requireUsableConnector(db, identity, parsed.data.connector)
+  if (parsed.data.level === undefined) await requireNamedLevel(db, identity, { connector: connector.connector, access: connector.name, label: connector.definition.label, offered: connector.offered })
   const page = { origin: options.linkOrigin ?? options.origin, space: { kind: "user" as const }, access: connector.name }
   const acceptance = connector.ask && (await requireAgreement({ db, identity }, connector.ask, parsed.data.terms, page))
   return { url: await beginConsent(db, identity, connector, { returnTo: parsed.data.return_to ?? null, origin: options.origin, linkOrigin: options.linkOrigin, acceptance }) }
 }
 
-/** Une demande de consentement retrouvée et consommée : son connecteur, son accès, l'écran où revenir, et ce que son départ a retenu. */
-type PendingConsent = { connector: string; access: string | null; returnTo: string; started: StartedWith; agreementId: string | null }
+/** Une demande de consentement retrouvée et consommée : son connecteur, son accès, son niveau d'accès, l'écran où revenir, et ce que son départ a retenu. */
+type PendingConsent = { connector: string; access: string | null; level: string | null; returnTo: string; started: StartedWith; agreementId: string | null }
 
 /** Le refus d'un retour sans demande en cours à son `state` : inconnu, déjà servi, échu, ou d'une autre personne. */
 const unknownConsent = () => new PlatformError("invalid_arguments", "This connection request is unknown, already used or expired. Connect the account again.")
@@ -227,17 +238,17 @@ const unknownConsent = () => new PlatformError("invalid_arguments", "This connec
 async function consumePending(db: PlatformDb, identity: Identity, state: string | undefined): Promise<PendingConsent | null> {
   if (!state) return null
   const rows = await db
-    .tx((sql) => sql<{ connector: string; access: string | null; return_to: string | null; secret_origin: string | null; client_id: string | null; application_id: string | null; address: string | null; terms_agreement_id: string | null }[]>`
+    .tx((sql) => sql<{ connector: string; access: string | null; return_to: string | null; secret_origin: string | null; client_id: string | null; application_id: string | null; address: string | null; access_level: string | null; terms_agreement_id: string | null }[]>`
       delete from platform.connector_consents
        where state_hash = ${stateHash(state)} and org_id = ${identity.org.id} and user_id = ${identity.user.id} and expires_at > now()
-      returning connector, access, return_to, secret_origin, client_id, application_id, address, terms_agreement_id`, "server")
+      returning connector, access, return_to, secret_origin, client_id, application_id, address, access_level, terms_agreement_id`, "server")
     .catch((error) => {
       throw fromDatabaseError(error, "completeConnectorConsent: connector_consents")
     })
   const [row] = rows
   if (!row) return null
   const started = { origin: row.secret_origin, clientId: row.client_id, applicationId: row.application_id, address: row.address }
-  return { connector: row.connector, access: row.access, returnTo: row.return_to ?? CONSENT_DEFAULT_RETURN, started, agreementId: row.terms_agreement_id }
+  return { connector: row.connector, access: row.access, level: row.access_level, returnTo: row.return_to ?? CONSENT_DEFAULT_RETURN, started, agreementId: row.terms_agreement_id }
 }
 
 /**
@@ -255,7 +266,7 @@ async function consumePending(db: PlatformDb, identity: Identity, state: string 
  * compte désactivé ou retiré entre sa lecture et l'écriture : `conflict`, rien n'est rangé. Le même libellé sur un compte d'un autre accès est pris
  * (`conflict`) : un compte ne change jamais d'accès. Une reconnexion par une autre application révoque l'ancienne
  * autorisation si ce compte était le dernier à y tenir (`pending-revocations.ts`). Jetons chiffrés : le jeton de rafraîchissement dans le secret du
- * compte, le jeton d'accès et son échéance à part, les droits accordés en clair, et pour un compte `single` ses réglages et
+ * compte, le jeton d'accès et son échéance à part, les droits accordés en clair, le niveau d'accès demandé (qui borne les appels quels que soient ces droits), et pour un compte `single` ses réglages et
  * son libellé ; pour un connecteur privé, la liaison à laquelle le code vient d'être échangé (`secret_origin`), hors de
  * laquelle ces jetons ne partent plus, et l'application de l'organisation qui
  * l'a obtenu, par laquelle seule il se renouvelle et se révoque (`application_id`) ; écrits sous le rôle du serveur, seul à pouvoir les écrire.
@@ -316,7 +327,7 @@ async function keepConsent(
            set secret_ciphertext = ${encryptCredential(id, fields)}, secret_fields = ${Object.keys(fields)}::text[], secret_updated_at = now(),
                secret_origin = ${connector.origin}, provider_grant = ${grant}, application_id = ${connector.organisation?.id ?? null},
                token_ciphertext = ${encryptToken(id, tokens.accessToken)}, token_expires_at = ${tokens.expiresAt}, token_obtained_at = now(),
-               granted_scopes = ${scopes}::text[], settings = case when ${connector.single} then ${sql.json(connector.settings)} else settings end,
+               granted_scopes = ${scopes}::text[], access_level = ${connector.level}, settings = case when ${connector.single} then ${sql.json(connector.settings)} else settings end,
                label = case when ${connector.single} then ${label} else label end, status = 'active', status_reason = null
          where id = ${id} and (${own?.status ?? null}::text is null or status = ${own?.status ?? null}::text)
          returning id`
@@ -393,7 +404,7 @@ export async function completeConnectorConsent(
     }
     // Sans ce que son départ a retenu, rien ne dirait qu'un connecteur privé ou son application a changé depuis : refus.
     if (options.privateKey !== null && pending.started.origin === null) throw unknownConsent()
-    const connector = await consentAccessOf({ db, identity, origin: options.origin }, pending.connector, pending.access ?? undefined, pending.started)
+    const connector = await consentAccessOf({ db, identity, origin: options.origin }, pending.connector, { access: pending.access ?? undefined, level: pending.level ?? undefined }, pending.started)
     // Un connecteur bloqué entre le départ et le retour : refusé avant d'échanger le code (`closed`).
     await requireUsableConnector(db, identity, pending.connector)
     const label = connector.definition.label

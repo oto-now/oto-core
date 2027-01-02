@@ -17,6 +17,7 @@ import { cut } from "../journal"
 import { connectorAccounts, levelName, markWords, type ConnectorAccount, type LevelName } from "./accounts"
 import { activableConnectors, loadActiveConnectors } from "./activations"
 import { isKeylessConnector } from "./keyless"
+import { FULL_LEVEL } from "./levels"
 import { modeLabel } from "./modes"
 import { isPersonalConnector } from "./consent-accounts"
 import { hostKeyedAccounts } from "./host-fields"
@@ -32,6 +33,8 @@ export type NeedOutcome =
   | { kind: "no_account"; team: TeamRef | null }
   | { kind: "read_only"; team: TeamRef | null; labels: string[] }
   | { kind: "several_accounts"; team: TeamRef | null; labels: string[] }
+  /** Le compte de la personne est connecté à un niveau d'accès qui ne couvre pas ce besoin. */
+  | { kind: "outside_level"; team: TeamRef | null; label: string; level: string }
   /** Connecteur à consentement : la personne n'a pas de compte actif à elle ; elle connecte le sien. */
   | { kind: "to_connect"; team: TeamRef | null }
 
@@ -56,6 +59,8 @@ function needOutcome(fn: CatalogFunction, accounts: readonly ConnectorAccount[],
     // Comptes visibles mais sous le niveau exigé : le remède est un accès, pas un compte de plus (N39).
     case "below_level":
       return { kind: "read_only", team, labels: choice.accounts.map((account) => account.label) }
+    case "outside_level":
+      return { kind: "outside_level", team, label: choice.account.label, level: choice.account.accessLevel ?? "" }
     case "connect_needed":
       return { kind: "to_connect", team }
     case "none":
@@ -65,6 +70,7 @@ function needOutcome(fn: CatalogFunction, accounts: readonly ConnectorAccount[],
     case "ambiguous_named":
     case "named_below_level":
     case "named_unavailable":
+    case "named_outside_level":
     case "named_owner_left":
       console.error(`[platform] context: a named account refusal (${choice.kind}) without a named account`)
       throw new PlatformError("internal", "Internal error.")
@@ -88,8 +94,12 @@ export function connectorOutlook(input: {
 }): ConnectorOutlook {
   const outlook: ConnectorOutlook = { connector: input.connector }
   for (const need of NEEDS) {
-    const fn = input.functions.find((candidate) => (candidate.class === "read") === (need === "read"))
-    if (fn) outlook[need] = needOutcome(fn, input.accounts, input.team, { id: input.caller, personal: input.personal === true })
+    const fns = input.functions.filter((candidate) => (candidate.class === "read") === (need === "read"))
+    const outcomeOf = (fn: CatalogFunction) => needOutcome(fn, input.accounts, input.team, { id: input.caller, personal: input.personal === true })
+    // Un niveau d'accès ne couvre pas toutes les fonctions d'un besoin : une seule couverte suffit à le servir.
+    const first = fns.length > 0 ? outcomeOf(fns[0]) : undefined
+    const served = first?.kind === "outside_level" ? fns.slice(1).map(outcomeOf).find((outcome) => outcome.kind !== "outside_level") : undefined
+    if (first) outlook[need] = served ?? first
   }
   return outlook
 }
@@ -116,6 +126,8 @@ function wholeLine(outcome: NeedOutcome): string {
       return `no account you can use${outcome.team ? ` (${teamWords(outcome.team)})` : ""}: calls will be refused until you are given write access; you can only read ${labelList(outcome.labels)}.`
     case "several_accounts":
       return `${outcome.team ? `${teamWords(outcome.team)}, several accounts` : "several organisation accounts"}; ask the user which one and pass account in the call: ${labelList(outcome.labels)}.`
+    case "outside_level":
+      return `account « ${cut(outcome.label, MAX_LABEL_CHARS)} » is connected at the access level « ${outcome.level} »: calls will be refused until the user connects it again at a wider level.`
     case "to_connect":
       return "no account of yours: calls will be refused until the user connects their own account (Connect my account)."
   }
@@ -132,6 +144,8 @@ function needPart(need: Need, outcome: NeedOutcome): string {
       return `${need}: read access only${outcome.team ? ` (${teamWords(outcome.team)})` : ""}`
     case "several_accounts":
       return `${need}: several accounts (${labelList(outcome.labels)})`
+    case "outside_level":
+      return `${need}: not at the access level « ${outcome.level} » of the account`
     case "to_connect":
       return `${need}: no account of yours`
   }
@@ -189,7 +203,7 @@ function sharedLines(shared: readonly { connector: string; accounts: readonly Co
     const named = accounts.flatMap((account) => {
       const owner = owners.get(account.owner.userId ?? "")
       if (owner === undefined) console.error(`[platform] context: no directory name for the owner of shared account ${account.id}`)
-      return owner === undefined ? [] : [`« ${cut(account.label, MAX_LABEL_CHARS)} » (owner ${cut(owner, MAX_LABEL_CHARS)}, ${modeLabel(account.mode)}, ${levelName(account.level)}${account.mark ? `, marked: ${markWords(account.mark)}` : ""})`]
+      return owner === undefined ? [] : [`« ${cut(account.label, MAX_LABEL_CHARS)} » (owner ${cut(owner, MAX_LABEL_CHARS)}, ${modeLabel(account.mode)}, ${levelName(account.level)}${account.accessLevel && account.accessLevel !== FULL_LEVEL ? `, connected at « ${account.accessLevel} »` : ""}${account.mark ? `, marked: ${markWords(account.mark)}` : ""})`]
     })
     return named.length === 0 ? [] : [cut(`${connector}: ${named.join(", ")}`, MAX_LINE_CHARS)]
   })

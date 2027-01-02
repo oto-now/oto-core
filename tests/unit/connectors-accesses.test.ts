@@ -176,6 +176,7 @@ describe("a connector with several accesses: owners, forms and the access of an 
         label: "Crm",
         access: { name: SIGN_IN, label: "Sign-in of a person" },
         consent: true,
+        levels: ["read", "full"],
         ownerKinds: ["user"],
         probe: { available: true, balance: false },
         fields: [],

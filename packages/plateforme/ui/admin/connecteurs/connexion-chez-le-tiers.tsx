@@ -10,6 +10,7 @@ import { Button } from "../../ds/react/primitives"
 import type { SujetsDeRegle } from "../../equipes/types"
 import { nomDuCandidat } from "../../noeud/champ-d-ajout-d-acces"
 import type { OutilAAjouter } from "./catalogue-des-connecteurs"
+import { ChoixDuNiveau } from "./choix-du-niveau"
 import { ConnexionParConsentement } from "./connexion-par-consentement"
 import { FonctionsDuConnecteur } from "./fonctions-du-connecteur"
 import { actionsParClasse, JAMAIS_PARTAGE, nomDe } from "./libelles-des-partages"
@@ -42,6 +43,8 @@ type ConnexionChezLeTiersProps = {
 export function ConnexionChezLeTiers({ outil, ici, sujets, moi, administre, annuler, signalerLEnvoi, monSiege }: ConnexionChezLeTiersProps) {
   const [partage, setPartage] = useState<PartageDeLAjout>(SANS_PARTAGE)
   const [question, setQuestion] = useState<Accord | null>(null)
+  const niveaux = outil.formulaire?.levels
+  const [niveau, setNiveau] = useState("full")
   const partageChoisi = partage.general !== null || partage.regles.length > 0
 
   /** Avant de partir : l'accord du premier partage, puis le partage gardé pour le retour ; sans partage, on part. */
@@ -90,6 +93,7 @@ export function ConnexionChezLeTiers({ outil, ici, sujets, moi, administre, annu
         />
       )}
       {partageChoisi && !stockageDisponible() && <p className="oto-caption">Ce navigateur ne gardera pas ce partage pendant la connexion : vous le poserez au retour, dans le détail.</p>}
+      {niveaux && <ChoixDuNiveau niveaux={niveaux} choisi={niveau} choisir={setNiveau} />}
       <FonctionsDuConnecteur titre="Ce que votre assistant IA pourra faire" fonctions={outil.fonctions} />
       <p className="oto-caption min-w-0">{`Vous autorisez chez ${outil.libelle}, puis vous revenez ici. Le connecteur reste à vous, à votre nom.`}</p>
       <PiedDeLaFiche>
@@ -100,6 +104,7 @@ export function ConnexionChezLeTiers({ outil, ici, sujets, moi, administre, annu
           ressource={outil.facon === "branchement" ? "hosted-link" : "connector-consent"}
           connecteur={outil.connecteur}
           acces={outil.acces?.nom}
+          niveau={niveaux ? niveau : undefined}
           libelle={outil.facon === "branchement" ? `Relier mon compte ${outil.libelle}` : `Connecter mon compte ${outil.libelle}`}
           retour={ici}
           avantDePartir={avantDePartir}

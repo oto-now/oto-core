@@ -99,7 +99,7 @@ export function libelleDuConnecteur(connecteur: string, formulaires: readonly Co
 /** Le geste d'une ligne : un lien vers le détail, où se saisit la clé, ou la connexion chez le tiers. */
 type GesteDeLigne =
   | { genre: "detail"; libelle: string }
-  | { genre: "connexion"; libelle: string; ressource: "connector-consent" | "hosted-link"; connecteur: string; acces?: string }
+  | { genre: "connexion"; libelle: string; ressource: "connector-consent" | "hosted-link"; connecteur: string; acces?: string; niveau?: string }
 
 /** Une ligne de la liste, ses textes et ses adresses calculés par l'écran. */
 export type LigneDeConnecteur = {
@@ -132,12 +132,24 @@ function precisionDe(etat: EtatDuCompte, compte: AccountView): string | null {
   return compte.termsPending ? [precision, TEXTE_A_ACCEPTER].filter(Boolean).join(" ") : precision
 }
 
+/**
+ * Le niveau d'accès que redemande la reconnexion d'un compte : celui qu'il garde ; `undefined` pour un outil sans choix de
+ * niveau ; `null` quand l'outil ne propose plus le sien : la personne en choisit un autre dans le détail.
+ */
+export function niveauARedemander(compte: AccountView, formulaire: ConnectorAccountForm | undefined): string | null | undefined {
+  if (!formulaire?.levels) return undefined
+  const garde = compte.accessLevel ?? "full"
+  return formulaire.levels.includes(garde) ? garde : null
+}
+
 function gesteDe(etat: EtatDuCompte, compte: AccountView, formulaire: ConnectorAccountForm | undefined): GesteDeLigne | null {
   if (!etat.geste) return null
   const libelle = LIBELLES_DES_GESTES[etat.geste]
   if (etat.geste === "saisir" || etat.geste === "remplacer") return { genre: "detail", libelle }
+  const niveau = niveauARedemander(compte, formulaire)
+  if (niveau === null) return { genre: "detail", libelle }
   const ressource = connexionDe(formulaire) === "branchement" ? "hosted-link" : "connector-consent"
-  return { genre: "connexion", libelle, ressource, connecteur: compte.connector, ...(compte.access !== undefined ? { acces: compte.access } : {}) }
+  return { genre: "connexion", libelle, ressource, connecteur: compte.connector, ...(compte.access !== undefined ? { acces: compte.access } : {}), ...(niveau !== undefined ? { niveau } : {}) }
 }
 
 /** À qui est le compte et, dessous, ce que la personne y peut. */

@@ -74,6 +74,8 @@ export type ConnectorAccount = AccountSummary & {
   outdated?: Outdated | null
   mark?: AccountMark | null
   level: AccountLevel
+  /** Le niveau d'accès choisi au consentement (`accounts.access_level`), sans rapport avec `level`, ce que la personne peut du compte. */
+  accessLevel?: string | null
   ownerLeft?: boolean
 }
 
@@ -167,6 +169,7 @@ export async function connectorAccounts(db: PlatformDb, identity: Identity, conn
         ...effectiveStatus(row, served),
         mark: markOf(row.mark),
         level: levels.get(row.id) ?? ACCOUNT_LEVELS.none,
+        accessLevel: row.access_level,
         ownerLeft: row.owner_left,
       }))
       // Niveau 0 : un compte que la personne ne voit pas n'est ni servi, ni retenu, ni nommé (H83).
@@ -317,6 +320,7 @@ export function accountView(row: AccountRow, level: AccountLevel, names: Readonl
     label: row.label,
     connector: row.connector,
     ...accessOf(row),
+    ...(row.access_level === null ? {} : { accessLevel: row.access_level }),
     owner: ownerView(accountOwner(row).kind, row, names),
     mode: accountMode(row.mode),
     status: accountStatus(row.status),

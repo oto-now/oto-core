@@ -155,8 +155,8 @@ export type AccountMarker = {
  * Le compte d'un appel : ses champs déchiffrés, ceux de l'hôte (`holder: host`) compris, ses réglages, son jeton ; son
  * consentement pour `oauth2_user` ; l'identifiant du compte chez le tiers (`linkedId`, `accounts.linked_id`) pour un
  * connecteur à `accountIdentity` ; sa marque (`mark`), absente seulement pour l'identité lue au consentement, avant
- * que le compte existe ; son niveau d'accès (`accessLevel`), pour un compte de service à niveaux, absent tant que l'hôte
- * n'en garde pas par compte : le niveau par défaut de la description s'applique (`levels.ts`).
+ * que le compte existe ; son niveau d'accès (`accessLevel`, `levels.ts`) : pour `oauth2_user`, celui que sa personne a choisi ;
+ * absent pour un compte de service, dont le niveau par défaut de la description s'applique.
  */
 export type AccountCredential = {
   /** Remplacés par un échange qui rend un jeton de rafraîchissement neuf, une fois celui-ci rangé (`exchangeToken`). */

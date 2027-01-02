@@ -9,7 +9,7 @@ import { boundedList, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import { levelName, type ConnectorAccount } from "./accounts"
 import { planConnection, refusalFromPlan, type ConnectionPlan } from "./connect-link"
-import { consentRefusal, noLongerServes } from "./consent-accounts"
+import { consentRefusal, noLongerServes, outsideLevelRefusal } from "./consent-accounts"
 import { modeLabel } from "./modes"
 import type { AccountRefusal, FunctionTraits } from "./resolution"
 
@@ -126,6 +126,10 @@ export function accountRefusal(refusal: AccountRefusal, fn: FunctionTraits, word
           ? `Account « ${refusal.account.label} » is in error. Ask ${words.ask} to fix it, or name another account.`
           : `Account « ${refusal.account.label} » is disabled. Ask ${words.ask} to enable it, or name another account.`,
       )
+    case "named_outside_level":
+      return outsideLevelRefusal(connectionOf(words), words.orgName, refusal.account, { owner: words.owners?.get(refusal.account.owner.userId ?? "") })
+    case "outside_level":
+      return outsideLevelRefusal(connectionOf(words), words.orgName, refusal.account, { shared: sharedMention(refusal.shared, words) })
     case "ambiguous_step": {
       const personal = refusal.accounts.every((account) => account.owner.kind === "user")
       const whose = refusal.team ? `of team ${refusal.team.name}` : personal ? "of yours" : "of the organisation"
@@ -178,15 +182,18 @@ export async function refusalWords(db: PlatformDb, identity: Identity, refusal: 
       : refusal.kind === "below_level"
         ? refusal.accounts
         : []
-  const personal = "shared" in refusal ? refusal.shared : []
+  const narrow = refusal.kind === "named_outside_level" || refusal.kind === "outside_level"
+  // Le compte nommé d'une autre personne : elle seule le reconnecte, le refus la nomme.
+  const lender = refusal.kind === "named_outside_level" && refusal.account.owner.userId !== identity.user.id ? [refusal.account] : []
+  const personal = "shared" in refusal ? refusal.shared : lender
   const owners = [...new Map(accounts.map((account) => [JSON.stringify([account.owner.kind, account.owner.teamId, account.owner.userId]), account.owner])).values()]
   const needsDirectory = refusal.kind === "none" || personal.length > 0
   const outdated = refusal.kind === "named_unavailable" && refusal.account.outdated != null && refusal.account.status === "error"
-  const missing = refusal.kind === "none" || refusal.kind === "connect_needed" || outdated
+  const missing = refusal.kind === "none" || refusal.kind === "connect_needed" || outdated || narrow
   const [asks, directory, connect] = await Promise.all([
     Promise.all(owners.map((owner) => describeOwner(db, identity, owner))),
     needsDirectory ? memberDirectory(db, identity.org.id) : Promise.resolve([]),
-    missing ? planConnection({ db, identity, origin: where.origin }, { connector: where.connector, access: refusal.kind === "connect_needed" ? refusal.account?.access : undefined }) : undefined,
+    missing ? planConnection({ db, identity, origin: where.origin }, { connector: where.connector, access: refusal.kind === "connect_needed" || narrow ? refusal.account?.access : undefined }) : undefined,
   ])
   return {
     orgName: identity.org.name,

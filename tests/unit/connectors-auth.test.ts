@@ -278,7 +278,7 @@ describe("oauth2_jwt_bearer with access levels", () => {
     expect(tokens.written.map((written) => written.scopes)).toEqual([[READ]])
     const error = await refusal(run("crm.rename_contact", { fields: keyOf(), settings: {}, tokens }, { contact_id: "c-42", name: "Ada" }))
     expect([error.code, error.details, send.mock.calls.length]).toEqual(["not_enabled", { refusal: "access_level_denied", level: "read" }, 2])
-    expect(error.message).toBe(`Crm: crm.rename_contact is not allowed at the access level « read » of this account; it needs a level that grants ${WRITE}.`)
+    expect(error.message).toBe("Crm: the access level « read » of this account does not allow this function. Nothing was sent.")
   })
 
   it("should serve every function at the level full of an account, signing a new assertion when the kept token carries other scopes", async () => {

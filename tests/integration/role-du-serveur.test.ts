@@ -236,6 +236,8 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "provider_org_id",
     // L'application de l'organisation qui a connecté le compte (`20261231133000`), écrite avec ses jetons.
     "application_id",
+    // Le niveau d'accès choisi au consentement (`20270102100000`), écrit avec ses jetons.
+    "access_level",
     "label",
     "description",
   ],
