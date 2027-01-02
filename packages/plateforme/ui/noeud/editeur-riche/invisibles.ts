@@ -1,7 +1,7 @@
 // Ce qu'un collage venu d'ailleurs ne garde pas : les caractères qu'un écran ne montre pas et qu'un assistant lit quand
 // même (espace de largeur nulle, sens d'écriture forcé, étiquettes Unicode). La liaison des emojis et des écritures
 // liées (U+200C, U+200D) reste, comme les étiquettes d'un drapeau de région, après son drapeau noir.
-import { Fragment, Slice, type Node as Noeud } from "@tiptap/pm/model"
+import { Fragment, Slice, type Mark, type Node as Noeud } from "@tiptap/pm/model"
 
 // Les seuls drapeaux de région reconnus (Angleterre, Écosse, pays de Galles) : toute autre suite d'étiquettes, même après
 // un drapeau noir, est retirée. Les sélecteurs de variante supplémentaires partent aussi, et une suite de sélecteurs de
@@ -20,12 +20,15 @@ export function sansInvisiblesPartout(valeur: unknown): unknown {
   return Object.fromEntries(Object.entries(valeur).map(([cle, une]) => [cle, sansInvisiblesPartout(une)]))
 }
 
+/** Les marques d'un texte, leurs attributs nettoyés : l'adresse d'un lien se lit aussi dans le markdown enregistré. */
+const marquesSans = (marques: readonly Mark[]): Mark[] => marques.map((marque) => marque.type.create(sansInvisiblesPartout(marque.attrs) as Mark["attrs"]))
+
 function fragmentSans(fragment: Fragment): Fragment {
   const noeuds: Noeud[] = []
   fragment.forEach((noeud) => {
-    if (!noeud.isText) return void noeuds.push(noeud.type.create(sansInvisiblesPartout(noeud.attrs) as Noeud["attrs"], fragmentSans(noeud.content), noeud.marks))
+    if (!noeud.isText) return void noeuds.push(noeud.type.create(sansInvisiblesPartout(noeud.attrs) as Noeud["attrs"], fragmentSans(noeud.content), marquesSans(noeud.marks)))
     const texte = sansInvisibles(noeud.text ?? "")
-    if (texte !== "") noeuds.push(noeud.type.schema.text(texte, noeud.marks))
+    if (texte !== "") noeuds.push(noeud.type.schema.text(texte, marquesSans(noeud.marks)))
   })
   return Fragment.from(noeuds)
 }

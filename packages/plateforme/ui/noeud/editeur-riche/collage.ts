@@ -2,10 +2,10 @@
 // markdown d'oto, bloc par bloc, comme on l'écrirait au clavier. Une ligne blanche sépare deux blocs ; `# `, `## ` et
 // `### ` (et au-delà) font un titre, comme les préfixes tapés (`PREFIXES` de `editeur/modele.ts`) ; des lignes `- `,
 // `* ` ou `1. ` une liste, deux espaces par niveau ; des lignes `- [ ] ` ou `- [x] ` une liste à cocher ; des lignes `> `
-// une citation ; une clôture de trois accents graves un bloc de code. Le texte de chaque bloc se lit par `lecture.ts`,
+// une citation (`> [!INFO]` en tête : son ton) ; une clôture de trois accents graves un bloc de code. Le texte de chaque bloc se lit par `lecture.ts`,
 // le seul lecteur du markdown en ligne. Un HTML collé, lui, se lit par le schéma (`schema.ts`, `parseHTML`).
 import { Fragment, Slice, type Schema } from "@tiptap/pm/model"
-import { fenceLanguage } from "../../../schemas/blocks-words"
+import { calloutTone, fenceLanguage } from "../../../schemas/blocks-words"
 import { avecForme, type BlocEdite } from "../editeur/modele"
 import { noeudDuBloc } from "./document"
 
@@ -15,6 +15,15 @@ const LIGNE_DE_LISTE = /^(\s*)([-*+]|\d{1,9}[.)]) (.*)$/
 const LIGNE_DE_CASE = /^[-*+] \[([ xX])\] (.*)$/
 const LIGNE_DE_TITRE = /^(#{1,6}) (.*)$/
 const LIGNE_DE_CITATION = /^> ?(.*)$/
+/** La première ligne d'un encart qui a un ton (`> [!INFO]`), comme l'écrit la copie (`toneLine`). */
+const LIGNE_DE_TON = /^\[!([A-Za-z]+)\]\s*$/
+
+/** Une citation : le ton de sa première ligne en est retiré, comme le lit `parseMarkdown`. */
+function citation(lignes: readonly string[]): BlocEdite {
+  const contenu = lignes.map((ligne) => LIGNE_DE_CITATION.exec(ligne)?.[1] ?? "")
+  const ton = calloutTone(LIGNE_DE_TON.exec(contenu[0])?.[1]).toLowerCase()
+  return ton ? bloc("callout", contenu.slice(1).join("\n"), { tone: ton }) : bloc("callout", contenu.join("\n"))
+}
 
 /** Une suite de lignes d'une même forme : la liste qu'elles font, à puces ou numérotée selon la première. */
 function liste(lignes: readonly string[]): BlocEdite {
@@ -33,7 +42,7 @@ function blocDesLignes(lignes: readonly string[]): BlocEdite {
     return bloc("checklist", null, { items: lignes.map((ligne) => LIGNE_DE_CASE.exec(ligne)).map((lu) => ({ text: lu?.[2] ?? "", checked: lu?.[1] !== " " })) })
   }
   if (LIGNE_DE_LISTE.test(lignes[0]) && /^\S/.test(lignes[0]) && lignes.every((ligne) => LIGNE_DE_LISTE.test(ligne))) return liste(lignes)
-  if (lignes.every((ligne) => LIGNE_DE_CITATION.test(ligne))) return bloc("callout", lignes.map((ligne) => LIGNE_DE_CITATION.exec(ligne)?.[1] ?? "").join("\n"))
+  if (lignes.every((ligne) => LIGNE_DE_CITATION.test(ligne))) return citation(lignes)
   return bloc("paragraph", lignes.join("\n"))
 }
 
