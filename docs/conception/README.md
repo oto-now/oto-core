@@ -58,6 +58,7 @@ peut encore changer. « Validé avec JB » : repris d'au moins un ADR accepté p
 | [Connecteurs et comptes](connecteurs-et-comptes.md) | Comment un appel de fonction atteint-il un service tiers, sous quel compte et avec quel secret ? | validé avec JB le 30/09/2026 |
 | [L'application OAuth d'une organisation](application-oauth-d-une-organisation.md) | Comment une organisation se connecte-t-elle à un connecteur partagé par sa propre application OAuth, et qui le lui ouvre ? | proposé |
 | [Fonctions longues](fonctions-longues.md) | Comment une fonction de connecteur qui répond en minutes s'exécute-t-elle sans faire attendre l'assistant ? | validé avec Alexis le 22/10/2026 |
+| [Exécuter un code de lecture](code-run.md) | Comment un assistant croise-t-il plusieurs lectures en un seul appel, par un code que le serveur garde en lecture seule ? | proposé |
 | [Connexion menée par l'agent](connexion-par-l-agent.md) | Comment un assistant mène-t-il une personne au seul geste qui connecte un connecteur (consentir, coller une clé, activer) ? | proposé |
 | [Fonctions d'un hôte](fonctions-d-un-hote.md) | Comment les fonctions de l'API REST d'un hôte, décrite en OpenAPI, sont-elles servies derrière `call` ? | validé avec Alexis le 22/11/2026 |
 | [Fonctions d'un hôte : jeton et consentement](fonctions-d-un-hote-jeton.md) | Sous quel jeton de la personne une fonction d'un hôte court-elle, et comment un client tiers obtient-il le consentement ? | validé avec Alexis le 22/11/2026 |
