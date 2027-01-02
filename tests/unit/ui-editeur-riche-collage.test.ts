@@ -109,6 +109,80 @@ describe("une image ou un cadre d'un autre site", () => {
   })
 })
 
+describe("la confirmation d'un collage", () => {
+  const exterieure = { type: "image", text: null, data: { src: "https://exemple.test/a.png" } }
+  const confirmer = (vers: ReturnType<typeof monter>) => vers.proposer.mock.calls[0][2]()
+  const types = (vers: ReturnType<typeof monter>) => vers.lire().map(({ type }) => type)
+  const derniers = [
+    { type: "image", text: null, data: { file_id: "f1" } },
+    { type: "divider", text: null, data: {} },
+    { type: "simple_table", text: null, data: { columns: ["a"], rows: [["b"]] } },
+    { type: "checklist", text: null, data: { items: [{ text: "Fait", checked: true }] } },
+    { type: "code", text: "x", data: {} },
+    { type: "paragraph", text: "Suite", data: {} },
+  ]
+
+  it.each(derniers)("garde le bloc $type que le même collage vient de poser", (dernier) => {
+    const vers = monter([texte("a", "")])
+    collerDesBlocs(vers, [dernier, exterieure])
+    confirmer(vers)
+    expect(types(vers).filter((type) => type !== "paragraph" || dernier.type === "paragraph")).toEqual([dernier.type, "image"])
+  })
+
+  it("ne remplace pas ce qui a été sélectionné entre-temps", () => {
+    const vers = monter([texte("a", "Début")])
+    collerDesBlocs(vers, [exterieure])
+    vers.editeur.commands.selectAll()
+    confirmer(vers)
+    expect(vers.lire().map(({ type, text }) => [type, text])).toEqual([["paragraph", "Début"], ["image", null]])
+  })
+
+  it("dit aussi les blocs non collés", () => {
+    const vers = monter([texte("a", "")])
+    collerDesBlocs(vers, [exterieure, { type: "image", text: null, data: { src: "http://exemple.test/a.png" } }])
+    expect(vers.proposer).toHaveBeenCalledWith(`${EDITEUR_RICHE.exterieursRetenus(1)} ${EDITEUR_RICHE.blocsNonColles(1)}`, EDITEUR_RICHE.collerQuandMeme, expect.any(Function))
+    expect(vers.annoncer).not.toHaveBeenCalled()
+  })
+})
+
+describe("l'adresse d'une image collée", () => {
+  const image = (data: Record<string, unknown>) => ({ type: "image", text: null, data })
+  const refusees = ["http://exemple.test/a.png", "data:image/png;base64,AAAA", "/images/a.png", "", "https://exemple.test/a b.png", 'https://exemple.test/a".png', "https://exemple.test/a'.png", "https://exemple.test/<a>.png", "https://exemple.test/a(1).png", "https://exemple.test/a).png"]
+
+  it.each(refusees)("%s est écartée, comptée dans les blocs non collés", (src) => {
+    const vers = monter([texte("a", "Début")])
+    expect(collerDesBlocs(vers, [image({ src })])).toBe(true)
+    expect(vers.lire()).toEqual([texte("a", "Début")])
+    expect(vers.proposer).not.toHaveBeenCalled()
+    expect(vers.annoncer).toHaveBeenCalledWith(EDITEUR_RICHE.blocsNonColles(1))
+  })
+
+  it("sans adresse ni fichier, est écartée", () => {
+    const vers = monter([texte("a", "")])
+    collerDesBlocs(vers, [image({ alt: "Plan" }), image({ src: 12 })])
+    expect(vers.annoncer).toHaveBeenCalledWith(EDITEUR_RICHE.blocsNonColles(2))
+  })
+
+  it("d'un fichier joint, ou en https avec des paramètres, est gardée", () => {
+    const vers = monter([texte("a", "")])
+    collerDesBlocs(vers, [image({ file_id: "f1" }), image({ src: "https://exemple.test/a%28.png?l=2&h=3#b" })])
+    expect(vers.lire().map(({ type }) => type)).toEqual(["image"])
+    expect(vers.proposer).toHaveBeenCalledWith(EDITEUR_RICHE.exterieursRetenus(1), EDITEUR_RICHE.collerQuandMeme, expect.any(Function))
+    expect(vers.annoncer).not.toHaveBeenCalled()
+  })
+
+  it("déjà dans la page, revient telle quelle quand on la recopie dans la même vue", () => {
+    const ancienne: BlocEdite = { id: "i", ref: "i", revision: 1, type: "image", text: null, data: { src: "https://exemple.test/a(1).png" }, key: null }
+    const vue = monter([texte("a", "Un"), ancienne, texte("b", "Deux")])
+    const evenement = presse()
+    vue.editeur.commands.setTextSelection({ from: 1, to: vue.editeur.state.doc.content.size - 1 })
+    copierLeMorceau(vue.editeur.view, evenement, true, vue.annoncer)
+    coller(vue.editeur.view, evenement, false, vue.gestes)
+    expect(vue.lire().find((bloc) => bloc.type === "image")?.data).toEqual(ancienne.data)
+    expect(vue.annoncer).not.toHaveBeenCalled()
+  })
+})
+
 describe("les caractères invisibles d'un collage", () => {
   const cache = "a\u200Bb\u202Ec\u{E0041}d"
 
@@ -182,5 +256,17 @@ describe("un HTML ou un texte collé", () => {
     }
     expect([langage("sql"), langage("call"), langage("Embed")]).toEqual([{ language: "sql" }, {}, {}])
     expect(blocsDuTexteColle("```sql\nx\n```\n\n```reference\nx\n```").map((bloc) => bloc.data)).toEqual([{ language: "sql" }, {}])
+  })
+})
+
+describe("le markdown et les liens d'un collage sans blocs d'oto", () => {
+  it("relit le ton d'un encart, comme l'écrit la copie", () => {
+    expect(blocsDuTexteColle("> [!INFO]\n> Attention").map(({ type, text, data }) => ({ type, text, data }))).toEqual([{ type: "callout", text: "Attention", data: { tone: "info" } }])
+  })
+
+  it("retire les caractères invisibles de l'adresse d'un lien", () => {
+    const vers = monter([texte("a", "")])
+    vers.editeur.view.pasteHTML('<p><a href="https://exemple.org/a&#8203;b&#917569;">lien</a></p>')
+    expect(vers.lire()[0].text).toBe("[lien](https://exemple.org/ab)")
   })
 })
