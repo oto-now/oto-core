@@ -37,6 +37,7 @@ export const REFUS_FAUTE_D_ACCORD: MessagesDuGeste = {
 /** Ce que la saisie d'une clé dit de ses refus : l'accord manquant, et un réglage que le service devait donner avec elle. */
 export const REFUS_DE_LA_CLE: MessagesDuGeste = {
   ...REFUS_FAUTE_D_ACCORD,
+  key_for_new_address: "L'adresse du service change : saisissez aussi la clé de nouveau, tous ses champs. Rien n'a été enregistré.",
   setting_key_refused: "Le service a refusé cette clé. Rien n'a été enregistré.",
   setting_unavailable: "Le service n'a pas pu vérifier cette clé. Rien n'a été enregistré. Réessayez plus tard.",
   setting_unreadable: "Le service n'a pas dit à quelle société cette clé appartient. Rien n'a été enregistré.",
