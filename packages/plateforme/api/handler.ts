@@ -59,7 +59,7 @@ import {
   unsharedAccountsRoute,
 } from "./admin/accounts"
 import { accountDisconnectionRoute, authorizationWithdrawalRoute } from "./admin/account-disconnection"
-import { activationRoute, connectorApplicationRemovalRoute, connectorApplicationRoute, connectorProbeRoute, orgApplicationRemovalRoute, orgApplicationRoute, connectorSeatAssignmentRoute, connectorSeatRemovalRoute, connectorSeatsRoute, deactivationRoute } from "./admin/connectors"
+import { activationRoute, connectorApplicationRemovalRoute, connectorApplicationRoute, connectorProbeRoute, orgApplicationRemovalRoute, orgApplicationRoute, providerOrganizationRemovalRoute, connectorSeatAssignmentRoute, connectorSeatRemovalRoute, connectorSeatsRoute, deactivationRoute } from "./admin/connectors"
 import { flagRoute } from "./admin/flags"
 import { openEntryRoute, orgRoute } from "./admin/org"
 import {
@@ -164,7 +164,7 @@ export const RESOURCES: Record<string, ResourceRoutes> = {
   // compte, pour qui le gère), `admin/flags`,
   // `admin/connector-seats/<nom>[/<personne>]` (les sièges d'un connecteur à clé de l'hôte),
   // `admin/connector-applications/<clé>` (l'application OAuth d'un connecteur privé), `admin/oauth-applications/<tiers>`
-  // (celle de l'organisation chez un tiers), `admin/private-connectors/*` (créer
+  // (celle de l'organisation chez un tiers) et son `…/organization` (l'organisation du tiers retenue), `admin/private-connectors/*` (créer
   // et versionner un connecteur privé, pour l'équipe plateforme), `admin/accounts/departed`
   // (lecture) et `DELETE admin/accounts/<id>` (les comptes personnels des membres partis), `admin/accounts/unshared`
   // (lecture : les comptes jamais partagés des autres), départagées par leurs segments fixes.
@@ -185,7 +185,7 @@ export const RESOURCES: Record<string, ResourceRoutes> = {
       privateConnectorProposalRoute, privateConnectorCheckRoute, privateConnectorSaveRoute,
       privateConnectorRestoreCheckRoute, privateConnectorRestoreRoute,
     ],
-    DELETE: [deactivationRoute, accountRuleRemovalRoute, connectorSeatRemovalRoute, connectorApplicationRemovalRoute, orgApplicationRemovalRoute, accountDeletionRoute, accountDisconnectionRoute],
+    DELETE: [deactivationRoute, accountRuleRemovalRoute, connectorSeatRemovalRoute, connectorApplicationRemovalRoute, orgApplicationRemovalRoute, providerOrganizationRemovalRoute, accountDeletionRoute, accountDisconnectionRoute],
   },
   tables: tablesRoutes,
   profile: profileRoutes,

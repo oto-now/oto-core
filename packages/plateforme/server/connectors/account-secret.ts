@@ -262,7 +262,7 @@ const APPLICATION_LOST = "application_lost"
 async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: ConsentOpening, row: SecretRow | undefined): Promise<() => Promise<AccountCredential>> {
   const { definition, held, auth } = opening
   const application = held ? await inTransaction(db, "consent: OAuth application", held.read, "server") : opening.application
-  if (typeof application === "string") throw await held?.unavailable()
+  if (typeof application === "string") throw await held?.unavailable(application)
   if (!application) throw applicationMissing(definition.label)
   const settings = auth?.kind === "user_consent" ? loginSettings(auth, application) : {}
   const { account, own } = remedy
@@ -286,14 +286,14 @@ async function consentOpener(db: PlatformDb, remedy: MarkRemedy, opening: Consen
     const store = tokenStore(db, { accountId: id, privateOrgId: held?.privateOrgId ?? null }, secret, held ? { reopen, underLock: (sql) => reread(sql, held) } : { reopen })
     const reread = async (sql: Tx, { read }: HeldApplication) => {
       const found = await read(sql)
-      if (typeof found === "string") throw new PlatformError("not_enabled", `The OAuth application of ${definition.label} is ${found}.`, { reason: APPLICATION_LOST })
-      // Une autre adresse que celle de l'ouverture : l'appel est parti pour l'ancienne, aucun jeton neuf n'y va.
-      if (found.address !== application.address) throw changedSince(`The OAuth application of ${definition.label}`, "application_changed")
+      if (typeof found === "string") throw new PlatformError("not_enabled", `The OAuth application of ${definition.label} is ${found}.`, { reason: APPLICATION_LOST, state: found })
+      // Une autre adresse, ou une autre organisation du tiers, que celle de l'ouverture : aucun jeton n'y va.
+      if (found.address !== application.address || found.organization !== application.organization) throw changedSince(`The OAuth application of ${definition.label}`, "application_changed")
       consent.application = found
     }
     // Le refus nomme les administrateurs, qu'il lit en base : une fois le verrou et sa transaction rendus.
     const lost = async (error: unknown): Promise<never> => {
-      if (held && isPlatformError(error) && error.details?.reason === APPLICATION_LOST) throw await held.unavailable()
+      if (held && isPlatformError(error) && error.details?.reason === APPLICATION_LOST) throw await held.unavailable(error.details.state)
       throw error
     }
     // L'appel part vers l'adresse lue à l'ouverture : un jeton rangé depuis pour une autre adresse n'y est jamais envoyé.
@@ -412,7 +412,7 @@ export async function liveCredential(where: ConnectWhere, account: CallAccount, 
   }
   if (consent) {
     // Un compte partagé (règle d'accès) sert aussi à d'autres que sa personne : seule elle peut le (re)connecter.
-    return consentOpener(db, remedy, { ...declared, held: heldApplicationOf(where, { id: account.id, application: row?.application_id ?? null }, { connector, origin }, declared) }, row)
+    return consentOpener(db, remedy, { ...declared, held: heldApplicationOf(where, { ...account, application: row?.application_id ?? null, refuse: remedy.refuse }, { connector, origin }, declared) }, row)
   }
   if (!row) {
     console.error(`[platform] liveCredential: account ${account.id} resolved but not read back`)

@@ -84,6 +84,8 @@ export type OrgApplicationFamily = {
   readonly connectors: readonly string[]
   readonly domainClaim: string | null
   readonly boundTo: string
+  /** `boundTo` pour chaque région d'un tiers à régions (`login-region.ts`) ; `null` : sans région. */
+  readonly byRegion: Readonly<Record<string, string>> | null
   readonly login: LoginSetting | null
   readonly hostGroups: ReadonlySet<string>
   readonly revocationGroup: (clientId: string, address: string | null) => string | null

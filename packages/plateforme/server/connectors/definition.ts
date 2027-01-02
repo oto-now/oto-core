@@ -156,28 +156,37 @@ export type ConnectorServiceAccountScopes =
  * droits qu'elle exige, que le consentement demande aussi. `subject` : dans la même réponse, le chemin de l'identifiant
  * stable du compte chez le tiers (`sub`), jamais son adresse, qui peut changer de compte ; exigé avec `revoke`.
  * `organization` : le chemin de l'identifiant de l'organisation du tiers où la personne a consenti, exigé quand l'adresse de
- * connexion vient de l'application de l'organisation (`consent-address.ts`), et refusé sinon.
+ * connexion vient de l'application de l'organisation (`consent-address.ts`), et refusé sinon. Chez un tiers à régions
+ * (`login-region.ts`), `urls`, une adresse par région ; et `organization` peut être une seconde lecture : ses adresses, le chemin
+ * d'un identifiant ou de ceux d'une liste (`data.id`), et `more`, le chemin qui dit qu'une page suit.
  */
 export type ConnectorConsentIdentity = { readonly subject?: string } & (
   | { readonly function: string; readonly path: string; readonly url?: never; readonly scopes?: never; readonly organization?: never }
-  | { readonly url: string; readonly path: string; readonly scopes: readonly string[]; readonly organization?: string; readonly function?: never }
+  | { readonly url: string; readonly path: string; readonly scopes: readonly string[]; readonly organization?: string; readonly function?: never; readonly urls?: never }
+  | { readonly urls: ConnectorUrlsBySetting; readonly path: string; readonly scopes: readonly string[]; readonly organization: string | ConnectorOrganizationReading; readonly function?: never; readonly url?: never }
 )
+
+/** L'organisation du tiers, lue en `GET` avec le jeton neuf quand l'identité ne la dit pas. */
+export type ConnectorOrganizationReading = { readonly urls: ConnectorUrlsBySetting; readonly path: string; readonly more?: string }
 
 /**
  * La révocation d'un consentement chez le tiers (RFC 7009) : son adresse `https` fixe, le jeton qu'elle prend, où va le
- * client (`none` : il n'est pas envoyé), et la page `https` où la personne retire elle-même l'autorisation.
+ * client (`none` : il n'est pas envoyé), et la page `https` où la personne retire elle-même l'autorisation. `urls` : par région.
  */
-export type ConnectorRevocation = { readonly url: string; readonly token: "refresh_token" | "access_token"; readonly clientAuth: "body" | "basic" | "none"; readonly manageUrl?: string }
+export type ConnectorRevocation = ({ readonly url: string; readonly urls?: never } | { readonly urls: ConnectorUrlsBySetting; readonly url?: never }) & { readonly token: "refresh_token" | "access_token"; readonly clientAuth: "body" | "basic" | "none"; readonly manageUrl?: string }
 
 /**
  * Le consentement d'une personne (code d'autorisation, OAuth 2.0), de la forme que rend la fabrique. L'application OAuth
  * (identifiant et secret du client) n'est ni ici ni dans `credential` (vide) : l'hôte la fournit à `registerConnectors`.
  * `fromToken` : le champ de la réponse de jeton qui porte l'adresse de l'API, en tête de `baseUrl` ; il doit nommer l'hôte de
- * l'adresse de connexion (`consent-address.ts`).
+ * l'adresse de connexion (`consent-address.ts`). `authorizeUrls` : les adresses d'autorisation d'un tiers à régions.
+ * `scopeSeparator` : ce qui joint les droits à l'autorisation (une espace par défaut). `organizationHeader` : l'en-tête où chaque appel
+ * porte l'organisation du tiers retenue avec l'application ; l'assistant ne la donne ni ne la choisit.
  */
 export type ConnectorOAuthUser = {
   readonly kind: "oauth2_user"
-  readonly authorizeUrl: string
+  readonly scopeSeparator?: ","
+  readonly organizationHeader?: string
   readonly clientAuth: "body" | "basic"
   readonly authorizeParams?: { readonly [param: string]: string }
   readonly pkce?: "S256"
@@ -187,7 +196,8 @@ export type ConnectorOAuthUser = {
   readonly identity: ConnectorConsentIdentity; readonly revoke?: ConnectorRevocation
   readonly fromToken?: readonly string[]
   readonly prefix?: string
-} & ConnectorTokenEndpoint &
+} & ({ readonly authorizeUrl: string; readonly authorizeUrls?: never } | { readonly authorizeUrls: ConnectorUrlsBySetting; readonly authorizeUrl?: never }) &
+  ConnectorTokenEndpoint &
   ConnectorOAuthRefresh &
   ConnectorOAuthScopes
 

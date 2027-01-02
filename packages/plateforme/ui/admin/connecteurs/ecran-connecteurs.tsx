@@ -155,6 +155,8 @@ const ECHECS_DU_CONSENTEMENT: Readonly<Record<string, string>> = {
   // L'application d'une organisation chez un tiers où chacune a son adresse : le tiers a pu garder l'autorisation donnée.
   provider_host: "Cet outil n'a pas répondu pour l'adresse saisie par votre organisation ; rien n'a été rangé. L'autorisation que vous venez de donner peut y rester active : retirez-la dans les réglages de votre compte, puis demandez à un administrateur de vérifier l'adresse.",
   provider_organization: "Ce compte n'est pas de l'organisation à laquelle la vôtre est connectée dans cet outil ; rien n'a été rangé. L'autorisation que vous venez de donner peut y rester active : retirez-la dans les réglages de votre compte, puis recommencez avec un compte de la bonne organisation.",
+  provider_organizations: "Ce compte appartient à plusieurs organisations dans cet outil, et rien ne dit laquelle choisir ; rien n'a été rangé. L'autorisation que vous venez de donner peut y rester active : retirez-la dans les réglages de votre compte, puis recommencez avec un compte d'une seule organisation.",
+  granted_scopes: "Cet outil a accordé moins de droits que demandé ; rien n'a été rangé. L'autorisation que vous venez de donner peut y rester active : retirez-la dans les réglages de votre compte, puis recommencez en acceptant tous les droits, ou demandez à l'administrateur de cet outil de les permettre.",
 }
 
 /**

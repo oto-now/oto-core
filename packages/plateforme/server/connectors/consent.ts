@@ -45,7 +45,7 @@ import { requireExpectedDomain } from "./identity-token"
 import { authorizationAddress, exchangeCode, type ConsentFlow, type ConsentTokens } from "./oauth-user"
 import { keepReplaced, lockGrants, retryRevocation } from "./pending-revocations"
 import { providerGrant } from "./provider-grant"
-import { requireSameOrganization } from "./provider-organization"
+import { requireGrantedScopes, requireSameOrganization } from "./provider-organization"
 import { consentVerifier, encryptCredential, encryptToken } from "./vault"
 import { barrierIn, closedConnector, requireUsableConnector, type ConnectorBarrier } from "./adoption"
 import { keepHostedAccount, reactivationRefusal, takesBack } from "./account-changes"
@@ -83,8 +83,8 @@ export type ConsentAccess = {
   keep: (sql: Tx) => Promise<void>
 }
 
-/** Ce qu'un consentement donne au compte : son libellé, l'empreinte de l'autorisation chez le tiers, et l'organisation du tiers où il vaut (`null` : non dite). */
-type Consented = { label: string; providerGrant: string | null; organization?: string | null }
+/** Ce qu'un consentement donne au compte : son libellé, l'empreinte de l'autorisation chez le tiers, et les organisations du tiers où il vaut (aucune : non dite). */
+type Consented = { label: string; providerGrant: string | null; organizations?: readonly string[] }
 
 /** Le `fetch` de l'hôte, lu à l'appel, jamais au chargement : l'hôte (et un test) peut le remplacer. */
 const hostFetcher = (): Fetch => (address, init) => fetch(address, init)
@@ -124,8 +124,8 @@ async function declaredConsent(where: ConnectWhere, name: string, access: string
     // Une adresse saisie, avec un connecteur privé ou avec l'application : le transport gardé.
     fetcher: origin === null && !auth.login ? hostFetcher : () => guardedFetch(),
     consented: async (tokens, pacingKey) => {
-      const { who, subject, organization } = await consentingIdentity({ definition, auth, application, identity }, tokens, pacingKey)
-      return { label: consentLabel(who, definition.name), providerGrant: providerGrant(revoke, application, subject), organization }
+      const { who, subject, organizations } = await consentingIdentity({ definition, auth, application, identity }, tokens, pacingKey)
+      return { label: consentLabel(who, definition.name), providerGrant: providerGrant(revoke, application, subject), organizations }
     },
     settings: {},
     single: false,
@@ -323,7 +323,7 @@ async function keepConsent(
       // Aucune ligne : l'état lu a changé avant l'écriture (une désactivation, un retrait) ; rien n'est rangé.
       if (written.length === 0) return { changed: true as const }
       // Le compte écrit et l'organisation du tiers vont ensemble : le refus annule tout.
-      if (connector.auth.login && connector.organisation) await requireSameOrganization(sql, connector.organisation.id, consent.consented.organization ?? null, { label: connector.definition.label, manageUrl: connector.auth.revoke?.manageUrl ?? null })
+      if (connector.auth.login && connector.organisation) await requireSameOrganization(sql, { accountId: id, applicationId: connector.organisation.id }, consent.consented.organizations ?? [], { label: connector.definition.label, manageUrl: connector.auth.revoke?.manageUrl ?? null, named: connector.auth.organizationHeader !== undefined })
       if (consent.agreementId !== null) await attachAgreement(sql, id, consent.agreementId, { replaces: true })
       // Le dernier test portait sur l'ancienne connexion : il s'efface avec elle, comme à une nouvelle clé (`setAccountSecret`).
       await sql`select platform.forget_account_probe(${id})`
@@ -374,7 +374,7 @@ const addressSaid = (key: string | null) => (key === null ? "the address of the 
  * `application_changed`), avant l'échange ; demande partie sans l'accord que le connecteur demande (`forbidden`,
  * `terms_required`), avant l'échange aussi ; par l'application de l'organisation, un compte hors des domaines attendus
  * (`forbidden`, `domain`), ou, chez un tiers où chaque organisation a son hôte, des jetons d'un autre hôte (`forbidden`,
- * `provider_host`) ou un compte d'une autre organisation que le premier (`forbidden`, `provider_organization`). Rien n'est rangé sur un refus.
+ * `provider_host`) ou un compte d'une autre organisation que le premier (`forbidden`, `provider_organization`) ; chez un tiers à régions, moins de droits que demandé (`forbidden`, `granted_scopes`). Rien n'est rangé sur un refus.
  */
 export async function completeConnectorConsent(
   db: PlatformDb,
@@ -412,6 +412,7 @@ export async function completeConnectorConsent(
     // couper une autorisation que cette personne tient ailleurs.
     const expected = connector.organisation?.expected
     if (expected && expected.claim !== null) requireExpectedDomain(tokens.idToken, { claim: expected.claim, allowed: expected.allowed, clientId: connector.application.clientId }, { label, manageUrl: connector.auth.revoke?.manageUrl ?? null })
+    requireGrantedScopes(connector, tokens.scopes)
     const account = await keepConsent(db, identity, { connector, consented: await connector.consented(tokens, pacingKey), tokens, scopes: tokens.scopes ?? connector.auth.scopes, agreementId: pending.agreementId })
     return { account, returnTo: pending.returnTo }
   } catch (error) {

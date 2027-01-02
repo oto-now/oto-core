@@ -56,7 +56,7 @@ const TOKEN_ERRORS: ReadonlySet<string> = new Set(["invalid_request", "invalid_c
 
 /**
  * Le code d'erreur d'un point de jeton tel qu'il se dit dans un refus rendu à l'assistant : un code de la RFC 6749
- * (§ 5.2), un code ramené à l'un d'eux compris (`REFUSAL_ALIASES`, `http.ts`), tel quel ; un autre code, `other error` ;
+ * (§ 5.2), un code ramené à l'un d'eux compris (`token-error-codes.ts`), tel quel ; un autre code, `other error` ;
  * aucun code, `null`.
  */
 export function sayableTokenError(code: string | null): string | null {

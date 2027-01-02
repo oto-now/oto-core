@@ -22,7 +22,7 @@ import { unknownAuthKey } from "./auth-keys"
 import type { ConnectorView, ConnectorSetting, OAuthApplication } from "./definition"
 import { HOST_SESSION, type ConnectorRunner } from "./host-runner"
 import { requestJson, requestToken, type ApiRequest, type ConnectorApi, type Fetch } from "./http"
-import { consentAccessToken, prepareUserConsent, usableToken, type UserConsentAuth } from "./oauth-user"
+import { consentAccessToken, organizationHeaders, prepareUserConsent, usableToken, type UserConsentAuth } from "./oauth-user"
 import { prepareServiceAccount, serviceAccountToken, type ServiceAccountAuth } from "./service-account"
 import { cookieOf, prepareHostSession, prepareSession, SESSION_LOGIN, sessionToken, type HostSessionAuth, type SessionAuth } from "./session-login"
 import { addressProblem, resolveAddress, type AccountSettings, type AddressSpec, type ResolvedAddress } from "./settings"
@@ -112,9 +112,10 @@ export const unlockedExclusive =
  * L'application OAuth d'un consentement, telle que le moteur l'envoie : celle de l'hôte, ou celle que l'organisation a
  * saisie pour un connecteur privé, avec ce qu'il faut faire quand le tiers la refuse (`remedy` ; absent : l'hôte la
  * corrige). `address` : l'adresse de connexion saisie avec elle, d'où viennent alors toutes les adresses du parcours
- * (`consent-address.ts`) ; absente, elles sont fixes.
+ * (`consent-address.ts`) ; absente, elles sont fixes. `organization` : l'organisation du tiers retenue avec elle, `null` tant
+ * qu'aucun compte n'est rangé.
  */
-export type ConsentApplication = OAuthApplication & { readonly remedy?: string; readonly address?: string }
+export type ConsentApplication = OAuthApplication & { readonly remedy?: string; readonly address?: string; readonly organization?: string | null }
 
 /**
  * Le consentement d'un compte `oauth2_user`, ouvert pour un appel : l'application OAuth, relue sous le verrou des échanges
@@ -122,6 +123,8 @@ export type ConsentApplication = OAuthApplication & { readonly remedy?: string; 
  */
 export type ConsentCredential = {
   application: ConsentApplication
+  /** Vrai le temps de lire qui vient de consentir : son organisation chez le tiers n'est pas encore retenue. */
+  identifying?: true
   refreshToken: string | null
   /**
    * Range un renouvellement : le jeton d'accès et son échéance, les droits accordés s'ils sont dits, et le jeton de
@@ -446,6 +449,7 @@ export async function sign(signer: Signer, fresh = false): Promise<Signature> {
     token = usableToken(kept, fresh, refused) ?? (await exchangeToken(exchange, credential, signer.definition.settings ?? [], fresh))
   }
   signedWith.set(credential, token)
+  if (auth.kind === "user_consent") return { headers: { ...organizationHeaders(auth, credential, signer.definition), authorization: `${auth.prefix}${token}` }, query: [] }
   if (auth.kind === "session") return { headers: { cookie: cookieOf(token) }, query: [] }
   return { headers: { authorization: `${auth.prefix}${token}` }, query: [] }
 }

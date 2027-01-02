@@ -18,6 +18,7 @@ import { useFocusRendu } from "../../components/focus-rendu"
 import { ValeurCopiable } from "../../connexion/valeur-copiable"
 import { Field, Input } from "../../ds/react/forms"
 import { Alert, Button } from "../../ds/react/primitives"
+import { Select } from "../../ds/react/select"
 import { useRafraichir } from "../../hote/rafraichir"
 import { Ilot } from "../ilot"
 import { PiedDeLaFiche } from "./pied-de-la-fiche"
@@ -44,8 +45,8 @@ export type FormulaireDApplicationProps = {
   schema: z.ZodType<SaisieDApplication, SaisieDApplication>
   /** L'identifiant et l'adresse connus sont proposés, le secret jamais. */
   defaut: SaisieDApplication
-  /** L'adresse de connexion à saisir avec l'identifiant et le secret, chez un tiers où chaque organisation a la sienne. */
-  champAdresse?: { libelle: string; aide: string }
+  /** L'adresse de connexion à saisir avec l'identifiant et le secret, chez un tiers où chaque organisation a la sienne ; `choix` : ses régions, entre lesquelles choisir. */
+  champAdresse?: { libelle: string; aide: string; choix?: string[] }
   /** Où part le secret : ce que l'envoi engage. */
   destinations: ReactNode
   envoyer: (saisie: SaisieDApplication) => Promise<{ erreur?: ErreurPlateforme }>
@@ -109,7 +110,11 @@ export function FormulaireDApplication({ nom, schema, defaut, champAdresse, dest
       {destinations}
       {champAdresse && (
         <Field label={champAdresse.libelle} hint={champAdresse.aide} error={erreurDuChamp(errors.address)}>
-          <Input type="url" inputMode="url" autoComplete="off" spellCheck={false} {...form.register("address")} />
+          {champAdresse.choix ? (
+            <Select options={champAdresse.choix.map((region) => ({ value: region, label: region }))} {...form.register("address")} />
+          ) : (
+            <Input type="url" inputMode="url" autoComplete="off" spellCheck={false} {...form.register("address")} />
+          )}
         </Field>
       )}
       <Field label="Identifiant de l'application (client_id)" error={erreurDuChamp(errors.client_id)}>

@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20270102060700_platform_purge_du_transit_sous_le_role_du_serveur",
+  "derniere_migration": "20270102080000_platform_regions_d_une_application_oauth",
   "roles": [
     "PUBLIC",
     "anon",
@@ -75,6 +75,7 @@
         },
         "platform_server": {
           "SELECT": [
+            "provider_org_id",
             "shares_unconfirmed_at",
             "terms_agreements"
           ],
@@ -84,6 +85,7 @@
             "granted_scopes",
             "label",
             "provider_grant",
+            "provider_org_id",
             "secret_ciphertext",
             "secret_fields",
             "secret_origin",
@@ -1056,6 +1058,9 @@
       "platform_server": ["EXECUTE"]
     },
     "platform.forget_provider_grant(uuid,text)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.forget_provider_organization(uuid,text)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.forget_user(uuid)": {},

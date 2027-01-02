@@ -7,11 +7,12 @@
 import { PlatformError } from "../errors"
 import type { ConsentApplication } from "./auth"
 import type { ConnectorSetting, ConnectorView } from "./definition"
+import { regionOf, type RegionSetting } from "./login-region"
 import { sameHost } from "./setting-host"
 import { resolveAddress, settingProblem, settingValueProblem, type AccountSettings, type AddressSpec, type ResolvedAddress } from "./settings"
 
 /** Le réglage `url` d'où vient l'adresse de connexion, ses hôtes admis dits par `host`. */
-export type LoginSetting = Extract<ConnectorSetting, { type: "url" }> & { readonly host: string }
+export type LoginSetting = (Extract<ConnectorSetting, { type: "url" }> & { readonly host: string }) | RegionSetting
 
 /** L'adresse de connexion d'un parcours : son réglage, et le champ de la réponse de jeton qui doit porter le même hôte (`null` : aucun). */
 export type ConsentLogin = { setting: LoginSetting; instance: string | null }
@@ -33,6 +34,10 @@ export function loginOf(definition: ConnectorView, head: string, auth: Record<st
   const { fromToken } = auth
   if (settings.length === 0) return fromToken === undefined ? null : `${head}: fromToken needs a url setting that the login address comes from.`
   const [setting] = settings
+  if (settings.length === 1 && setting.type === "choice") {
+    const region = regionOf(definition, head, auth, setting)
+    return typeof region === "string" ? region : { ...region, instance: null }
+  }
   if (settings.length > 1 || setting.type !== "url" || setting.host === undefined) return `${head} takes a single setting, the url its login address comes from, with the host it admits.`
   const wrong = settingProblem(definition.name, setting)
   if (wrong) return wrong

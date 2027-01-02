@@ -14,9 +14,10 @@ export type BoundApplication = { bound_to: string; address: string | null }
  * ou n'est pas admise.
  */
 export function boundFor(family: OrgApplicationFamily, address: string | null): string | null {
-  const { login, boundTo } = family
+  const { login, boundTo, byRegion } = family
   if (login === null) return address === null ? boundTo : null
   if (address === null || settingValueProblem(login, address) !== null) return null
+  if (byRegion) return byRegion[address]
   return boundTo.replaceAll(`{${login.name}}`, () => address)
 }
 
@@ -26,5 +27,10 @@ export function boundState(row: BoundApplication | undefined, family: OrgApplica
   return row.bound_to === boundFor(family, row.address) ? "ready" : "stale"
 }
 
-/** Les hôtes que nomme une liaison : tous reçoivent le client, le point de jeton et la révocation le secret. */
-export const hostsIn = (boundTo: string): string[] => [...new Set((boundTo.match(/https:\/\/[^/\s]+/g) ?? []).map((origin) => new URL(origin).host))]
+const hostsOf = (boundTo: string, role: RegExp): string[] => [...new Set([...boundTo.matchAll(role)].map(([, origin]) => new URL(origin).host))]
+
+/** Les hôtes d'une liaison où vont le client, le secret, le code et le jeton de rafraîchissement. */
+export const secretHostsIn = (boundTo: string): string[] => hostsOf(boundTo, /(?:^| )(?:token|authorize|revoke)=(https:\/\/[^/\s]+)/g)
+
+/** Ses autres hôtes, chez un tiers à régions : ils ne reçoivent que le jeton d'accès. */
+export const accessHostsIn = (boundTo: string): string[] => hostsOf(boundTo, /(?:^| )(?:identity|organization|api)=(https:\/\/[^/\s]+)/g).filter((host) => !secretHostsIn(boundTo).includes(host))

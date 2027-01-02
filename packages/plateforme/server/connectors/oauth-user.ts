@@ -13,9 +13,11 @@ import { isJsonObject } from "../json"
 import type { AccountCredential, Signer, StoredToken, ConsentApplication } from "./auth"
 import { flowAddress, loginOf, onApplicationHost, stillActiveAt, type ConsentLogin } from "./consent-address"
 import type { ConnectorSetting, ConnectorView } from "./definition"
+import { addressIn, organizationReading, type OrganizationReading } from "./login-region"
 import { requestToken, type ApiRequest, type Fetch } from "./http"
 import { isScopeList, readAccessLevels } from "./levels"
 import { addressProblem, type AddressSpec } from "./settings"
+import { rfcTokenError } from "./token-error-codes"
 import { clientPlacement, exchangeBoundMs, expiryOf, givenAccessToken, givenRefreshToken, sayableTokenError, tokenEndpointApi, tokenPrefix } from "./token-endpoint"
 
 /** Un jeton dont l'échéance tombe dans cette marge est renouvelé avant l'appel. */
@@ -44,6 +46,7 @@ const RESERVED_AUTHORIZE_PARAMS = ["client_id", "redirect_uri", "response_type",
  */
 const RESOURCE = /^https:\/\/[^\s{}#/?@\\]+(\/[^\s{}#?\\]*)?$/
 const PARAM_NAME = /^[A-Za-z0-9_.-]+$/
+const HEADER_NAME = /^[A-Za-z0-9_-]+$/
 const GRANT_TYPE = /^[A-Za-z0-9_.:-]+$/
 /** Ce que dit le refus d'un indicateur de ressource, à la déclaration d'un connecteur comme à l'import d'une API d'hôte. */
 export const RESOURCE_RULE = "resource must be a fixed https:// address, a host and a path only: no userinfo, query, fragment, template, space or backslash."
@@ -58,9 +61,11 @@ export function isResource(value: unknown): value is string {
     return false
   }
 }
-/** Qui a consenti : une fonction du connecteur, ou une adresse complète lue avec le jeton, et ses droits. */
-/** `organization` : le chemin de l'organisation du tiers, exigé avec une adresse de connexion (`login`). */
-export type ConsentIdentity = { subject: string | null; organization?: string } & ({ function: string; path: string } | { url: string; path: string; scopes: string[] })
+/**
+ * Qui a consenti : une fonction du connecteur, ou une adresse lue avec le jeton, et ses droits. `organization` : le chemin de
+ * l'organisation du tiers dans la même réponse, ou sa propre lecture ; exigé avec une adresse de connexion (`login`).
+ */
+export type ConsentIdentity = { subject: string | null; organization?: string | OrganizationReading } & ({ function: string; path: string } | { address: AddressSpec; path: string; scopes: string[] })
 
 /** La révocation déclarée, prête pour l'envoi (`revocation.ts`) ; `manageUrl` : la page du tiers où la personne retire l'autorisation. */
 export type ConsentRevocation = { address: AddressSpec; token: "refresh_token" | "access_token"; clientAuth: "body" | "basic" | "none"; manageUrl: string | null; login?: ConsentLogin }
@@ -81,6 +86,10 @@ export type ConsentFlow = {
    * l'identité lue à une adresse qui n'y sont pas déjà.
    */
   scopes: string[]
+  /** Ce qui joint les droits à l'autorisation, une espace par défaut ; déclaré, il sépare aussi ceux que le tiers rend. */
+  scopeSeparator?: ","
+  /** L'en-tête où chaque appel porte l'organisation du tiers ; absent : aucun. */
+  organizationHeader?: string
   /**
    * Les niveaux d'accès déclarés, par nom, `full` compris ; `null` : sans niveaux. Gardés sans être appliqués : ni
    * filtrage des fonctions, ni niveau choisi, le consentement demande `full` (issue oto-now/oto-core#71).
@@ -136,23 +145,26 @@ function scopesOf(head: string, auth: Record<string, unknown>): Pick<UserConsent
   return { scopes: declared.levels.full, accessLevels: declared.levels, scopeImplies: declared.implies }
 }
 
-/** L'identité déclarée : `{ function, path }`, ou `{ url, path, scopes }`, une adresse `https` fixe ; ou le problème. */
+/** L'identité déclarée : `{ function, path }`, ou `{ url, path, scopes }`, une adresse `https` fixe ou par région (`urls`) ; ou le problème. */
 function identityOf(definition: ConnectorView, head: string, identity: unknown, settings: readonly ConnectorSetting[]): ConsentIdentity | string {
   const missing = `${head} needs identity {function, path} or {url, path, scopes}: what names who consented.`
   if (!isJsonObject(identity) || typeof identity.path !== "string" || !identity.path) return missing
   if (identity.subject !== undefined && (typeof identity.subject !== "string" || !identity.subject)) return `${head}: identity subject must be the path of a stable identifier.`
   const subject = identity.subject ?? null
-  const { organization } = identity
-  if (organization !== undefined && (settings.length === 0 || typeof organization !== "string")) return `${head}: identity organization is a path, declared with a login address that comes from a url setting.`
-  if (identity.url === undefined) return typeof identity.function === "string" && identity.scopes === undefined ? { function: identity.function, path: identity.path, subject } : missing
-  if (identity.function !== undefined || typeof identity.url !== "string") return `${head}: identity takes a function or a url, not both.`
-  const badAddress = addressProblem(`${definition.name}: identity url`, { template: identity.url }, settings)
+  const given = identity.organization
+  const organization = isJsonObject(given) && settings[0]?.type === "choice" ? organizationReading(head, given, settings) : given
+  if (isJsonObject(given) && typeof organization === "string") return organization
+  if (organization !== undefined && (settings.length === 0 || (typeof organization !== "string" && organization === given))) return `${head}: identity organization is a path, declared with a login address that comes from a url setting.`
+  if (identity.url === undefined && identity.urls === undefined) return typeof identity.function === "string" && identity.scopes === undefined ? { function: identity.function, path: identity.path, subject } : missing
+  const address = addressIn(identity.url, identity.urls)
+  if (identity.function !== undefined || !address) return `${head}: identity takes a function or a url, not both.`
+  const badAddress = addressProblem(`${definition.name}: identity url`, address, settings)
   if (badAddress) return badAddress
   if (!isScopeList(identity.scopes, true)) return `${head}: identity url needs the scopes it requires, a non-empty list without spaces.`
-  return { url: identity.url, path: identity.path, scopes: [...identity.scopes], subject, ...(organization === undefined ? {} : { organization }) }
+  return { address, path: identity.path, scopes: [...identity.scopes], subject, ...(organization === undefined ? {} : { organization: organization as string | OrganizationReading }) }
 }
 
-const REVOKE_KEYS = ["url", "token", "clientAuth", "manageUrl"]
+const REVOKE_KEYS = ["url", "urls", "token", "clientAuth", "manageUrl"]
 
 /**
  * La révocation déclarée (`revoke`), ou le problème : des adresses `https` fixes, contrôlées comme celle du jeton, et
@@ -162,24 +174,25 @@ const REVOKE_KEYS = ["url", "token", "clientAuth", "manageUrl"]
 function revocationOf(definition: ConnectorView, head: string, auth: Record<string, unknown>, { identity, login }: { identity: ConsentIdentity; login: ConsentLogin | null }): Pick<ConsentFlow, "revoke"> | string {
   const { revoke } = auth
   if (revoke === undefined) return { revoke: null }
-  if (!isJsonObject(revoke) || typeof revoke.url !== "string") return `${head}: revoke needs a url.`
+  const address = isJsonObject(revoke) ? addressIn(revoke.url, revoke.urls) : null
+  if (!isJsonObject(revoke) || !address) return `${head}: revoke needs a url.`
   const unknown = Object.keys(revoke).find((key) => !REVOKE_KEYS.includes(key))
   if (unknown !== undefined) return `${head}: revoke does not take ${unknown}.`
-  const { url, token, clientAuth, manageUrl } = revoke
+  const { token, clientAuth, manageUrl } = revoke
   if (token !== "refresh_token" && token !== "access_token") return `${head}: revoke needs token refresh_token or access_token.`
   if (clientAuth !== "body" && clientAuth !== "basic" && clientAuth !== "none") return `${head}: revoke needs clientAuth body, basic or none.`
   if (manageUrl !== undefined && typeof manageUrl !== "string") return `${head}: revoke manageUrl must be an address.`
   const badAddress =
-    addressProblem(`${definition.name}: revoke url`, { template: url }, login ? [login.setting] : []) ??
+    addressProblem(`${definition.name}: revoke url`, address, login ? [login.setting] : []) ??
     (manageUrl === undefined ? null : addressProblem(`${definition.name}: revoke manageUrl`, { template: manageUrl }, []))
   if (badAddress) return badAddress
   if (identity.subject === null) return `${head}: revoke needs identity subject, the stable identifier of the account at the provider.`
-  return { revoke: { address: { template: url }, token, clientAuth, manageUrl: manageUrl ?? null, ...(login ? { login } : {}) } }
+  return { revoke: { address, token, clientAuth, manageUrl: manageUrl ?? null, ...(login ? { login } : {}) } }
 }
 
 /**
  * Le consentement `oauth2_user` déclaré, prêt pour l'appel, ou le problème qui le refuse. Un seul réglage, celui d'où vient
- * l'adresse de connexion (`loginOf`), et `fromToken` avec lui seulement ; pas de `tokenUrls` : refusés nommément. L'identité par une
+ * l'adresse de connexion (`loginOf`), et `fromToken` avec lui seulement ; des adresses par réglage (`authorizeUrls`, `tokenUrls`) avec une région seulement. L'identité par une
  * fonction se contrôle avec les fonctions (`declaration.ts`) ; celle à une adresse, ici.
  */
 export function prepareUserConsent(definition: ConnectorView, auth: Record<string, unknown>): UserConsentAuth | string {
@@ -187,10 +200,9 @@ export function prepareUserConsent(definition: ConnectorView, auth: Record<strin
   const login = loginOf(definition, head, auth)
   if (typeof login === "string") return login
   const settings = login ? [login.setting] : []
-  if (typeof auth.authorizeUrl !== "string") return `${head} needs authorizeUrl.`
-  if (typeof auth.tokenUrl !== "string" || auth.tokenUrls !== undefined) return `${head} needs tokenUrl (tokenUrls depends on a setting, which oauth2_user does not take yet).`
-  const authorize: AddressSpec = { template: auth.authorizeUrl }
-  const token: AddressSpec = { template: auth.tokenUrl }
+  const [authorize, token] = [addressIn(auth.authorizeUrl, auth.authorizeUrls), addressIn(auth.tokenUrl, auth.tokenUrls)]
+  if (!authorize) return `${head} needs authorizeUrl.`
+  if (!token) return `${head} needs tokenUrl, or tokenUrls with a region setting.`
   const badAddress = addressProblem(`${definition.name}: authorizeUrl`, authorize, settings) ?? addressProblem(`${definition.name}: tokenUrl`, token, settings)
   if (badAddress) return badAddress
   const { clientAuth, authorizeParams, pkce } = auth
@@ -214,6 +226,12 @@ export function prepareUserConsent(definition: ConnectorView, auth: Record<strin
   if (typeof identity === "string") return identity
   const refresh = refreshOf(head, auth)
   if (typeof refresh === "string") return refresh
+  const scopes = "address" in identity ? [...new Set([...declared.scopes, ...identity.scopes])] : declared.scopes
+  const { scopeSeparator, organizationHeader } = auth
+  if (scopeSeparator !== undefined && (scopeSeparator !== "," || scopes.some((scope) => scope.includes(",")))) return `${head}: scopeSeparator must be a comma, which no scope holds.`
+  if (organizationHeader !== undefined && (!login || typeof organizationHeader !== "string" || !HEADER_NAME.test(organizationHeader) || organizationHeader.toLowerCase() === "authorization")) {
+    return `${head}: organizationHeader must be a header name other than authorization, with a login address that comes from a setting.`
+  }
   const revocation = revocationOf(definition, head, auth, { identity, login })
   if (typeof revocation === "string") return revocation
   const prefix = tokenPrefix(head, auth)
@@ -224,7 +242,9 @@ export function prepareUserConsent(definition: ConnectorView, auth: Record<strin
     authorize,
     token,
     clientAuth,
-    scopes: "url" in identity ? [...new Set([...declared.scopes, ...identity.scopes])] : declared.scopes,
+    scopes,
+    ...(scopeSeparator === undefined ? {} : { scopeSeparator }),
+    ...(organizationHeader === undefined ? {} : { organizationHeader: organizationHeader as string }),
     accessLevels: declared.accessLevels,
     scopeImplies: declared.scopeImplies,
     authorizeParams: { ...(params as Record<string, string>) },
@@ -239,7 +259,7 @@ export function prepareUserConsent(definition: ConnectorView, auth: Record<strin
 
 /**
  * L'adresse d'autorisation où la personne consent : `response_type=code`, l'identifiant du client de l'hôte, l'adresse
- * de retour, les scopes joints par des espaces, le `state`, la preuve PKCE (S256, toujours : un serveur ignore un
+ * de retour, les scopes joints par des espaces (ou `scopeSeparator`), le `state`, la preuve PKCE (S256, toujours : un serveur ignore un
  * paramètre qu'il ne connaît pas, RFC 6749 § 3.1), `resource` s'il est déclaré, puis les constantes de la description.
  */
 export function authorizationAddress(auth: ConsentFlow, request: { clientId: string; address?: string; redirectUri: string; state: string; codeChallenge: string }): string {
@@ -248,7 +268,7 @@ export function authorizationAddress(auth: ConsentFlow, request: { clientId: str
     ["response_type", "code"],
     ["client_id", request.clientId],
     ["redirect_uri", request.redirectUri],
-    ...(auth.scopes.length > 0 ? ([["scope", auth.scopes.join(" ")]] as [string, string][]) : []),
+    ...(auth.scopes.length > 0 ? ([["scope", auth.scopes.join(auth.scopeSeparator ?? " ")]] as [string, string][]) : []),
     ["state", request.state],
     ["code_challenge", request.codeChallenge],
     ["code_challenge_method", "S256"],
@@ -271,17 +291,17 @@ export const GRANTED_SCOPES_MAX = 10_000
 const CONTROL_IN_SCOPE = /[^\P{Cc}\s]/u
 
 /**
- * Les droits accordés d'une réponse de jeton (`scope`, joints par des espaces) ; absents : `null`. Trop longs
+ * Les droits accordés d'une réponse de jeton (`scope`, joints par des espaces, ou aussi par `separator`) ; absents : `null`. Trop longs
  * (`GRANTED_SCOPES_MAX`) ou illisibles, ils passent pour absents, dits au journal : les jetons rendus avec eux se rangent.
  */
-function grantedScopes(answer: Record<string, unknown>, label: string): string[] | null {
+function grantedScopes(answer: Record<string, unknown>, label: string, separator: string | undefined): string[] | null {
   const { scope } = answer
   if (typeof scope !== "string") return null
   if (scope.length > GRANTED_SCOPES_MAX || CONTROL_IN_SCOPE.test(scope)) {
     console.error(`[platform] connector ${label}: token answer with unreadable scopes, left out`)
     return null
   }
-  return scope.split(/\s+/).filter(Boolean)
+  return scope.split(separator === "," ? /[\s,]+/ : /\s+/).filter(Boolean)
 }
 
 /**
@@ -315,8 +335,9 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
   const api = tokenEndpointApi(definition.label, url, definition.timeoutMs)
   const answer = await requestToken(api, request, call.fetcher)
   if (!answer.ok) {
-    if (answer.error === "invalid_grant") return { refused: "grant" }
-    if (answer.error === "invalid_client" || answer.error === "unauthorized_client" || answer.status === 401) throw applicationRefused(definition.label, application.remedy)
+    const error = answer.error === null ? null : rfcTokenError(answer.error)
+    if (error === "invalid_grant") return { refused: "grant" }
+    if (error === "invalid_client" || error === "unauthorized_client" || answer.status === 401) throw applicationRefused(definition.label, application.remedy)
     const said = sayableTokenError(answer.error)
     if (answer.status < 300 && !PASSING_IN_SUCCESS.has(answer.error ?? "")) {
       throw new PlatformError("upstream_error", `${definition.label} refused the token request (${said ?? "no reason given"}).`)
@@ -330,7 +351,7 @@ async function tokenRequest(call: TokenEndpointCall, pairs: [string, string][]):
     return { refused: "host" }
   }
   const refreshToken = givenRefreshToken(body, definition.label)
-  return { accessToken, refreshToken, expiresAt: expiryOf(body, auth.expiresInDefault, Date.now()), scopes: grantedScopes(body, definition.label), idToken: typeof body.id_token === "string" ? body.id_token : null }
+  return { accessToken, refreshToken, expiresAt: expiryOf(body, auth.expiresInDefault, Date.now()), scopes: grantedScopes(body, definition.label, auth.scopeSeparator), idToken: typeof body.id_token === "string" ? body.id_token : null }
 }
 
 /**
@@ -391,6 +412,17 @@ export async function consentAccessToken(signer: Omit<Signer, "auth"> & { auth: 
   })
   if ("revoked" in renewal) throw await consent.revoked(renewal.revoked)
   return renewal.token
+}
+
+/**
+ * L'en-tête où un appel porte l'organisation du tiers (`organizationHeader`), lue sur l'application du compte ; aucune retenue :
+ * l'appel est refusé avant tout envoi. Sans en-tête déclaré, ou pour lire qui vient de consentir (`identifying`), rien.
+ */
+export function organizationHeaders({ organizationHeader }: ConsentFlow, credential: AccountCredential, definition: ConnectorView): Record<string, string> {
+  const { application, identifying } = consentOf(credential, definition)
+  if (organizationHeader === undefined || identifying) return {}
+  if (application.organization) return { [organizationHeader.toLowerCase()]: application.organization }
+  throw new PlatformError("not_enabled", `The ${definition.label} organization of this organisation is not known yet: nothing was sent. Connect the account again.`, { reason: "provider_organization" })
 }
 
 /** Le consentement d'un compte ouvert ; absent pour un connecteur `oauth2_user`, une erreur de câblage. */

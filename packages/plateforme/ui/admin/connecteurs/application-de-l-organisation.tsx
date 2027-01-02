@@ -4,17 +4,20 @@
 // îlot par tiers, pour qui administre l'organisation. Il dit les connecteurs qui s'y connectent par elle, les hôtes où part
 // le secret, l'adresse de retour à déclarer, puis prend l'identifiant et le secret, avec l'adresse de connexion chez un
 // tiers où chaque organisation a la sienne (`POST admin/oauth-applications/<tiers>`), ou retire l'application (`DELETE`).
+// Chez un tiers à régions, l'adresse est une région à choisir. L'organisation du tiers retenue au premier compte se lit ici, et
+// s'oublie sans ressaisir le secret (`DELETE …/<tiers>/organization`).
 // `setOrgOauthApplication` et `removeOrgOauthApplication` décident le droit et refusent tant que des comptes en dépendent.
 // Le secret ne se relit jamais. La forme de l'îlot et de la saisie est celle d'`ilot-d-application.tsx`. Sans ce module,
 // l'application ne se saisirait que par les services, hors de tout écran.
 import * as z from "zod/v4"
 import { orgOauthApplicationSchema, type OrgOauthApplication, type OrgOauthApplicationInput } from "../../../schemas"
 import { appelerPlateforme } from "../../api/client"
+import { ActionPlateforme } from "../../components/action-plateforme"
 import { Alert } from "../../ds/react/primitives"
 import { dateLisible } from "../../format/dates"
 import { EtapesDeLApplication, type OuSaisir } from "./etapes-de-l-application"
 import { IlotDApplication, type ContenuDApplication, type SaisieDApplication } from "./ilot-d-application"
-import { MOT_DE_L_ETAT, REFUS_DU_RETRAIT_DE_L_APPLICATION_D_ORGANISATION, refusDeLApplicationDOrganisation, titreDeLApplication } from "./refus-des-connecteurs"
+import { MOT_DE_L_ETAT, REFUS_DE_L_OUBLI, REFUS_DU_RETRAIT_DE_L_APPLICATION_D_ORGANISATION, refusDeLApplicationDOrganisation, titreDeLApplication } from "./refus-des-connecteurs"
 
 /** La règle de l'API pour les champs saisis ; le tiers et la liaison ne se saisissent pas. */
 const sansAdresse = orgOauthApplicationSchema.pick({ client_id: true, client_secret: true })
@@ -23,6 +26,26 @@ const avecAdresse = sansAdresse.extend({ address: z.string().trim().min(1).max(2
 
 /** Une barre oblique finale, qu'un navigateur ajoute à l'adresse copiée, ne fait pas partie de l'hôte. */
 const hoteSeul = (adresse: string) => adresse.replace(/\/+$/, "")
+
+/** L'ancre de l'îlot, où va le focus après un geste. */
+const ancreDe = (provider: string) => `application-org-${provider}`
+
+/** L'organisation du tiers retenue, et le geste qui l'oublie. */
+function OrganisationRetenue({ provider, label, organisation }: { provider: string; label: string; organisation: string }) {
+  return (
+    <div className="flex flex-col items-start gap-2">
+      <p className="text-sm break-words text-ink">{`Organisation ${label} retenue au premier compte connecté : ${organisation}. Un compte d'une autre est refusé.`}</p>
+      <ActionPlateforme
+        libelle="Oublier cette organisation"
+        nomAccessible={`Oublier l'organisation ${label} retenue`}
+        requete={{ methode: "DELETE", ressource: `${ressourceDe(provider)}/organization` }}
+        confirmation={{ question: `Oublier cette organisation ? Chaque personne devra reconnecter son compte ${label}, et le premier compte connecté en retiendra une nouvelle.`, libelleConfirmer: "Oublier l'organisation" }}
+        ancre={ancreDe(provider)}
+        messages={REFUS_DE_L_OUBLI}
+      />
+    </div>
+  )
+}
 
 /** Où part le secret ; chez un tiers à adresse propre, à l'hôte de l'adresse saisie avec lui. */
 function Destinations({ application }: { application: OrgOauthApplication }) {
@@ -37,7 +60,7 @@ function Destinations({ application }: { application: OrgOauthApplication }) {
   }
   return (
     <p className="text-sm break-words text-ink">
-      Le secret ne sera envoyé qu&apos;à l&apos;hôte de l&apos;adresse de connexion saisie ci-dessous, et nulle part ailleurs.
+      {login.choices ? "Le secret ne sera envoyé qu'à l'hôte de connexion de la région choisie ci-dessous, et nulle part ailleurs." : "Le secret ne sera envoyé qu'à l'hôte de l'adresse de connexion saisie ci-dessous, et nulle part ailleurs."}
       {state === "stale" && hotes && (
         <>
           {" "}
@@ -50,7 +73,8 @@ function Destinations({ application }: { application: OrgOauthApplication }) {
 
 /** Ce que l'administrateur lit d'abord : les outils concernés, puis quoi faire, ce qui a changé, ou ce qui est enregistré. */
 function Presentation({ application, outils, ou }: { application: OrgOauthApplication; outils: string[]; ou: OuSaisir }) {
-  const { label, state, clientId, login, sentTo } = application
+  const { provider, label, state, clientId, login, sentTo, accessTo } = application
+  const aSaisir = login?.choices ? "la région" : "l'adresse de connexion"
   const concernes = outils.length > 0 ? `Connecteurs concernés : ${outils.join(", ")}.` : "Aucun connecteur n'est ouvert par cette application pour l'instant."
   const date = dateLisible(application.updatedAt)
   return (
@@ -59,7 +83,7 @@ function Presentation({ application, outils, ou }: { application: OrgOauthApplic
       {state === "missing" && (
         <>
           <p className="text-sm text-ink">{`Personne ne peut encore y connecter son compte : il manque l'application OAuth de votre organisation chez ${label}. Trois gestes, dans l'ordre :`}</p>
-          <EtapesDeLApplication outil={label} adresse={application.redirectUri} ou={ou} avec={login ? "l'adresse de connexion de votre organisation" : undefined} />
+          <EtapesDeLApplication outil={label} adresse={application.redirectUri} ou={ou} avec={login ? `${aSaisir} de votre organisation` : undefined} />
         </>
       )}
       {state === "stale" && (
@@ -73,9 +97,11 @@ function Presentation({ application, outils, ou }: { application: OrgOauthApplic
           {login?.address && <p className="text-sm break-words text-ink">{`${login.label} : ${login.address}, une seule pour toute l'organisation.`}</p>}
           <p className="text-sm break-words text-ink">
             Le secret part à <strong>{sentTo.join(", ")}</strong>, et nulle part ailleurs.
+            {accessTo.length > 0 && ` ${accessTo.join(", ")} ne reçoit que le jeton d'accès de chaque personne.`}
           </p>
+          {login?.organization && ou === "ici" && <OrganisationRetenue provider={provider} label={label} organisation={login.organization} />}
           <p className="oto-caption">
-            {`Changer ${login ? "l'adresse de connexion ou " : ""}l'identifiant demande de ressaisir le secret, et se refuse tant que des comptes dépendent de cette application.`}
+            {`Changer ${login ? `${aSaisir} ou ` : ""}l'identifiant demande de ressaisir le secret, et se refuse tant que des comptes dépendent de cette application.`}
           </p>
         </>
       )}
@@ -102,8 +128,10 @@ export function contenuDeLApplicationDOrganisation(application: OrgOauthApplicat
       cle: boundTo,
       nom: titreDeLApplication(label),
       schema: login ? avecAdresse : sansAdresse,
-      defaut: { client_id: clientId ?? "", client_secret: "", ...(login ? { address: login.address ?? "" } : {}) },
-      champAdresse: login ? { libelle: login.label, aide: "Une seule pour toute l'organisation : sa production ou un environnement de test, pas les deux." } : undefined,
+      defaut: { client_id: clientId ?? "", client_secret: "", ...(login ? { address: login.address ?? login.choices?.[0] ?? "" } : {}) },
+      champAdresse: login
+        ? { libelle: login.label, aide: login.choices ? "Une seule pour toute l'organisation : la fin de l'adresse où vous ouvrez cet outil." : "Une seule pour toute l'organisation : sa production ou un environnement de test, pas les deux.", choix: login.choices ?? undefined }
+        : undefined,
       destinations: state === "ready" && login === null ? null : <Destinations application={application} />,
       envoyer,
       refus: refusDeLApplicationDOrganisation,
@@ -115,7 +143,7 @@ export function ApplicationDeLOrganisation({ application, outils }: { applicatio
   const { provider, label, state, clientId } = application
   return (
     <IlotDApplication
-      ancre={`application-org-${provider}`}
+      ancre={ancreDe(provider)}
       titre={titreDeLApplication(label)}
       {...contenuDeLApplicationDOrganisation(application, outils, "ici")}
       mot={MOT_DE_L_ETAT[state]}

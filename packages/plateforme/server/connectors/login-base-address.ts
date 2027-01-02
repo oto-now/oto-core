@@ -21,3 +21,9 @@ export function baseAddressOf(definition: { name: string } & Parameters<typeof b
   if (!("template" in spec) || login.instance === null || headOf(spec.template) !== login.instance) return spec
   return { template: `{${login.setting.name}}${spec.template.slice(login.instance.length + 2)}` }
 }
+
+/** Le problème d'une fonction qui poserait elle-même l'en-tête de l'organisation (`names`, les siens, en minuscules) ; `null` : aucun. */
+export function organizationHeaderProblem(fn: string, auth: PreparedAuth, names: readonly string[]): string | null {
+  const header = auth.kind === "user_consent" ? auth.organizationHeader?.toLowerCase() : undefined
+  return header === undefined || !names.includes(header) ? null : `${fn}: a constant or argument header would replace the organization header ${header}.`
+}

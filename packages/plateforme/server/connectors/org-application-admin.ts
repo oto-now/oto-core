@@ -15,19 +15,26 @@ import type { Tx } from "../sql"
 import { askAdministrators } from "./adoption"
 import { connectorConsentRedirectUri } from "./consent-return"
 import { lockApplication } from "./org-application"
-import { boundFor, boundState, hostsIn, type BoundApplication } from "./org-application-binding"
+import { boundFor, boundState, secretHostsIn, accessHostsIn, type BoundApplication } from "./org-application-binding"
 import { settingValueProblem } from "./settings"
 import { openingsIn, type Openings } from "./openings"
 import { mayOpenProvider } from "./provider-notice"
 import { encryptApplicationSecret } from "./vault"
 
-type ApplicationRow = { id: string; provider: string; client_id: string; updated_at: string } & BoundApplication
+type ApplicationRow = { id: string; provider: string; client_id: string; updated_at: string; provider_org_id: string | null } & BoundApplication
+
+/** L'adresse de connexion ou la région telle que l'écran la montre ; `null` : les adresses du tiers sont fixes. */
+function loginShown({ login }: OrgApplicationFamily, row: ApplicationRow | undefined): OrgOauthApplication["login"] {
+  if (!login) return null
+  const admitted = login.type === "choice" ? { host: null, choices: [...login.choices] } : { host: login.host, choices: null }
+  return { label: login.label, ...admitted, address: row?.address ?? null, organization: row?.provider_org_id ?? null }
+}
 
 /** Les connecteurs du tiers que l'organisation connecte par sa propre application. */
 const openedByOwn = (family: OrgApplicationFamily, openings: Openings) => family.connectors.filter((connector) => openings.get(connector)?.application === "org")
 
 const applicationsOf = (sql: Tx, orgId: string) => sql<ApplicationRow[]>`
-  select id, provider, client_id, bound_to, address, to_json(updated_at) #>> '{}' as updated_at from platform.org_oauth_applications where org_id = ${orgId}`
+  select id, provider, client_id, bound_to, address, provider_org_id, to_json(updated_at) #>> '{}' as updated_at from platform.org_oauth_applications where org_id = ${orgId}`
 
 /**
  * L'application OAuth de l'organisation chez chaque tiers où elle en a une, ou où un connecteur lui est ouvert par la sienne :
@@ -43,6 +50,7 @@ export async function orgOauthApplications(db: PlatformDb, identity: Identity, o
     const row = rows.find((candidate) => candidate.provider === family.provider)
     const connectors = openedByOwn(family, openings)
     if (!row && connectors.length === 0) return []
+    const bound = boundFor(family, row?.address ?? null) ?? ""
     return [
       {
         provider: family.provider,
@@ -51,9 +59,10 @@ export async function orgOauthApplications(db: PlatformDb, identity: Identity, o
         state: boundState(row, family),
         clientId: row?.client_id ?? null,
         updatedAt: row?.updated_at ?? null,
-        sentTo: hostsIn(boundFor(family, row?.address ?? null) ?? ""),
+        sentTo: secretHostsIn(bound),
+        accessTo: accessHostsIn(bound),
         boundTo: family.boundTo,
-        login: family.login && { label: family.login.label, host: family.login.host, address: row?.address ?? null },
+        login: loginShown(family, row),
         redirectUri: origin === null && consentReturnOrigin() === null ? null : connectorConsentRedirectUri(origin ?? ""),
       },
     ]
@@ -166,6 +175,26 @@ export async function setOrgOauthApplication(db: PlatformDb, identity: Identity,
       console.error(`[platform] setOrgOauthApplication: no row written for application ${row.id}`)
       throw new PlatformError("conflict", `The ${label} application of the organisation changed meanwhile. Reload it and retry.`)
     }
+  }, "server")
+}
+
+/**
+ * Oublie l'organisation du tiers que tient l'application (`{ provider }`), pour un administrateur, sans ressaisir le secret : le
+ * premier compte connecté ensuite en retient une. Les comptes déjà rangés passent à reconnecter, dans la même transaction
+ * (`platform.forget_provider_organization`) : aucun ne sert pour une organisation que plus rien ne vérifie. Sans application, ou
+ * sans organisation retenue, `not_found`.
+ */
+export async function forgetProviderOrganization(db: PlatformDb, identity: Identity, input: unknown): Promise<void> {
+  await requireOrganisationAdministrator(db, identity)
+  const parsed = orgOauthApplicationRefSchema.safeParse(input)
+  if (!parsed.success) throw invalidInput(parsed.error)
+  const { label } = requireFamily(parsed.data.provider)
+  const orgId = identity.org.id
+  await inTransaction(db, "forgetProviderOrganization", async (sql) => {
+    await lockApplication(sql, orgId, parsed.data.provider, "exclusive")
+    const row = (await applicationsOf(sql, orgId)).find((candidate) => candidate.provider === parsed.data.provider)
+    if (!row?.provider_org_id) throw new PlatformError("not_found", `${identity.org.name} keeps no ${label} organization to forget.`)
+    await sql`select platform.forget_provider_organization(${row.id}, ${`an administrator asked that its ${label} organization be read again`})`
   }, "server")
 }
 
