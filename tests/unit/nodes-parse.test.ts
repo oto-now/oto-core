@@ -30,7 +30,7 @@ const CANONICAL: { block: BlockInput; markdown: string }[] = [
   },
   { block: { type: "mermaid", text: "graph TD; A-->B", data: {} }, markdown: "```mermaid\ngraph TD; A-->B\n```" },
   { block: { type: "image", text: "Plan du site", data: { src: "https://x.test/p.png", alt: "Plan" } }, markdown: '![Plan](https://x.test/p.png "Plan du site")' },
-  { block: { type: "image", text: null, data: { src: "a.png", alt: "" } }, markdown: "![](a.png)" },
+  { block: { type: "image", text: null, data: { src: "https://x.test/a.png", alt: "" } }, markdown: "![](https://x.test/a.png)" },
   { block: { type: "callout", text: "Attention.", data: { tone: "warning" } }, markdown: "> [!WARNING]\n> Attention." },
   {
     block: { type: "reference", text: null, data: { path: "ventes/suivi_prospects", view: { filter: { statut: "à revoir" } } } },

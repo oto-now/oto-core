@@ -11,6 +11,7 @@ import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import type { Identity } from "../identity"
 import type { DocBlock } from "./document"
+import { checkImages } from "./write-images"
 
 /** Ce qu'un bloc `file` reprend de sa ligne. */
 type FileMeta = { name: string; size: number; mime: string }
@@ -95,14 +96,15 @@ function withMeta<B extends DocBlock>(block: B, meta: FileMeta): B {
  * fichier que le document ne citait pas encore est relu (`ready`, joint à ce nœud) ; absent, refusé, ou en mode tolérant
  * (E10-S01, AC-a2) gardé en texte dans un bloc `code`, compté dans `keptAsText`. Un bloc `file` prend les métadonnées de
  * la ligne, ou celles du bloc que le document portait déjà ; une image jointe réécrite sans largeur garde la sienne
- * (le markdown ne la porte pas, AC-b3). `created` : un nœud neuf n'a aucun fichier, rien n'est relu.
+ * (le markdown ne la porte pas, AC-b3). L'adresse d'une image extérieure est contrôlée d'abord (`checkImages`). `created` : un nœud neuf n'a aucun fichier, rien n'est relu.
  */
 export async function attachFiles<B extends DocBlock, A extends { blocks: B[]; keptAsText?: number }>(
   db: PlatformDb,
   identity: Identity,
   request: { node: { id: string; path: string; revision: number }; current: readonly DocBlock[]; created: boolean; tolerant: boolean },
-  applied: A,
+  written: A,
 ): Promise<A> {
+  const applied = checkImages<B, A>(request, written)
   const { node } = request
   const before = citedBefore(request.current)
   const wanted = new Set<string>()

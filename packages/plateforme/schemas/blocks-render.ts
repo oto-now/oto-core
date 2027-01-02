@@ -20,6 +20,7 @@ import { fenceLanguage, toneLine } from "./blocks-words"
 import { fileBaseName } from "./csv"
 import { fileLink, filePath } from "./files"
 import { frontmatterHead, splitFrontmatter } from "./frontmatter"
+import { imageLink } from "./image-address"
 import { closesFence, LINE_SEPARATORS, openingFence, type Fence } from "./link-syntax"
 import { NODE_HEAD_MAX, normalizeTitle, OP_TEXT_MAX } from "./nodes"
 import { readFileSources, unreadHeaderEnd, type FileSources } from "./sources"
@@ -50,6 +51,8 @@ export type RenderOptions<B extends BlockLike = BlockLike> = {
    * `FILE_ADDRESS` (`/f`), pour qu'un assistant tienne une adresse absolue ; sans elle, `FILE_ADDRESS`, relative à la page.
    */
   fileRoute?: string
+  /** L'adresse extérieure d'une image telle que stockée, même hors de la règle d'`imageAddress` : un export ne perd rien. */
+  storedAddresses?: boolean
 }
 
 /** Une section : son titre (`null` pour le début de page) et ses blocs, titre en tête, sous-sections comprises. */
@@ -181,11 +184,9 @@ function renderBody<B extends BlockLike>(block: B, options: RenderOptions<B>): s
       return fenced("call", `${valid.data.function} ${JSON.stringify(valid.data.args)}`)
     case "mermaid":
       return fenced("mermaid", valid.text, fenceFor(valid.text))
-    case "image": {
-      const caption = valid.text === null || valid.text === undefined ? "" : ` "${valid.text}"`
-      // Une image jointe (E10-S02, AC-d1) : l'adresse de lecture du fichier, sur la route donnée (`read` : absolue).
-      return `![${valid.data.alt ?? ""}](${valid.data.src ?? filePath(valid.data.file_id ?? "", options.fileRoute)}${caption})`
-    }
+    // Une image jointe (E10-S02, AC-d1) : l'adresse de lecture du fichier, sur la route donnée (`read` : absolue).
+    case "image":
+      return imageLink(valid.text, valid.data, filePath(valid.data.file_id ?? "", options.fileRoute), options.storedAddresses)
     case "callout":
       return [...toneLine(valid.data?.tone), ...valid.text.split("\n").map((line) => `> ${line}`)].join("\n")
     case "reference": {

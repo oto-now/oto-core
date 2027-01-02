@@ -28,7 +28,7 @@ const SECTIONS: readonly HelpSection[] = [
       "- callout: > text on each line, opened by > [!NOTE] for a tone (NOTE, TIP, WARNING…).",
       "- simple table: a markdown table (| a | b | then | --- | --- |), 20 columns and 200 rows at most; beyond, a data table.",
       "- divider: --- on its own line; toggle: <details><summary>Summary</summary> body </details>.",
-      "- image: ![alt](https://…); an attached file or image comes from upload.link or the screen, never from markdown alone.",
+      "- image: ![alt](https://…), an https address only; an attached file or image comes from upload.link or the screen, never from markdown alone.",
       "- reference: a fence ```reference <path>``` shows another content in place.",
       "- embed: a fence ```embed https://…``` shows another site's page in a frame; add {\"height\": \"small\" | \"medium\" | \"large\"} after the address.",
       "- call (procedures only): a fence ```call <function> {\"argument\": …}``` (see the procedures section).",
