@@ -180,7 +180,7 @@ function pivotPlan(bytes: Uint8Array): ImportPlan {
     if (node.table) return { ...base, markdown: "", table: node.table }
     const cited = new Set((node.blocks ?? []).map(attachedFileId))
     const files = (pivot.files ?? []).filter((file) => cited.has(file.id))
-    return { ...base, markdown: renderBlocks(node.blocks ?? []), ...(files.length > 0 ? { files } : {}) }
+    return { ...base, markdown: renderBlocks(node.blocks ?? [], { storedAddresses: true }), ...(files.length > 0 ? { files } : {}) }
   })
   // Un lien vers une racine exportée ou sous elle : le nom de la racine, puis le reste du chemin.
   const relink = (sourcePath: string): string | null => {
@@ -307,7 +307,7 @@ export function pivotZip(pivot: TreePivot): Uint8Array {
       entries[`${node.path}.csv`] = strToU8(toCsv(node.table.header.columns, rows, "fr"))
       continue
     }
-    entries[`${node.path}.md`] = strToU8(`${frontmatter(node, paths)}\n${renderBlocks(node.blocks ?? [])}\n`)
+    entries[`${node.path}.md`] = strToU8(`${frontmatter(node, paths)}\n${renderBlocks(node.blocks ?? [], { storedAddresses: true })}\n`)
   }
   return zipSync(entries, { level: 6 })
 }

@@ -122,6 +122,33 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       )
     })
 
+    it("should refuse a new image that is not https, on a page and on creation, and leave one already there as it is", async () => {
+      const claire = await session("claire")
+      const path = `ventes/d_image_${hex(3)}`
+      const node = await page(path)
+      const { revision } = await fx.publishBlocks(node, [{ type: "image", data: { src: "http://x.test/avant.png", alt: "Avant" } }])
+      const created = `ventes/d_image_neuve_${hex(3)}`
+
+      const refused = await claire.call("write", { path, base_revision: revision, ops: [{ op: "set_markdown", text: "![Plan](http://x.test/p.png)" }] })
+      const onCreation = await claire.call("write", { path: created, title: "Neuve", summary: "Page neuve.", ops: [{ op: "add_section", section: "A", text: "![Plan](http://x.test/p.png)" }] })
+      const read = await claire.call("read", { path })
+      const back = await claire.call("write", { path, base_revision: revision, ops: [{ op: "set_markdown", text: "Un mot.\n\n![Avant](not-an-https-address)\n\n![Plan](https://x.test/plan_(1).png)" }] })
+      const [createdRow] = await fx.admin<{ n: number }[]>`select count(*)::int as n from platform.nodes where org_id = ${o.org.id} and path = ${created}`
+
+      for (const answer of [refused, onCreation]) {
+        expect(answer.isError).toBe(true)
+        expect(answer.text).toContain("Image « Plan »: an image needs an https address")
+      }
+      expect(createdRow.n).toBe(0)
+      expect(read.text).toContain("![Avant](not-an-https-address)")
+      expect(read.text).not.toContain("avant.png")
+      expect(back.isError, back.text).toBe(false)
+      expect((await blocksOf(node, "published")).filter((block) => block.type === "image").map((block) => block.data)).toEqual([
+        { src: "http://x.test/avant.png", alt: "Avant" },
+        { src: "https://x.test/plan_%281%29.png", alt: "Plan" },
+      ])
+    })
+
     it("should refuse a file of another page, a pending file and an unknown file with the text of AC-d3, a file cited on creation, and keep a html fence as code", async () => {
       const claire = await session("claire")
       const path = `ventes/d_refus_${hex(3)}`

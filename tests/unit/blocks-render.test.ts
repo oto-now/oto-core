@@ -126,12 +126,22 @@ describe("renderBlock — canonical forms of E03-S03", () => {
       '![Plan](https://x.test/p.png "Plan du site")',
     )
     expect(renderBlock({ type: "image", text: null, data: { src, alt: "Plan" } })).toBe("![Plan](https://x.test/p.png)")
-    expect(renderBlock({ type: "image", data: { src: "a.png" } })).toBe("![](a.png)")
-    expect(renderBlock({ type: "image", text: "", data: { src: "a.png" } })).toBe('![](a.png "")')
+    expect(renderBlock({ type: "image", data: { src } })).toBe("![](https://x.test/p.png)")
+    expect(renderBlock({ type: "image", text: "", data: { src } })).toBe('![](https://x.test/p.png "")')
   })
 
   it("should write the alt and the caption of an image as they are, without escaping, as the table of E03-S03 does", () => {
-    expect(renderBlock({ type: "image", text: 'Plan "A"', data: { src: "a.png", alt: "x]y" } })).toBe('![x]y](a.png "Plan "A"")')
+    expect(renderBlock({ type: "image", text: 'Plan "A"', data: { src: "https://x.test/p.png", alt: "x]y" } })).toBe('![x]y](https://x.test/p.png "Plan "A"")')
+  })
+
+  it("should write an https address ready for a link, and no other address unless asked as stored", () => {
+    const image = (src: string) => ({ type: "image", text: null, data: { src, alt: "Plan" } })
+    expect(renderBlock(image("https://x.test/plan_(1).png"))).toBe("![Plan](https://x.test/plan_%281%29.png)")
+    expect(renderBlock(image("https://x.test/a b.png"))).toBe("![Plan](https://x.test/a%20b.png)")
+    for (const src of ["http://x.test/p.png", "a.png", "data:image/png;base64,AAAA"]) {
+      expect(renderBlock(image(src)), src).toBe("![Plan](not-an-https-address)")
+      expect(renderBlock(image(src), { storedAddresses: true }), src).toBe(`![Plan](${src})`)
+    }
   })
 
   it("should write a language only as one word that reads back as a language", () => {
