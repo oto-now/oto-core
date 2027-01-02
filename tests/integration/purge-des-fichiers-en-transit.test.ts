@@ -6,7 +6,7 @@
 // ligne supprimée, par elle, par une requête ou en cascade, met son objet en file (`file_removals`) : un objet que le
 // stockage refuse est nommé, code 1, et repris à la passe suivante ; sans stockage configuré, rien n'est purgé. La base
 // est le sujet ; le bucket est l'adaptateur en mémoire. La commande tourne sur la connexion du serveur, sous
-// `platform_server` sans personne, par les fonctions `transit_purge_*` (migration `20270102060700`). La passe est bornée aux organisations de cette suite (`only`) :
+// `platform_server` sans personne, par les fonctions `transit_purge_*` (migration `20270102083000`). La passe est bornée aux organisations de cette suite (`only`) :
 // sans borne, elle emporterait les fichiers échus et la file des suites lancées en même temps sur la même base. Que la
 // commande, elle, ne pose aucune borne se lit dans ses requêtes (dernier cas). Suite portable : le job `bare-postgres` la joue.
 import postgres from "postgres"
@@ -30,7 +30,7 @@ vi.mock("../../packages/plateforme/server/files/store", async (importOriginal) =
 
 const SETUP_TIMEOUT = 180_000
 const SUITE = "periodic purge of transit files on a real database"
-const VERSION = "20270102060700"
+const VERSION = "20270102083000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE
 

@@ -29,7 +29,7 @@ vi.mock("node:https", async (importOriginal) => {
   return { ...original, request, default: { ...original, request } }
 })
 
-const VERSION = "20270102080000"
+const VERSION = "20270102083000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SUITE = "a provider by region"
 const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE

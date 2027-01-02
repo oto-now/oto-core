@@ -1,5 +1,5 @@
 /**
- * Les natures inscrites par `20261231201500` : ce par quoi une organisation, l'équipe plateforme ou un tiers entre (ouvertures,
+ * Les natures inscrites par `20270102083000` : ce par quoi une organisation, l'équipe plateforme ou un tiers entre (ouvertures,
  * applications OAuth, adresses, échéances, autorisations) et les noms d'origine. Réunies à `KINDS` (`erasures-kinds.mjs`).
  *
  * Ne se refait seul que ce qui ferme un accès sans pouvoir en ouvrir un, et sans perdre un contenu. Le reste, et tout cas où

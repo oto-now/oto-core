@@ -180,7 +180,7 @@ ADDED.push("hosted_releases_select_server")
 // `security definer`, au rôle du serveur sans personne, le lisent et l'écrivent.
 ADDED.push("usage_ledger_select_none")
 // La file des objets à retirer du stockage (`20261222165359`) : une lecture fermée (`false`), comme le grand livre ; écrite par le
-// déclencheur `files_queue_removal` seul, vidée par `oto-platform transit purge`, par des fonctions au rôle du serveur (`20270102060700`).
+// déclencheur `files_queue_removal` seul, vidée par `oto-platform transit purge`, par des fonctions au rôle du serveur (`20270102083000`).
 ADDED.push("file_removals_select_none")
 // L'origine d'un contenu repris (`20261229101500`) : lue avec son contenu, jamais écrite par une session (`take_over_node` et
 // `take_over_rows`, `security definer`, au rôle du serveur, pour un administrateur).
@@ -210,10 +210,10 @@ ADDED.push("account_share_proofs_select_none")
 // Les prestataires autorisés à l'ouverture d'un connecteur (`20261230233100`) : lus par les administrateurs de l'organisation,
 // ajoutés sous le rôle du serveur par qui peut les ouvrir (`ROLE_REQUIRED`) ; jamais modifiés ni retirés.
 ADDED.push("provider_authorizations_select_admin", "provider_authorizations_insert_admin")
-// Les sources d'une page (`20261231140000`) : lues par qui lit la page et la cible (`ROLE_REQUIRED`), jamais écrites par une session
+// Les sources d'une page (`20270102083000`) : lues par qui lit la page et la cible (`ROLE_REQUIRED`), jamais écrites par une session
 // (`set_citations` et le cycle du brouillon, `security definer`).
 ADDED.push("citations_select_reader")
-// La liste des effacements (`20261231190000`) : une lecture fermée (`false`), comme la file ci-dessus ; écrite par le
+// La liste des effacements (`20270102083000`) : une lecture fermée (`false`), comme la file ci-dessus ; écrite par le
 // déclencheur `record_erasure`, déposée par `oto-platform erasures send` sur la connexion d'administration.
 ADDED.push("erasures_select_none", "erasures_origin_select_none")
 
@@ -293,7 +293,7 @@ const ROLE_REQUIRED: Record<string, string> = {
   node_versions_select_level: "the revisions of read (server/nodes/read.ts), the news (server/context/blocks/news.ts, server/home-contents.ts), the ctx (server/ctx.ts): node_level_for >= 1",
   links_select_level: "the outgoing links of a node read, the incoming links filtered by nodeLevels (server/nodes/link-lines.ts), the links of the Contextes read: node_level_for >= 1",
   citations_select_reader:
-    "no service yet: the sources of a page, node_level_for >= 1 on the page (>= 2 for its draft) and on the page cited or holding the cited file, both out of the trash (20261231140000)",
+    "no service yet: the sources of a page, node_level_for >= 1 on the page (>= 2 for its draft) and on the page cited or holding the cited file, both out of the trash (20270102083000)",
   files_select_member:
     "readableFile (server/files/service.ts): node_level_for >= 1, in the trash too (20261021140000: the purge goes through purge_trash and erase_team_trash); its author (pendingFile, a transit file)",
   files_insert_member:
@@ -364,7 +364,7 @@ const LEVEL_REQUIRED_FUNCTIONS: Record<string, string> = {
   "open_draft(p_node uuid)": "openDraft (server/nodes/store.ts), after requireNodeLevel write (edit, write.ts) or the write level of the parent of a creation (create): node_level_for >= 2",
   "publish_node(p_node uuid, p_base_revision integer, p_draft_stamp timestamp with time zone, p_links jsonb)":
     "publishNode (server/nodes/publish.ts): requireNodeLevel publish, node_level_for >= 2",
-  "set_citations(p_node uuid, p_set jsonb, p_remove jsonb)": "no service yet: the sources of an open draft, node_level_for >= 2; its targets, node_level_for >= 1 (20261231140000)",
+  "set_citations(p_node uuid, p_set jsonb, p_remove jsonb)": "no service yet: the sources of an open draft, node_level_for >= 2; its targets, node_level_for >= 1 (20270102083000)",
   "discard_draft(p_node uuid, p_draft_stamp timestamp with time zone)": "discardPlan (server/nodes/discard.ts): requireNodeLevel write, node_level_for >= 2; a page never published refused",
   "duplicate_subtree(p_source uuid, p_nodes uuid[], p_segment text, p_title text, p_position double precision)":
     "duplicateNode (server/nodes/duplicate.ts): findNode and copiedDescendants, node_level_for >= 1; its parent, node_level_for >= 2; no copied rule naming the person of a private copy (20261218100938)",
@@ -392,7 +392,7 @@ const FILE_PURGE_FUNCTIONS: Record<string, string> = {
   "purge_transit_files(p_org uuid)": "called by the previous version of the package, under platform_server: the expired transit files of the organisation",
   "purge_transit_objects(p_org uuid)": "purgeTransitFiles (server/files/transit.ts), under platform_server: the expired transit files of the organisation, and where their objects are",
   "purge_pending_files(p_org uuid)": "purgePendingFiles (server/files/service.ts), from requestFileUpload, listTrash and trashNode: any member (member_orgs), pending for more than an hour",
-  "transit_purge_rows(p_orgs uuid[])": "transit purge (cli/transit-purge.mjs), the host's scheduled task, under platform_server without a person (20270102060700): expired transit files, and uploads unconfirmed for 24 hours",
+  "transit_purge_rows(p_orgs uuid[])": "transit purge (cli/transit-purge.mjs), the host's scheduled task, under platform_server without a person (20270102083000): expired transit files, and uploads unconfirmed for 24 hours",
 }
 
 /** Celles de la tâche planifiée de l'hôte : aucune personne dont vérifier le rôle, une transaction qui en porte une est refusée (42501). */

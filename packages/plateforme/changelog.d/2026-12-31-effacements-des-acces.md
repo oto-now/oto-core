@@ -1,4 +1,0 @@
-### Hosts
-- Database: `20261231201500_platform_effacements_acces.sql` records more access withdrawals in `platform.erasures`: connector openings closed or changed, connectors closed to the platform team, OAuth applications removed or entered again, addresses removed, platform team accesses shortened, authorizations still to revoke, names of origin forgotten. No table nor column changes.
-- CLI: `erasures replay` redoes those that close an access and cannot open one, and names the others for review; the README gives the gesture for each. An account deleted alone tells whether it holds a third-party authorization. Replay with this version or a later one: an earlier one stops on a kind it does not know.
-- CLI: on a database that lacks the migrations of the package, `erasures send` and `erasures replay` say to apply them, as `journal purge` does.

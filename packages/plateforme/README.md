@@ -960,7 +960,7 @@ registerConnectors(definitions, {
   `PLATFORM_DATABASE_URL`, celle de l'application (journal et journal de l'équipe plateforme ; tickets `feedback` ;
   détail du grand livre de votre clé). La tâche devient `platform_server` sans personne et n'exécute que
   `platform.purge_retention` et `platform.purge_at_term` (migration `20261229193100`), puis `platform.purge_erasures`
-  (migration `20261231190000`) ; la première refuse une durée inférieure à 12 mois : 365 jours pour le journal et les
+  (migration `20270102083000`) ; la première refuse une durée inférieure à 12 mois : 365 jours pour le journal et les
   retours, 12 mois pour le grand livre (`22023`, « below the server floor »). Une rétention plus courte
   passe par la connexion du propriétaire (`PLATFORM_ADMIN_DATABASE_URL` sans `PLATFORM_DATABASE_URL` dans
   l'environnement de la tâche), qui joue `purge_expired` et `purge_usage` sans plancher. Sans `PLATFORM_DATABASE_URL`,
@@ -969,7 +969,7 @@ registerConnectors(definitions, {
   sous les deux connexions, les accords et les envois arrivés à leur terme, et les lignes de la liste des
   effacements de plus de 120 jours, déposées ou non. Sur une base sans toutes les migrations du paquet, la commande dit de
   les appliquer (code 1) ; ce qu'elle a déjà dit purgé l'est.
-- **Fichiers en transit échus et objets à retirer** : migration `20270102060700`, puis, de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
+- **Fichiers en transit échus et objets à retirer** : migration `20270102083000`, puis, de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
   du serveur : `pnpm exec oto-platform transit purge`, avec `PLATFORM_DATABASE_URL`, celle de l'application, et les cinq variables
   `PLATFORM_STORAGE_*`. La tâche devient `platform_server` sans personne et n'exécute que les quatre fonctions
   `platform.transit_purge_*` ; l'adresse d'administration reste admise comme pour « Rétention », dépréciée. Sur une base sans
@@ -983,7 +983,7 @@ registerConnectors(definitions, {
   d'expiration limitée à ce préfixe, **avant** cette version : objets courants à 2 jours, jamais 1, anciennes versions à
   1 jour. Ils partent sans toucher aux autres fichiers. Après cette version, ne revenez pas à une version antérieure
   à la migration `20261229101500` (paquet 3.6.0) : elle ne lit pas `transit/`.
-- **Effacements gardés hors de la base** : migration `20261231190000`, puis, de votre tâche planifiée, toutes les cinq
+- **Effacements gardés hors de la base** : migration `20270102083000`, puis, de votre tâche planifiée, toutes les cinq
   minutes par exemple, sur la connexion d'administration : `pnpm exec oto-platform erasures send`, avec
   `PLATFORM_ADMIN_DATABASE_URL`, les cinq variables `PLATFORM_ERASURES_*` (`ENDPOINT`, `BUCKET`, `REGION`,
   `ACCESS_KEY_ID`, `SECRET_ACCESS_KEY`) d'un bucket à part de celui des fichiers, versions gardées **avant le premier
@@ -1502,8 +1502,8 @@ encore ouvert.
    Une ligne à revoir à blanc le reste pendant tout le passage `--yes`, même si un geste du passage a levé le doute : elle se
    refait au passage suivant.
 7. La liste ne porte rien des tables propres à votre application. Elle ne porte pas non plus ce qui a été retiré avant la
-   migration qui inscrit sa nature : avant `20261231201500`, les connecteurs refermés, les applications OAuth et les
-   adresses retirées, les droits de l'équipe raccourcis. Vérifiez-les avant de rouvrir.
+   migration `20270102083000`, dont les connecteurs refermés, les applications OAuth et les adresses retirées, les droits
+   de l'équipe raccourcis. Vérifiez-les avant de rouvrir.
    Le rejeu peut refermer ce qui avait été rouvert avant la perte : un connecteur rendu à l'équipe, une application
    privée saisie de nouveau, un accès prolongé, une adresse rattachée de nouveau. Vérifiez-le avec les administrateurs et
    rouvrez à la main.

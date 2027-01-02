@@ -3,7 +3,7 @@
  * base) : les identifiants qu'elle porte, puis `redo`, le geste, dans la transaction qu'on lui donne, ou `review`, ce qu'une
  * personne doit revoir et que rien ne refait. Chaque geste relit d'abord la ligne : partie, il ne fait rien (`absent`) ; née
  * après l'effacement, il la laisse (`newer`) ; sinon il le refait (`done`). Les natures sont celles des déclencheurs de
- * `20261231190000`, de `20261231200000` et d'`empty_journal`, puis celles de `20261231201500` (`erasures-kinds-access.mjs`) ;
+ * `20270102083000` et d'`empty_journal`, dont celles des accès (`erasures-kinds-access.mjs`) ;
  * `org`, qui touche le stockage et tient sa propre transaction, est dans `erasures-replay.mjs`.
  * `topic` : deux effacements du même sujet, seul le dernier compte. Une ligne à revoir le reste tant que la base relue n'est pas dans l'état voulu ; une équipe, un secret et une entrée réduite ne se relisent pas entièrement : la
  * personne les acquitte (`--reviewed`).

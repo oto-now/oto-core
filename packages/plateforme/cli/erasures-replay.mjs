@@ -42,7 +42,7 @@ const LAST = ['person', 'org']
 /** La base où la commande tourne : son nom, sa liste, et si elle a changé d'endroit. */
 async function whereAmI(sql) {
   const [here] = await sql`select current_database() as name, o.id, o.place = platform.erasures_place() as home from platform.erasures_origin o`
-  if (!here) throw new Error("platform.erasures_origin est vide : la migration 20261231190000 ne l'a pas remplie")
+  if (!here) throw new Error("platform.erasures_origin est vide : la migration 20270102083000 ne l'a pas remplie")
   return here
 }
 

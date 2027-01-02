@@ -581,6 +581,58 @@ dont `supabase/migrations/` porte `20261231133000_v7_0_0.sql` et plus aucun des 
 
 Les copies des six dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
 
+## Hôtes qui avaient appliqué une migration de la 7.1.0
+
+Les sept fichiers d'origine de `20270102083000_v7_1_0.sql` (`20261231140000`, `20261231190000`, `20261231200000`,
+`20261231201500`, `20270101120000`, `20270102060700` et `20270102080000`) n'ont été publiés par aucune version : seule une base
+de développement, une base d'essai d'un hôte qui épinglait un commit de `main`, ou une base de test, a pu en appliquer. Comme pour
+la 6.0.0 (§ « Hôtes qui avaient appliqué une migration de la 6.0.0 »), par qui exploite la base, jamais par la CI, à la racine d'un
+dépôt dont `supabase/migrations/` porte `20270102083000_v7_1_0.sql` et plus aucun des sept fichiers :
+
+- **Base locale de test** : `pnpm db:local --reset` la recrée, rien d'autre.
+- **Les sept appliquées** : seul l'historique change.
+
+  ```bash
+  npx supabase migration repair --db-url "$DB_URL" --status reverted 20261231140000 20261231190000 20261231200000 20261231201500 20270101120000 20270102060700 20270102080000
+  npx supabase migration repair --db-url "$DB_URL" --status applied 20270102083000
+  npx supabase migration list --db-url "$DB_URL"
+  npx supabase db push --db-url "$DB_URL" --dry-run   # « Remote database is up to date »
+  ```
+
+- **Une partie seulement** : appliquer d'abord, à la main et dans l'ordre, les parties du fichier de version dont le
+  fichier d'origine manque (sa bannière le nomme), chacune dans sa transaction, puis le cas précédent.
+
+Les copies des sept dans `supabase/migrations/` de l'hôte se suppriment : `migrations sync` ajoute, il ne retire rien.
+
+## Revenir de la 7.1.0 au paquet 7.0.1
+
+La base reste migrée et rien n'est à défaire, sauf une application OAuth à région. *Geste, dans la même livraison que le
+retour* : remettre la version de `@otomata_tech/connectors` que l'application épinglait avant la 7.1.0 si elle a été montée, et
+retirer de `registerConnectors` ce que la 7.0.1 ne connaît pas : `runners` et les connecteurs `host_session`, un `output.keep` sous un
+autre, un tiers à régions. Le paquet 7.0.1 marche alors, à ces réserves près, chacune avec son geste :
+
+- **Une application OAuth à région** (le choix de la région saisi avec le client) n'y est pas lue. *Geste, avant le retour* : faire
+  déconnecter ses comptes, puis retirer l'application, jusqu'à ce que cette lecture rende zéro :
+
+  ```sql
+  select count(*) from platform.org_oauth_applications where address in ('com', 'eu');
+  ```
+
+- **Un compte connecté pendant le retour** par une application à adresse de connexion sera à reconnecter une fois revenu à la
+  7.1.0. *Geste* : aucun, sinon prévenir ces personnes.
+- **`transit purge` y exige de nouveau `PLATFORM_ADMIN_DATABASE_URL`.** *Geste* : la garder dans l'environnement de cette tâche
+  tant qu'un retour reste possible.
+- **Une ligne mise de côté** (réservée trois fois sans écriture) y est de nouveau servie, et la file reprend son ordre d'avant.
+  Une écriture de la 7.0.1 ne remet pas le compte à 0 : la ligne se retrouve de côté une fois revenu à la 7.1.0. *Geste* : aucun,
+  une écriture la remet en file.
+- **Les sources d'une page** ne s'y voient plus et restent en base ; publier ou dupliquer une page les garde. Un export
+  d'arborescence qui en porte (version 3 du format) n'y est pas importé. *Geste* : aucun.
+- **La liste des effacements** continue de s'écrire en base, mais `erasures send`, `erasures replay` et la purge de la liste n'y
+  existent pas. *Geste* : arrêter la tâche d'`erasures send`, et la reprendre au retour à la 7.1.0, sous 120 jours.
+- **`org export` y refuse la base**, sans rien lire, et `grants check` sort en code 3, base plus récente. *Geste* : exporter depuis
+  une installation du paquet 7.1.0 ; retirer `grants check` des étapes qui bloquent une livraison le temps du retour, et ne
+  jouer aucun SQL qu'il propose.
+
 ## Revenir de la 7.0.0 au paquet 6.0.0
 
 La base reste migrée, rien n'est à défaire, et aucun compte n'est débranché. *Geste, dans la même livraison que le retour* :

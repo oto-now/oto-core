@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Les sources d'une page (`docs/conception/sources-d-une-page.md`), la règle en base essayée seule, sans aucun service
-// (migration `20261231140000`) : qui lit une ligne de `citations`, ce que `hidden_citations` rend, ce que `set_citations`
+// (migration `20270102083000`) : qui lit une ligne de `citations`, ce que `hidden_citations` rend, ce que `set_citations`
 // pose, retire et refuse, le cycle du brouillon, la copie, la corbeille et l'oubli d'une personne. Chaque geste passe par
 // le rôle de l'application, sous la session d'une personne ; la connexion d'administration ne sert qu'à semer et à relire.
 // L'effacement d'une organisation, son export et son import sont dans leurs suites. Suite portable.
@@ -12,7 +12,7 @@ import { hex } from "../helpers/plateforme"
 import { createSqlFixtures, failureOf, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg, type SqlUser, type TestSql } from "../helpers/sql"
 import { deferred } from "../helpers/verrou-consultatif"
 
-const VERSION = "20261231140000"
+const VERSION = "20270102083000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SUITE = "the sources of a page, in the database"
 const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE

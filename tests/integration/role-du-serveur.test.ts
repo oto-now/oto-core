@@ -57,7 +57,7 @@ const CALLABLE: Record<string, string> = {
   "platform.hosted_linked_elsewhere(text,text[])": "read",
   "platform.identity_for_caller()": "writes the identity of the verified claims, no argument",
   "platform.invalidate_pseudonyms(uuid)": "advances a generation counter, no value affirmed",
-  "platform.hidden_citations(uuid,text)": "read: how many sources of a page the caller reads lead where she does not (20261231140000)",
+  "platform.hidden_citations(uuid,text)": "read: how many sources of a page the caller reads lead where she does not (20270102083000)",
   "platform.is_org_admin(uuid)": "read",
   "platform.is_staff()": "read",
   "platform.keep_copied_transit_file(uuid,uuid)": "the author keeps her transit file on a node she writes, once its object is copied (keepTransitFile, 20261229101500): the same conditions as keep_transit_file; without the copy she would only lose her own file",
@@ -88,7 +88,7 @@ const CALLABLE: Record<string, string> = {
   "platform.purge_trash(uuid)": "a member purges the pages trashed for more than 30 days (purgeTrash), delay fixed in the base; nothing affirmed",
   "platform.route_candidates(uuid,text,text,integer)": "read",
   "platform.search_content(uuid,text,text[],integer)": "read",
-  "platform.set_citations(uuid,jsonb,jsonb)": "the person's own gesture on a draft: its sources, among what she reads (20261231140000)",
+  "platform.set_citations(uuid,jsonb,jsonb)": "the person's own gesture on a draft: its sources, among what she reads (20270102083000)",
   "platform.staff_directory()": "read",
   "platform.staff_org_accounts(uuid)": "read (platform team): accounts counted by connector and owner, never a key nor a label",
   "platform.staff_org_members(uuid)": "read (platform team)",
@@ -162,7 +162,7 @@ const RESERVED: Record<string, string> = {
   "platform.purge_retention(integer,integer,integer)": "the retention durations of the host, applied to every organisation by its scheduled task (journal purge)",
   "platform.purge_at_term()": "no parameter: the agreements and the sends whose term the database fixes, in every organisation (journal purge)",
   "platform.purge_erasures()": "no parameter: the lines of the list of erasures, stored outside the database or not, past the 120 days the database fixes (journal purge)",
-  // La purge des fichiers en transit (`20270102060700`) : mêmes sessions, chaque condition jugée par la base.
+  // La purge des fichiers en transit (`20270102083000`) : mêmes sessions, chaque condition jugée par la base.
   "platform.transit_purge_rows(uuid[])": "the expired transit files, unconfirmed uploads and traces of every organisation, at the delays the database fixes (transit purge)",
   "platform.transit_purge_queue(timestamp with time zone,uuid,uuid,uuid[])": "read for the scheduled task only: the stored objects left to remove, by id (transit purge)",
   "platform.transit_purge_settle(uuid,timestamp with time zone,boolean,boolean,timestamp with time zone)": "the removal the storage accepted, seen by the scheduled task (transit purge)",

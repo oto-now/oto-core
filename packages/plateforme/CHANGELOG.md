@@ -19,6 +19,103 @@ Version 1.0.0 describes the whole package; each later version lists what it chan
 
 ## Unreleased
 
+## 7.1.0 — 2027-01-02
+
+### Assistants
+- `read` with `file` reads the text of a `docx`, whole or by heading with `section`; hidden text and invisible characters are removed and counted.
+- `read` with `file` on a `docx` counts what it does not read (comments, headers, footers, embedded documents), and says that white, tiny or covered text is served like the rest.
+- A spreadsheet reads the characters written `_xHHHH_`; its text and its outline, and the outline of a Word document, start with the line saying they are data.
+- « Not read » of a Word document also counts tracked deletions, charts, SmartArt diagrams and macros.
+- A file over 45,000 characters: every part comes in the same fence, under the name of the file and a line saying the text is data. A cursor obtained before the upgrade must be asked again.
+- `busy`: another read is in progress; retry.
+- The outline of a file shows its title and part names inside a fence, one line each; copy a name as shown into `section`.
+- `read` with `file` on an `xlsx` removes invisible characters from cells, sheet names and the title, as for a `docx`, and says how many. A refused workbook is described without quoting the file.
+- `node.export_tree` says, in its description and in every answer, that unpublished drafts, comment threads, share links, access rules and history are not in the file.
+- `context` answers `data_question: false` to a question about the platform itself, in French (« c'est quoi un Contexte ? »).
+- `write` cites the sources of a page: a `sources:` key in the front matter of `set_markdown` (page, file or https address). A source not named stays; those you cannot access are only counted.
+- An imported `.md` (`upload.link`, `node.import_tree`) keeps the sources of its front matter; an entry that cannot be a source is left out and counted in `sources_left`.
+- `node.export_tree` and `node.import_tree` carry the sources of a page that are https addresses or pages of the export; `sources_not_carried` names the others you can read.
+- `read` shows the sources of a page and the pages that cite it as a source; those you cannot access are only counted.
+- New read function `citation.cited_by`: the pages you can read that cite a page, a file or an https address as their source.
+- A `datetime` column also takes a space for `T`, and an offset written `+0200` or `+02`; the value is stored in UTC.
+- A CSV reads `24/09/2026` and `24/09/2026 14:30 +0200` day first, and the answer says it; `table.write`, keys and filters refuse them.
+- A refused date says what to write instead.
+- A date or key sent exactly as stored designates what is stored, in every function that takes a key: an export imported back changes no date.
+- `table.aggregate` groups two forms of one instant together.
+- A row claimed three times with nothing written to it is set aside, and the table says so.
+- If you regularly go over the same rows, have the assistant write the date and time of its pass: writing the same value again is not a write.
+- `table.claim` serves the rows served least recently first, a new row ranking by its creation; a row whose lease expired no longer comes first.
+- `table.claim` counts and names the rows set aside; `table.rows` and `table.release` return `unwritten_claims` and `set_aside`.
+- `table.write` and `table.import` take `time_zone`, e.g. `Europe/Paris`, for the times written without one; the answer says how many.
+- A time that happens twice or does not exist when the clocks change is refused, with what to write instead.
+- `table.import` with `create`, an upload link and a ZIP import name the columns left as text because their times have no time zone.
+- `node.import_tree`: `collision: "complete"` finishes an import that was cut, when `continue_from` is lost: it adds the rows a table lacks.
+- `complete` leaves the rows and pages already there as they are. A row removed on purpose comes back.
+- `node.import_tree` never loosens a table already there: it adds the queue, closing and proof rules of the source, and keeps those the table has. Only `overwrite` replaces its work queue.
+- `node.import_tree` tells again, at every import, an attached file that never arrived.
+- `node.export_tree` keeps its address and its counts in the data of its answer, however long its lists are; `cut` names the lists cut.
+- A filter on a `date` or `datetime` column takes a day, a month `2026-09` or a year `2026`; writing a month, a year, or a day alone in `datetime` is still refused.
+- `table.rows`, `table.aggregate` and `table.claim` name the rows whose date is too imprecise for a bound, in text and in `left_out`.
+- A new image block takes an https address only; `read` shows `not-an-https-address` for an older image at another address, which stays when written back as read.
+
+### Hosts
+- Migrations: **apply `20270102083000_v7_1_0.sql` before the new code serves**. It is the only migration of this version, after `20261231133000_v7_0_0.sql` (`oto-platform migrations sync|check`, or `migrations apply`); its 7 parts were written as 7 files during development, published by no version. It adds three tables (`citations`, `erasures`, `erasures_origin`), three columns, indexes, triggers, functions and their rights: nothing to grant by hand, nothing to run before. It deletes no row. It fills the new `accounts.provider_org_id` of the accounts already connected through an application that holds an organization of the provider, and records the blocks of the platform team in progress for less than 120 days. Until it commits, reads and writes of `accounts`, `blocks` and `org_oauth_applications` wait, the time to build an index on `blocks`: about 0.06 s for 50,000 rows, 0.2 s for 200,000, 0.45 s for 500,000. It gives up after waiting 5 s for a lock, writes nothing, and can be run again; with `psql`, always pass `--single-transaction`.
+- Install: what an application may have to change: pass `setAside` to `tableGridRows` and `tableGridSummary` in a page of its own that reads the grid; drop `--db-url` from a scheduled `transit purge` that also has `PLATFORM_DATABASE_URL`; remove an unknown key of `identity` from its own connectors; follow the public type `OrgOauthApplication` in a screen or a test of its own; update a log filter on the former text of the file readers. Each is described below.
+- Install: switch every server at once: until then, a write by the previous package leaves a row set aside, and serves the queue in its former order.
+- Install: between the migration and the new code, 7.0.1 works, except `org export` (refused: no export in that interval) and `grants check` (exits with 3). A database that had applied one of the 7 original files follows `migrations/README.md`.
+- Install: going back to 7.0.1 needs no change to the database, unless an application with a region was entered: remove it first, its accounts disconnected. `transit purge` needs `PLATFORM_ADMIN_DATABASE_URL` again. Put back the library version you had if you raised it. See `migrations/README.md`.
+- Server: the spreadsheet reader keeps its 256 MB heap when Node runs with `--max-old-space-size` (`NODE_OPTIONS` included); your setting is put back as soon as its worker has started.
+- Server: a failed file reader is logged as `file <id>, format <extension>, cause <code>`, and a storage failure by a code, without file name, part name or error message; a log filter on the former text must change.
+- Server: `docx` is read by the package, in the same worker and bounds as `xlsx`; nothing to configure.
+- Server: one spreadsheet or Word document is read at a time per process, with one read in progress and one waiting per person; the others are refused with the new reader status `busy` (code `conflict`), which a host reader may return too. The memory of a read is bounded, about 300 to 450 MB depending on the Node version.
+- Server: a reader receives `person`, the id of the person who reads, and may return `close`, called once the read is over.
+- Server: a failure of the HTML file route, of the export of a tree or of the purge of its exports is logged by a code, without the error message.
+- Server: telling a password-protected Office file from an old binary one uses the byte search of Node; answers are unchanged.
+- `output.keep` accepts a path under another (`data`, then `data.patient`): the inner object is reduced within what the outer one keeps, whatever the order written. The nearest outer path must list the key that leads to it, or `registerConnectors` refuses the declaration (`keep_path_overlaps`) and names the key to add. An earlier package refuses any nested path: raise the `@otomata_tech/connectors` pin that brings one together with this package.
+- Database: `platform.erasures` records when a client closes the platform team out, and when it allows the team again; blocks in progress are recorded once, at their own date.
+- CLI: `oto-platform erasures replay` restores the block after a restoration, and says how many accesses of the team are still open there: the block does not close them. Allowing the team again is only named, never redone: an administrator of the client does it on screen.
+- Database: `platform.erasures` also records: connector openings closed or changed, connectors closed to the platform team, OAuth applications removed or entered again, addresses removed, platform team accesses shortened, authorizations still to revoke, names of origin forgotten.
+- CLI: `erasures replay` redoes those that close an access and cannot open one, and names the others for review; the README gives the gesture for each. An account deleted alone tells whether it holds a third-party authorization. Replay with this version or a later one: an earlier one stops on a kind it does not know.
+- CLI: on a database that lacks the migrations of the package, `erasures send` and `erasures replay` say to apply them, as `journal purge` does.
+- Database: the migration adds `platform.erasures`, where triggers record each erasure and access withdrawal (kind, technical ids, date), and `platform.empty_journal(org, before)`.
+- CLI: `oto-platform erasures send`, to schedule every few minutes with `PLATFORM_ERASURES_*` (a separate versioned bucket, a write-only key, a signing secret), stores that list outside the database. It is optional: without it the application does not change, and nothing can be redone after a restoration.
+- CLI: `journal purge` also drops every line of that list older than 120 days, stored or not, and tells apart how many were never stored. It needs the migration: on a database without it, it names what to do and exits 1, the earlier steps done.
+- CLI: after restoring a backup, `oto-platform erasures replay --since <day> --until <instant>` lists the erasures and access withdrawals the restored database lacks and prints a fingerprint; `--yes --by <email> --expect <fingerprint>`, with one `--confirm` per organisation or person, redoes them. What needs a person (access rules, content given to a person or a team, deleted teams, secrets) is named, not changed. An organisation or a person whose accounts hold a third-party authorization is refused, unless `--accept-unrevoked`.
+- CLI: `oto-platform erasures replay` keeps a line to review by hand until the database is in the wanted state or `--reviewed <n°>` acknowledges it; with `--yes` it exits 1 until then. `--skip unsigned` and `--skip late` put doubtful objects aside by motive, and what is put aside stays so on the next passes. After a change of the signing secret, `PLATFORM_ERASURES_SIGNING_KEY_PREVIOUS` makes the earlier objects readable; without it they are named, and never put aside together. `--confirm` takes a person's email address. The README gives the procedure step by step, service closed, with the SQL of each manual gesture.
+- UI: a block moved or merged into a folded section keeps the focus, and a title put back to its former value then refused is sent again instead of being replaced.
+- Install: `ui/` passes the React Compiler rules. A host that lints the package sources removes its `eslint-plugin-react-hooks` ^5.2.0 override: one comment names a rule only 7 has.
+- UI: a rail branch folded by hand stays folded until another page opens; a page the tree gains later is unfolded and scrolled to. Nothing to do.
+- UI: a page shows its sources under its title and, at its foot, the pages that cite it as a source. Nothing to do.
+- API: `GET nodes/links` adds `sources`, `cited_as_source_by`, their totals and `sources_hidden`; `GET nodes/history` adds `has_sources`. Nothing to do.
+- MCP: a `node.export_tree` file that carries sources is version 3 of the format: update the platform that imports it first. Without sources, the file does not change.
+- API: a tolerant `POST nodes` and an upload by link also return `sources_left`, the number of sources left out; the upload, `front_matter_unread` too. Nothing to do.
+- API: `POST nodes/duplicate` also returns `sources_hidden`, the number of copied sources the person cannot read, absent without any. Nothing to do.
+- UI and API: the foot of a page reads the rest of the pages citing it as a source, 20 at a time, by `GET nodes/cited-by`. Nothing to do.
+- MCP: `admin_org add_host` also calls `orgCreation.addresses` with the organisation's slug and that address: a refusal is served as is, returned addresses are not added. A host that calls `addHost` itself must pass `orgCreation`; otherwise the address is not checked.
+- Server: `orgConnectorAccountForms` no longer marks `ready: false` a connector the organisation opened through its own OAuth application when the host provides none: the "Ajouter un connecteur" window now offers it.
+- UI: an administrator who adds a tool whose OAuth application is missing enters it in the add window itself, which then offers the connection; nothing to change for a host that already passes `applications` and `applicationsDeLOrganisation` to the Connectors screen.
+- Connectors: a new authentication, `host_session`, for a service that one HTTP request per call cannot read (a WebSocket, several reads for one answer). The host passes `runners: { <connector>: { signIn, run } }` to `registerConnectors`; the package keeps the account (vault, rights, terms, mark, journal) and runs that code for functions of class `read` only. Nothing to do for the connectors already declared.
+- Types: `ConnectorRunner` is exported by `/server`.
+- UI: a text that is not of the type of its date column is shown as stored, on the public page too; the CSV import says which dates it reads day first.
+- Schemas: a stored table header may carry `lifecycle.max_unwritten_claims` (1 to 20), read without effect; no door writes it.
+- UI: a table filter refuses a time that happens twice or does not exist when the clocks change, and says which one in its panel.
+- UI: the CSV import reads the times without a time zone in Paris time, and says it before sending; how dates are read is announced to screen readers.
+- API: `POST tables/import` takes `time_zone`, an IANA name, and answers `read_in` when a time was read in it.
+- UI: the foot of a table counts the rows set aside and filters on them (`set_aside=1`); the key cell of such a row says why.
+- Server: a host page that reads the grid passes `setAside: reglages.misesDeCote` to `tableGridRows` and `tableGridSummary`.
+- UI: a month or a year is shown as such; the foot of a table says how many rows a date filter could not place.
+- Screens: in the rich editor (`editeurRiche`), undo and redo from the keyboard also answer in the cells of a simple table, the fields of a toggle, on a checkbox and on the block handle, with the page's single history.
+- Screens: on the signup form (`FormulaireDInscription`), a click made as soon as the address shows can no longer be followed by a preview, which could hide the refusal of the creation.
+- Screens: in the rich editor (`editeurRiche`), an image pasted from another site only takes an https address (no blank, quote, angle bracket or parenthesis), otherwise it is counted with the blocks not pasted; attached images are unaffected. A pasted link drops invisible characters from its address, and `> [!INFO]` pasted as markdown keeps the callout tone.
+- Screens: in the rich editor (`editeurRiche`), confirming the pasted images or frames of another site no longer replaces a block, and the same notice says how many blocks were not pasted.
+- Screens: in the rich editor (`editeurRiche`), undoing the removal of an older image whose address is not https no longer stops the page from saving: that image is held back with a message, and the page publishes once it is removed.
+- CLI: `oto-platform transit purge` runs on the server's connection, like `journal purge` and `comments notify`, through functions the migration adds; without them it removes nothing, says to apply the migrations and exits 1: put `PLATFORM_DATABASE_URL` in its environment, then remove `PLATFORM_ADMIN_DATABASE_URL` once you no longer plan to go back to an earlier version, which needs it. Without `PLATFORM_DATABASE_URL`, the administration address still works, with a warning; `--db-url` together with `PLATFORM_DATABASE_URL` is now refused (exit 2). What it removes and prints does not change.
+- A connector whose provider has one host by region can use the organisation's own OAuth application: `authorizeUrls`, `tokenUrls`, `revoke.urls`, `identity.urls` and `baseUrls`, with a single `choice` setting. The administrator chooses the region with the client id and secret.
+- `identity.organization` also takes `{urls, path, more}`, a second read; `organizationHeader` carries the provider's organization on every call; `scopeSeparator: ","`.
+- `identity.query` sends constant parameters to the identity address only. An unknown key of `identity` is now refused when connectors are registered.
+- `OrgOauthApplication`: `accessTo` is new; `login` gains `choices` and `organization`, and its `host` may be `null`.
+- New route `DELETE admin/oauth-applications/<provider>/organization`: an administrator forgets the provider's organization kept with the application; its accounts are then to connect again.
+
 ## 7.0.1 — 2026-12-31
 
 ### Hosts

@@ -1,3 +1,0 @@
-### Hosts
-- Migrations: apply `20270102060700` before the package: without it, `oto-platform transit purge` removes nothing, says to apply it and exits 1. The previous package works with it, except `grants check` (exits with 3).
-- CLI: `oto-platform transit purge` runs on the server's connection, like `journal purge` and `comments notify`: put `PLATFORM_DATABASE_URL` in its environment, then remove `PLATFORM_ADMIN_DATABASE_URL` once you no longer plan to go back to an earlier version, which needs it. Without `PLATFORM_DATABASE_URL`, the administration address still works, with a warning; `--db-url` together with `PLATFORM_DATABASE_URL` is now refused (exit 2). What it removes and prints does not change.

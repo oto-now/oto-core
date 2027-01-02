@@ -1,6 +1,6 @@
 // @vitest-environment node
 // Les tâches planifiées du paquet sous le rôle du serveur, sur une vraie base (`base-et-portabilite.md` § Port de
-// base ; migrations `20261229193100` et `20270102060700`) : `journal purge`, `transit purge` et `comments notify` se connectent par la connexion du serveur
+// base ; migrations `20261229193100` et `20270102083000`) : `journal purge`, `transit purge` et `comments notify` se connectent par la connexion du serveur
 // (`PLATFORM_DATABASE_URL`, `platform_app`) et chaque transaction devient `platform_server` sans personne
 // (`cli/server-task.mjs`). Ce rôle n'exécute que les fonctions de la tâche, et rien de plus : ni DDL, ni lecture des
 // tables hors d'elles, ni suppression directe, ni les fonctions de purge de la connexion d'administration ; une
@@ -14,7 +14,7 @@ import { connectTask, taskSession } from "../../packages/plateforme/cli/server-t
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { codeOf, createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20270102060700"
+const VERSION = "20270102083000"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SUITE = "the scheduled tasks under the server role"
 const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE
