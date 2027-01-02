@@ -21,13 +21,13 @@ import {
   type TableColumn,
   type TableHeader,
 } from "../../schemas"
-import { boundRefusal, isDateType, spanOf, type DateSpan } from "../../schemas/table-dates"
+import { isDateType, spanOf, type DateSpan } from "../../schemas/table-dates"
 import type { LeftOutRows } from "../../schemas/table-screen"
 import { isRecord } from "../../schemas/tables"
 import { boundedList } from "../errors"
 import { hasToken } from "../pseudonym/arguments"
 import { columnOf } from "./header"
-import { shown, valueProblem } from "./meta"
+import { valueProblem } from "./meta"
 
 /** Une valeur comparable : texte sans casse ni accent, nombre, booléen (N3), ou ce qu'une date désigne (`spanOf`), avec son texte. */
 type Compared =
@@ -96,12 +96,10 @@ function filterValue(column: TableColumn, value: unknown): { compared: Compared 
   if (TEXT_TYPES.includes(column.type)) {
     return typeof value === "string" ? { compared: { kind: "text", value: normalizeTitle(value) } } : typeProblem(`expected a text (not ${JSON.stringify(value)})`)
   }
-  // Une borne de date prend plus de formes qu'une écriture : `valueProblem` ne la juge pas.
-  const problem = isDateType(column.type) ? null : valueProblem(column, value)
+  const problem = valueProblem(column, value)
   if (problem !== null) return typeProblem(problem)
   const compared = comparedCell(column, value as CellValue)
-  if (compared) return { compared }
-  return typeProblem(isDateType(column.type) ? `${boundRefusal(column.type, value)} (not ${shown(value)})` : `expected ${column.type}`)
+  return compared ? { compared } : typeProblem(`expected ${column.type}`)
 }
 
 type RawClause = { column: TableColumn; op: string; value: unknown }

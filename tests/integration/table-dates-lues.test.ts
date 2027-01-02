@@ -1,8 +1,8 @@
 // @vitest-environment node
-// Un mois, une année, ou un jour seul dans une colonne `datetime` : lus d'une ligne déjà rangée, jamais écrits
-// (`docs/conception/tableaux.md § Dates et instants`, lot 3). Sur une vraie base, sous le rôle de l'application : filtres,
-// lignes qu'une borne ne sait pas classer, tri, groupes, et chaque porte d'écriture qui refuse encore. Ces formes se
-// sèment par la connexion d'administration : aucune fonction ne les range. Suite portable.
+// Un mois, une année, ou un jour seul dans une colonne `datetime`, lus d'une ligne déjà rangée
+// (`docs/conception/tableaux.md § Dates et instants`). Sur une vraie base, sous le rôle de l'application : filtres,
+// lignes qu'une borne ne sait pas classer, tri, groupes, et chaque porte d'écriture qui range ces formes. Les lignes lues
+// se sèment par la connexion d'administration. Suite portable.
 import { strToU8, zipSync } from "fflate"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
 import type { CellValue } from "../../packages/plateforme/schemas"
@@ -352,37 +352,38 @@ describe.skipIf(!sqlConfigured)(portable("dates of a table read at their precisi
   })
 
   describe("writing", () => {
-    const DATE = (value: string) => `expected a date, e.g. 2026-09-24 (not "${value}")`
-    const DATETIME = (value: string) => `expected a date and time, e.g. 2026-09-24T14:30:00+02:00 (not "${value}")`
-    const CSV_DATE = (value: string) => `expected a date, e.g. 2026-09-24 or 24/09/2026 (day first) (not "${value}")`
-    const NUMBER = (written: string) => `a number is not read as a date: write ${written} (not "2026")`
     const KEY = "2026-09-25"
 
-    it("should still refuse these forms by every door, in the words of today", async () => {
-      await place({ [KEY]: {} })
-      const before = await stored()
-      const set = async (cells: Record<string, string>, extra: Record<string, unknown> = {}) => ((await call(tableWrite, { rows: [{ key: KEY, set: cells }], ...extra })).data?.rows as { problems: string[] }[])[0].problems
-      expect(await set({ echeance: "2026-09", relance: "2026-09-24" })).toEqual([`echeance: ${DATE("2026-09")}.`, `relance: ${DATETIME("2026-09-24")}.`])
-      expect(await set({ echeance: "2026", relance: "2026-09" }, { time_zone: "Europe/Paris" })).toEqual([`echeance: ${NUMBER("2026-09-24")}.`, `relance: ${DATETIME("2026-09")}.`])
-      expect(((await call(tableWrite, { rows: [{ key: "2026-09", set: {} }] })).data?.rows as unknown[])[0]).toMatchObject({ status: "refused", problems: [`key: ${DATE("2026-09")}.`] })
-
-      const line = `line 2, column echeance: ${CSV_DATE("2026-09")}; line 2, column relance: ${DATETIME("2026-09-24")}`
-      const csv = `jour;echeance;relance\n${KEY};2026-09;2026-09-24`
-      expect(await refusal(call(tableImport, { csv }))).toContain(line)
-      expect(await refusal(importLot(await contextOf(CLAIRE), { table: PATH, file_name: "f.csv", columns: ["jour", "echeance", "relance"], rows: [[KEY, "2026-09", "2026-09-24"]] }))).toContain(line)
-
+    it("should store these forms as written by every door, a month as a key included", async () => {
+      const cells = { echeance: "2026-09", relance: "2026-09-24" }
+      const lines = [[KEY, "2026-09", "2026-09-24"], ["2026-10", "2026", "2026"]]
+      const csv = [["jour", "echeance", "relance"], ...lines].map((line) => line.join(";")).join("\n")
+      const rows = [{ key: KEY, set: cells }, { key: "2026-10", set: { echeance: "2026", relance: "2026" } }]
       const [parent, name] = PATH.split("/")
       const source = { source_url: "https://exemple.test/dates", parent, source: "dates", collision: "overwrite" }
-      const zipped = await runImport((await contextOf(CLAIRE)) as never, await importPlan("zip", zipSync({ [`${name}.csv`]: strToU8(csv) }), "dates.zip"), source as never)
-      expect(zipped.report.refused).toEqual([{ path: PATH, reason: expect.stringContaining(line) }])
-      const rows = [{ key: KEY, set: { echeance: "2026-09" } }]
       const tree = { format: "oto-tree", version: 1, exported_at: "2026-12-30T00:00:00Z", source: { org: "source" }, roots: [{ path: name, name }], nodes: [{ path: name, kind: "table", title: "Dates", summary: "Un essai.", table: { header: { ...HEADER, lifecycle: undefined }, rows } }] }
-      const grown = await runImport((await contextOf(CLAIRE)) as never, await importPlan("json", strToU8(JSON.stringify(tree)), "dates.json"), source as never)
-      expect(grown.report.refused).toEqual([{ path: `${PATH} (row ${KEY})`, reason: `echeance: ${DATE("2026-09")}.` }])
-      const [{ revision }] = await seed.admin<{ revision: number }[]>`select revision from platform.nodes where id = ${ref.nodeId(PATH)}`
-      const ticket = { userId: CLAIRE.user.id, email: null, ctx: null, kind: "csv", mode: "merge", path: PATH, name: "f.csv", title: null, summary: null, key: null, baseRevision: revision, publish: null } as const
-      expect(await refusal(writeUpload(await clientOf(ref, CLAIRE), CLAIRE, ticket, { bytes: strToU8(csv), origin: "https://acme.test" }))).toContain(line)
-      expect(await stored()).toEqual(before)
+      const transfer = async (kind: "zip" | "json", bytes: Uint8Array) => {
+        const { report } = await runImport((await contextOf(CLAIRE)) as never, await importPlan(kind, bytes, `dates.${kind}`), source as never)
+        expect(report.refused, kind).toEqual([])
+      }
+      const upload = async () => {
+        const [{ revision }] = await seed.admin<{ revision: number }[]>`select revision from platform.nodes where id = ${ref.nodeId(PATH)}`
+        const ticket = { userId: CLAIRE.user.id, email: null, ctx: null, kind: "csv", mode: "merge", path: PATH, name: "f.csv", title: null, summary: null, key: null, baseRevision: revision, publish: null } as const
+        return writeUpload(await clientOf(ref, CLAIRE), CLAIRE, ticket, { bytes: strToU8(csv), origin: "https://acme.test" })
+      }
+      const doors: [string, () => Promise<unknown>][] = [
+        ["table.write", () => call(tableWrite, { rows })],
+        ["table.import", () => call(tableImport, { csv })],
+        ["screen", async () => importLot(await contextOf(CLAIRE), { table: PATH, file_name: "f.csv", columns: ["jour", "echeance", "relance"], rows: lines })],
+        ["zip", () => transfer("zip", zipSync({ [`${name}.csv`]: strToU8(csv) }))],
+        ["tree", () => transfer("json", strToU8(JSON.stringify(tree)))],
+        ["link", upload],
+      ]
+      for (const [door, write] of doors) {
+        await place({ [KEY]: {} })
+        await write()
+        expect((await stored()).map(({ key, data }) => [key, data.jour, data.echeance, data.relance]), door).toEqual(lines.map(([key, echeance, relance]) => [key, key, echeance, relance]))
+      }
     })
 
     it("should refuse the change of type of a column that holds these forms", async () => {

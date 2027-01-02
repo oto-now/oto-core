@@ -32,8 +32,8 @@ type TableFacts = { rows: number; functions: ReadonlySet<string> }
 
 /** Forme attendue d'une valeur, citée après le type quand elle n'est pas évidente. */
 const FORMATS: Partial<Record<TableColumn["type"], string>> = {
-  date: "YYYY-MM-DD",
-  datetime: "with a time zone, e.g. 2026-09-24T14:30:00Z",
+  date: "YYYY-MM-DD, or YYYY-MM or YYYY if that is all you know",
+  datetime: "with a time zone, e.g. 2026-09-24T14:30:00Z, or YYYY-MM-DD, YYYY-MM or YYYY if that is all you know",
   bool: "true or false",
 }
 

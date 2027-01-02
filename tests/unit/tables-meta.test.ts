@@ -97,7 +97,7 @@ describe("valueProblem (AC3)", () => {
       [column("number"), "12000", 'expected a number, e.g. 12000 (not "12000")'],
       [column("number"), true, "expected a number, e.g. 12000 (not true)"],
       [column("date"), "2026-02-28", null],
-      [column("date"), "2026-02-30", 'expected a date, e.g. 2026-09-24 (not "2026-02-30")'],
+      [column("date"), "2026-02-30", 'expected a date, e.g. 2026-09-24, or 2026-09 or 2026 if that is all you know (not "2026-02-30")'],
       [column("datetime"), "2026-09-24T14:30:00+02:00", null],
       [column("datetime"), "2026-09-24T14:30:00", 'a time needs its time zone: write 2026-09-24T14:30:00+02:00 (not "2026-09-24T14:30:00")'],
       [column("bool"), false, null],

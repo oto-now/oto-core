@@ -100,7 +100,7 @@ export const tableRowWriteSchema = z.strictObject({
     .refine((set) => Object.keys(set).length <= MAX_ROW_COLUMNS, { error: `${MAX_ROW_COLUMNS} columns at most` })
     .optional()
     .describe(
-      'Values by column, e.g. {"contact": {"value": "Anne Roy", "comment": "Page équipe du site"}, "email": {"value": "anne@exemple.test", "link": "https://exemple.test/contact"}}; a new value needs its proof when the table requires it (table.schema says it), except the state column, set bare within its allowed changes; a bare value equal to the stored one is ignored; a null refuses its row (default: none).',
+      'Values by column, e.g. {"contact": {"value": "Anne Roy", "comment": "Page équipe du site"}, "email": {"value": "anne@exemple.test", "link": "https://exemple.test/contact"}}; a date as a text, 2026-09-24, or 2026-09 or 2026 if that is all you know; a new value needs its proof when the table requires it (table.schema says it), except the state column, set bare within its allowed changes; a bare value equal to the stored one is ignored; a null refuses its row (default: none).',
     ),
   clear: z.array(columnNameSchema).max(MAX_ROW_COLUMNS).optional().describe('Columns to empty, e.g. ["notes"] (default: none).'),
   verified_empty: z

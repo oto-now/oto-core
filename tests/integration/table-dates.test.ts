@@ -42,7 +42,7 @@ const HEADER = {
   closed: false,
   proof: false,
 }
-const DATE_REFUSED = (value: string) => `expected a date, e.g. 2026-09-24 (not "${value}")`
+const DATE_REFUSED = (value: string) => `expected a date, e.g. 2026-09-24, or 2026-09 or 2026 if that is all you know (not "${value}")`
 const KEY_REFUSED = (value: string) => `key: ${DATE_REFUSED(value)}.`
 
 type Given = { data?: Record<string, CellValue>; unwritten_claims?: number }
@@ -263,8 +263,8 @@ describe.skipIf(!sqlConfigured)(portable("dates and instants of a table"), { tim
       await place({ "2026-09-24": { data: { echeance: "09/24/2026" } } })
       expect(await refusal(csv("jour;echeance;relance", "24/09/2026;09/24/2026;2026-09-24T14:30", "25/09/2026;09/25/2026;", "26.09.2026;;"))).toBe(
         'Nothing was written: line 2, column relance: a time needs its time zone: write 2026-09-24T14:30:00+02:00, or pass time_zone, e.g. "Europe/Paris" (not "2026-09-24T14:30"); ' +
-          'line 3, column echeance: expected a date, e.g. 2026-09-24 or 24/09/2026 (day first) (not "09/25/2026"); ' +
-          'line 4, column jour: expected a date, e.g. 2026-09-24 or 24/09/2026 (day first) (not "26.09.2026").',
+          'line 3, column echeance: expected a date, e.g. 2026-09-24 or 24/09/2026 (day first), or 2026-09 or 2026 if that is all you know (not "09/25/2026"); ' +
+          'line 4, column jour: expected a date, e.g. 2026-09-24 or 24/09/2026 (day first), or 2026-09 or 2026 if that is all you know (not "26.09.2026").',
       )
       expect(await stored()).toMatchObject([{ key: "2026-09-24", revision: 1 }])
     })
