@@ -84,6 +84,16 @@ function sharedMention(shared: readonly ConnectorAccount[], words: RefusalWords)
   }
 }
 
+/** Les comptes qui serviraient l'appel, à nommer, avant les comptes partagés (`shared`) : l'appelant choisit, jamais le service. */
+function ableMention(able: readonly ConnectorAccount[], shared: { text: string; details?: Record<string, unknown> }): { text: string; details?: Record<string, unknown> } {
+  if (able.length === 0) return shared
+  const named = boundedList(able.map((account) => `« ${account.label} » (${account.owner.description}${quotedDescription(account.description)})`))
+  return {
+    text: ` Accounts that allow this function, used here only when named: ${named}. ${ASK_WHICH} Then call again with account: "<label>".${shared.text}`,
+    details: { ...shared.details, other_accounts: able.map(({ id, label }) => ({ id, label })) },
+  }
+}
+
 /**
  * Texte et code d'un refus de compte (AC15, AC16), une fois connus ceux à qui demander ; 20
  * comptes nommés au plus (N32), consigne de demander à l'utilisateur sur une ambiguïté (N31).
@@ -129,7 +139,7 @@ export function accountRefusal(refusal: AccountRefusal, fn: FunctionTraits, word
     case "named_outside_level":
       return outsideLevelRefusal(connectionOf(words), words.orgName, refusal.account, { owner: words.owners?.get(refusal.account.owner.userId ?? "") })
     case "outside_level":
-      return outsideLevelRefusal(connectionOf(words), words.orgName, refusal.account, { shared: sharedMention(refusal.shared, words) })
+      return outsideLevelRefusal(connectionOf(words), words.orgName, refusal.account, { shared: ableMention(refusal.able, sharedMention(refusal.shared, words)) })
     case "ambiguous_step": {
       const personal = refusal.accounts.every((account) => account.owner.kind === "user")
       const whose = refusal.team ? `of team ${refusal.team.name}` : personal ? "of yours" : "of the organisation"

@@ -120,8 +120,11 @@ export type AccountRefusal =
   | { kind: "named_owner_left"; account: ConnectorAccount }
   | { kind: "ambiguous_step"; team: TeamRef | null; accounts: ConnectorAccount[] }
   | { kind: "below_level"; accounts: ConnectorAccount[]; shared: ConnectorAccount[] }
-  /** Le compte actif de l'appelant est connecté à un niveau d'accès qui ne couvre pas la fonction : il le reconnecte à un autre. */
-  | { kind: "outside_level"; account: ConnectorAccount; shared: ConnectorAccount[] }
+  /**
+   * Un compte actif de l'appelant est connecté à un niveau d'accès qui ne couvre pas la fonction, et l'appel n'en nomme
+   * aucun : il le reconnecte à un autre niveau, ou nomme un de ceux qui peuvent servir (`able`, sans choix à sa place).
+   */
+  | { kind: "outside_level"; account: ConnectorAccount; able: ConnectorAccount[]; shared: ConnectorAccount[] }
   | { kind: "none"; team: TeamRef | null; shared: ConnectorAccount[] }
   /** Connecteur à comptes personnels : aucun compte de la personne (`account` nul), ou le sien est à reconnecter. */
   | { kind: "connect_needed"; account: ConnectorAccount | null; shared: ConnectorAccount[] }
@@ -254,7 +257,7 @@ function bypassMarked(choice: AccountChoice, steps: readonly { accounts: readonl
  * Compte d'un appel (H83 ; `droits-d-acces.md` § Partage d'un compte de connecteur) : le compte nommé, sinon le compte
  * personnel de l'appelant, sinon celui de l'équipe porteuse, sinon celui de l'organisation, pour tout connecteur (plus
  * d'étape de slot, P37). À chaque étape, seul compte un compte actif dont le niveau atteint celui de la classe (H67), et dont le niveau d'accès choisi au
- * consentement couvre la fonction (`servedAt`) : seul à ne pas la couvrir, le refus dit à l'appelant de reconnecter le sien ;
+ * consentement couvre la fonction (`servedAt`) ; un compte de l'appelant écarté par ce seul niveau refuse l'appel qui n'en nomme aucun ;
  * deux à la même étape → ambiguïté, jamais de choix silencieux (N5). Le compte personnel d'un autre, même partagé, ne
  * sert que nommé : faute de compte, le refus le nomme avec son propriétaire, sans le prendre ; celui d'une personne
  * partie ne sert plus à personne d'autre. La clé du client passe avant celle de l'hôte : les trois étapes se jouent
@@ -276,21 +279,22 @@ export function chooseAccount(input: AccountChoiceInput): AccountChoice {
   const steps = [true, false].flatMap((client) =>
     byOwner.map(({ source, accounts }) => ({ source, accounts: accounts.filter((account) => hostKeyed.has(account.id) !== client) })),
   )
+  const shared = input.accounts.filter(
+    (account) => othersPersonal(account, caller) && canServe(account, input.fn, needed) && account.ownerLeft !== true,
+  )
+  // Un compte que l'appelant a connecté pour moins ne se remplace pas en silence par un autre des siens, de l'équipe ou de l'organisation.
+  const narrow = own.find((account) => account.status === "active" && account.level >= needed && !coveredBy(account, input.fn))
+  if (narrow) return { kind: "outside_level", account: narrow, able: steps.flatMap(({ accounts }) => accounts.filter((account) => canServe(account, input.fn, needed))), shared }
   for (const { source, accounts } of steps) {
     const usable = accounts.filter((account) => canServe(account, input.fn, needed))
     if (usable.length === 1) return bypassMarked(resolved(usable[0], source), byOwner, hostKeyed, needed)
     if (usable.length > 1) return { kind: "ambiguous_step", team: source === "team" ? team : null, accounts: usable }
   }
-  const shared = input.accounts.filter(
-    (account) => othersPersonal(account, caller) && canServe(account, input.fn, needed) && account.ownerLeft !== true,
-  )
   // Le sien est à reconnecter (un consentement que le tiers ne reconnaît plus) : la personne le reconnecte. Celui d'un
   // connecteur privé passé de la clé au consentement ne se cite qu'à défaut d'un consentement à reconnecter.
   const failed = own.filter((account) => account.status === "error")
   const broken = failed.find((account) => account.outdated !== "mode") ?? failed[0]
   if (input.personal === true && broken) return { kind: "connect_needed", account: broken, shared }
-  const narrow = own.find((account) => account.status === "active" && !coveredBy(account, input.fn))
-  if (narrow) return { kind: "outside_level", account: narrow, shared }
   const seen = steps.flatMap((step) => (step.source === "personal" ? [] : step.accounts)).filter((account) => account.status === "active")
   if (seen.length > 0) return { kind: "below_level", accounts: seen, shared }
   return input.personal === true ? { kind: "connect_needed", account: null, shared } : { kind: "none", team, shared }

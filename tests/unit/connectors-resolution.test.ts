@@ -610,7 +610,6 @@ describe("accountRefusal: lists of 1,000 accounts (N32)", () => {
 
     it("should serve an account without a kept level, or at full, and never one connected for less, unnamed", () => {
       for (const level of [null, "full"]) expect(accountOf(chooseAccount({ fn: WIDE, accounts: [own("a", level)], team: null, caller })).id).toBe("a")
-      expect(accountOf(chooseAccount({ fn: WIDE, accounts: [own("a", "read"), own("b", "full")], team: null, caller })).id).toBe("b")
       expect(accountOf(chooseAccount({ fn: LIST, accounts: [own("a", "read")], team: null, caller })).id).toBe("a")
     })
 
@@ -620,6 +619,20 @@ describe("accountRefusal: lists of 1,000 accounts (N32)", () => {
         expect([error.code, error.details?.refusal, error.details?.level, error.details?.reason, error.details?.url]).toEqual(["not_enabled", "access_level_denied", "read", "access_level", CONNECT_URL])
         expect(error.message).toContain("is connected at the access level « read », which does not allow this function: nothing was sent.")
         expect(error.message).not.toContain(WIDE.name)
+      }
+    })
+
+    it("should never replace the caller's own account connected for less by another one unless the call names it", () => {
+      for (const other of [own("b", "full"), MAIL_VENTES, MAIL_ACME]) {
+        const accounts = [own("a", "read"), other]
+        const choice = chooseAccount({ fn: WIDE, accounts, team: VENTES, caller })
+        expect(choice).toMatchObject({ kind: "outside_level", account: { id: "a" }, able: [{ id: other.id }] })
+        const error = refusalOf(choice, WORDS, WIDE)
+        expect(error.message).toContain(`used here only when named: « ${other.label} »`)
+        expect(error.details?.other_accounts).toEqual([{ id: other.id, label: other.label }])
+        expect(accountOf(chooseAccount({ fn: WIDE, accounts, team: VENTES, caller, account: other.label })).id).toBe(other.id)
+        // Une fonction que son niveau couvre le prend, comme avant.
+        expect(accountOf(chooseAccount({ fn: LIST, accounts: [own("a", "read"), MAIL_ACME], team: VENTES, caller })).id).toBe("a")
       }
     })
 

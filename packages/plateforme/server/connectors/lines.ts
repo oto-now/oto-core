@@ -127,7 +127,7 @@ function wholeLine(outcome: NeedOutcome): string {
     case "several_accounts":
       return `${outcome.team ? `${teamWords(outcome.team)}, several accounts` : "several organisation accounts"}; ask the user which one and pass account in the call: ${labelList(outcome.labels)}.`
     case "outside_level":
-      return `account « ${cut(outcome.label, MAX_LABEL_CHARS)} » is connected at the access level « ${outcome.level} »: calls will be refused until the user connects it again at a wider level.`
+      return `account « ${cut(outcome.label, MAX_LABEL_CHARS)} » is connected at the access level « ${outcome.level} »: a call that names no other account will be refused until the user connects it again at a wider level.`
     case "to_connect":
       return "no account of yours: calls will be refused until the user connects their own account (Connect my account)."
   }

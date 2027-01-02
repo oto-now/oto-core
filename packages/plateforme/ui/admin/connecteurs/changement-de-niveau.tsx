@@ -13,7 +13,7 @@ export function ChangementDeNiveau({ connecteur, acces, outil, niveaux, actuel, 
   const [choisi, setChoisi] = useState(actuel)
   return (
     <Section titre="Accès donné à votre assistant">
-      <ChoixDuNiveau niveaux={niveaux} choisi={choisi} choisir={setChoisi} />
+      <ChoixDuNiveau niveaux={niveaux} choisi={choisi} choisir={setChoisi} outil={outil} avant={actuel} />
       {!niveaux.includes(choisi) ? (
         <p className="oto-caption">{`${outil} ne propose plus l'accès que vous aviez donné : choisissez-en un autre.`}</p>
       ) : choisi === actuel ? (

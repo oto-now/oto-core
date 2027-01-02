@@ -23,7 +23,7 @@ export function AutorisationChezLeTiers({ etape, libelle, retour }: Autorisation
       rienDAutre={rattache}
       suite={(accord, { bloque, bouton }) => (
         <div className="flex flex-col gap-4">
-          {etape.levels && <ChoixDuNiveau niveaux={etape.levels.offered} choisi={niveau} choisir={setNiveau} />}
+          {etape.levels && <ChoixDuNiveau niveaux={etape.levels.offered} choisi={niveau} choisir={setNiveau} outil={etape.label} avant={etape.levels.current} />}
           <ConnexionParConsentement
             ressource={rattache ? "hosted-link" : "connector-consent"}
             connecteur={etape.connector}

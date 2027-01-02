@@ -15,17 +15,29 @@ const MOTS: Record<string, { nom: string; aide: string }> = {
 /** Le nom lisible d'un niveau d'accès. */
 export const nomDuNiveau = (niveau: string): string => MOTS[niveau]?.nom ?? niveau
 
-type ChoixProps = { niveaux: readonly string[]; choisi: string; choisir: (niveau: string) => void }
+type ChoixProps = {
+  niveaux: readonly string[]
+  choisi: string
+  choisir: (niveau: string) => void
+  /** Le nom de l'outil, et le niveau d'un compte que la personne y a déjà connecté : réduire un accès complet ne le retire pas chez le tiers. */
+  outil: string
+  avant?: string | null
+}
 
-export function ChoixDuNiveau({ niveaux, choisi, choisir }: ChoixProps) {
+export function ChoixDuNiveau({ niveaux, choisi, choisir, outil, avant }: ChoixProps) {
   const nom = useId()
   return (
-    <RadioGroup
+    <div className="flex flex-col gap-3">
+      <RadioGroup
       legend="Ce que vous autorisez"
       name={nom}
       value={choisi}
       onChange={choisir}
       options={niveaux.map((niveau) => ({ value: niveau, label: nomDuNiveau(niveau), description: MOTS[niveau]?.aide }))}
     />
+      {avant === "full" && choisi !== "full" && (
+        <p className="oto-caption">{`${outil} peut garder l'ancienne autorisation. Pour la retirer, révoquez-la chez ${outil}, puis reconnectez.`}</p>
+      )}
+    </div>
   )
 }

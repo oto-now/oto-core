@@ -39,7 +39,7 @@ export function SaisieDuCompteAConnecter({ etape }: { etape: Saisie }) {
     aAdopter: false,
     fonctions: [],
     miens: [],
-    mesComptes: [],
+    mesComptes: [], mesNiveaux: [],
     connectes: 0,
     formulaire: etape.form,
   }

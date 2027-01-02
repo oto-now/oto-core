@@ -44,7 +44,11 @@ export function ConnexionChezLeTiers({ outil, ici, sujets, moi, administre, annu
   const [partage, setPartage] = useState<PartageDeLAjout>(SANS_PARTAGE)
   const [question, setQuestion] = useState<Accord | null>(null)
   const niveaux = outil.formulaire?.levels
-  const [niveau, setNiveau] = useState("full")
+  // Le niveau d'un compte déjà connecté par cette façon, un restreint d'abord : le reconnecter ici ne l'élargit pas sans qu'on le choisisse.
+  const gardes = outil.mesNiveaux.filter((garde) => garde.acces === outil.acces?.nom && niveaux?.includes(garde.niveau)).map((garde) => garde.niveau)
+  const avant = gardes.find((garde) => garde !== "full") ?? gardes.at(0)
+  const [choisi, setNiveau] = useState<string | null>(null)
+  const niveau = choisi ?? avant ?? "full"
   const partageChoisi = partage.general !== null || partage.regles.length > 0
 
   /** Avant de partir : l'accord du premier partage, puis le partage gardé pour le retour ; sans partage, on part. */
@@ -93,7 +97,7 @@ export function ConnexionChezLeTiers({ outil, ici, sujets, moi, administre, annu
         />
       )}
       {partageChoisi && !stockageDisponible() && <p className="oto-caption">Ce navigateur ne gardera pas ce partage pendant la connexion : vous le poserez au retour, dans le détail.</p>}
-      {niveaux && <ChoixDuNiveau niveaux={niveaux} choisi={niveau} choisir={setNiveau} />}
+      {niveaux && <ChoixDuNiveau niveaux={niveaux} choisi={niveau} choisir={setNiveau} outil={outil.libelle} avant={avant} />}
       <FonctionsDuConnecteur titre="Ce que votre assistant IA pourra faire" fonctions={outil.fonctions} />
       <p className="oto-caption min-w-0">{`Vous autorisez chez ${outil.libelle}, puis vous revenez ici. Le connecteur reste à vous, à votre nom.`}</p>
       <PiedDeLaFiche>

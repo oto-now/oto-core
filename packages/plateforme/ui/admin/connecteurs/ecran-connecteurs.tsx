@@ -181,6 +181,8 @@ function mesConnecteurs(donnees: DonneesDesConnecteurs, moi: string): MonConnect
       id: compte.id,
       connecteur: compte.connector,
       libelle: compte.label,
+      acces: compte.access,
+      niveau: compte.accessLevel,
       fonctionne: fonctionne(etatDuCompte(compte, formulaireDuCompte(formulaires, compte), moi, { bloquePar: bloquePar(compte.connector, donnees.connectors), sansSonAcces: sansAcces(formulaires, compte) })),
     }))
 }
