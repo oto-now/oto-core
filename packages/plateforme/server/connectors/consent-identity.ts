@@ -59,6 +59,10 @@ function organizationsIn(answer: unknown, path: string, more: string | null): st
   return given.includes(null) ? [] : [...new Set(given as string[])]
 }
 
+/** La lecture de l'organisation : celle de l'identité, avec sa garde d'adresse, à une autre adresse et sans ses paramètres fixes. */
+const organizationCall = ({ fn, ...identity }: PreparedFunction, address: OrganizationReading["address"]): PreparedFunction =>
+  ({ ...identity, address, fn: { ...fn, request: { ...fn.request, constants: undefined } } })
+
 /**
  * Qui a consenti : la valeur non vide au chemin `identity.path` de la réponse de la fonction d'identité, ou de l'adresse
  * d'identité (un `GET` avec le jeton neuf, préparé comme une fonction : `declaration.ts`) ; et, dans la même réponse,
@@ -81,7 +85,7 @@ export async function consentingIdentity(
   if (said && (subject || auth.identity.subject === null)) {
     const { organization } = auth.identity
     const read = async ({ address, path, more }: OrganizationReading) =>
-      organizationsIn((await executeDescribed({ ...connector.identity, address }, { credential, accountId: pacingKey }, {})).answers[0], path, more)
+      organizationsIn((await executeDescribed(organizationCall(connector.identity, address), { credential, accountId: pacingKey }, {})).answers[0], path, more)
     const organizations = organization === undefined ? [] : typeof organization === "string" ? organizationsIn(answers[0], organization, null) : await read(organization)
     return { who: said, subject: subject || null, organizations }
   }
