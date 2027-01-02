@@ -24,6 +24,7 @@ import { SELECTION } from "../libelles"
 import { Publication } from "../publication"
 import { EDITEUR_RICHE } from "./libelles"
 import { LigneDAnnonce, useAnnonce } from "./annonce"
+import { useAnnulerHorsDuTexte } from "./annuler-hors-du-texte"
 import { morceauDuTexteColle } from "./collage"
 import { documentDesBlocs } from "./document"
 import { extensionsDeLaVue, type GestesDeLaVue } from "./extensions-de-la-vue"
@@ -161,6 +162,7 @@ export function VueDuDocument(props: VueDuDocumentProps) {
   // L'état, et la synchronisation qui l'a donné : les lignes d'état se rendent avec les deux.
   const [{ etat, montee }, setSuivi] = useState<{ etat: EtatDeLaSynchronisation; montee: SynchronisationDuDocument | null }>({ etat: ETAT_VIDE, montee: null })
   useBlocCommente(editor)
+  useAnnulerHorsDuTexte(zone, editor)
   useEffect(() => {
     editeur.current = editor
   }, [editor])
