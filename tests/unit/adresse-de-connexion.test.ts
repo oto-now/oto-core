@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { applicationFamily, type OrgApplicationFamily } from "../../packages/plateforme/server/catalog/connector-source"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
 import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
-import { boundFor, boundState, hostsIn } from "../../packages/plateforme/server/connectors/org-application-binding"
+import { boundFor, boundState, secretHostsIn } from "../../packages/plateforme/server/connectors/org-application-binding"
 import { prepareUserConsent } from "../../packages/plateforme/server/connectors/oauth-user"
 import { hostPatternProblem, sameHost, settingHostProblem } from "../../packages/plateforme/server/connectors/setting-host"
 import { settingValueProblem } from "../../packages/plateforme/server/connectors/settings"
@@ -104,7 +104,7 @@ describe("what an application was entered for", () => {
   it("should bind to the address entered, and be stale for any other", () => {
     const family = familyFor(addressedConsentConnector("crm"), {})
     const bound = boundFor(family, ACME) as string
-    expect(hostsIn(bound)).toEqual(["acme.my.salesforce.com"])
+    expect(secretHostsIn(bound)).toEqual(["acme.my.salesforce.com"])
     expect(bound).not.toContain("{")
     expect(boundState({ bound_to: bound, address: ACME }, family)).toBe("ready")
     for (const address of ["https://autre.my.salesforce.com", null, "https://login.salesforce.com"]) expect(boundState({ bound_to: bound, address }, family), String(address)).toBe("stale")

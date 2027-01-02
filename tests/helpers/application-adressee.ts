@@ -8,6 +8,7 @@ import { handlePlateforme } from "@otomata_tech/oto_platform/api"
 import { callFunction, setOrgOauthApplication } from "@otomata_tech/oto_platform/server"
 import { completeConnectorConsent, startConnectorConsent } from "../../packages/plateforme/server/connectors/consent"
 import { registerConnectors } from "../../packages/plateforme/server/connectors/declaration"
+import type { ConnectorView } from "../../packages/plateforme/server/connectors/definition"
 import { openConnector } from "../../packages/plateforme/server/connectors/opening-changes"
 import { resolveIdentity } from "../../packages/plateforme/server/identity"
 import { addressedConsentConnector, TERMS } from "../factories/described-connector"
@@ -69,13 +70,17 @@ function addressedProvider() {
   return { said, state, answer, authorize }
 }
 
-export async function addressedSetup(wire: () => Wire) {
+/** Le connecteur du montage, ce que l'administratrice relit, et l'adresse ou la région qu'elle saisit. */
+export type AddressedGiven = { connector: (name: string) => ConnectorView; boundTo: (connector: string) => string; address: string }
+const BY_ADDRESS: AddressedGiven = { connector: addressedConsentConnector, boundTo: () => ADDRESSED_BOUND_TO, address: ACME }
+
+export async function addressedSetup(wire: () => Wire, given: AddressedGiven = BY_ADDRESS) {
   const NAME = `t${hex(4)}`
   const savedKey = process.env.PLATFORM_VAULT_KEY
   process.env.PLATFORM_VAULT_KEY = randomBytes(32).toString("base64")
   const fx = createLocalFixtures()
   const admin = testAdminSql()
-  registerConnectors([{ ...addressedConsentConnector(NAME), terms: TERMS }], { onOpening: [NAME], orgApplications: { [ADDRESSED]: { label: "Tiers", connectors: [NAME] } } })
+  registerConnectors([{ ...given.connector(NAME), terms: TERMS }], { onOpening: [NAME], orgApplications: { [ADDRESSED]: { label: "Tiers", connectors: [NAME] } } })
   await admin`insert into platform.connectors (name, label) values (${NAME}, 'Crm') on conflict (name) do nothing`
   const staffUser = await fx.createUser({ fullName: "Sol Équipe" })
   await fx.makeStaff(staffUser.id)
@@ -88,8 +93,8 @@ export async function addressedSetup(wire: () => Wire) {
   const originOf = (person: Person) => `https://${person.host}`
 
   /** Une administratrice pose l'application de son organisation, son adresse avec elle. */
-  const setApplication = (ada: Person, client: Client, address: string | undefined = ACME, more: Record<string, unknown> = {}) =>
-    setOrgOauthApplication(ada.db, ada.identity, { provider: ADDRESSED, client_id: client.clientId, client_secret: client.clientSecret, bound_to: ADDRESSED_BOUND_TO, ...(address === undefined ? {} : { address }), ...more })
+  const setApplication = (ada: Person, client: Client, address: string | undefined = given.address, more: Record<string, unknown> = {}) =>
+    setOrgOauthApplication(ada.db, ada.identity, { provider: ADDRESSED, client_id: client.clientId, client_secret: client.clientSecret, bound_to: given.boundTo(NAME), ...(address === undefined ? {} : { address }), ...more })
 
   async function organisation() {
     const org = await fx.buildReferenceOrg()

@@ -63,6 +63,22 @@ Chez certains tiers, chaque organisation a son propre hôte (Salesforce : son My
 - **Le secret ne suit pas l'adresse** : `bound_to` la porte. La changer demande de ressaisir l'identifiant et le secret, et se refuse tant qu'un compte ou une autorisation à révoquer en dépend (`application_in_use`), comme un changement de client. Le départ d'une connexion la retient ; changée au retour, rien ne part (`application_changed`). La liaison gardée se compare à un seul endroit (`org-application-binding.ts`).
 - **Une connexion refusée** laisse une autorisation chez le tiers : le refus et l'écran disent qu'elle peut y rester active, et que la personne la retire dans les réglages de son compte. Salesforce ne documente pas d'adresse fixe de cette page : la description n'en donne pas.
 
+### Un tiers à régions
+
+Chez d'autres tiers (Zoho), l'hôte dépend de la région du compte, et l'API n'est pas à l'hôte de connexion. L'administrateur choisit alors une région avec l'identifiant et le secret ; elle se garde dans `address`, et suit les mêmes règles que l'adresse de connexion, sauf ce qui suit (`login-region.ts`).
+
+- **Une liste fermée** : le seul réglage est un `choice` sans défaut. La description donne une adresse par région à l'autorisation, au jeton, à la révocation, à l'identité et à l'API (`authorizeUrls`, `tokenUrls`, `revoke.urls`, `identity.urls`, `baseUrls`). Aucun hôte ne se saisit, aucun ne vient d'une réponse : `fromToken` est refusé, une adresse rendue avec un jeton n'est ni lue ni suivie.
+- **Le secret, le code et le jeton de rafraîchissement** vont à un seul hôte par région : les trois premières adresses le partagent, sinon la déclaration est refusée. Le jeton d'accès va aussi à l'identité et à l'API. `bound_to` porte toutes ces adresses : si l'une change dans la description, l'application est à ressaisir.
+- **La base** tient la liste exacte des régions de chaque tiers ; une de plus demande une migration. Le code refuse en plus, à l'écriture et à chaque lecture, la valeur d'un autre tiers.
+- **L'organisation du tiers** se lit dans l'identité, ou à sa propre adresse (`identity.organization` : `urls`, `path`, `more`), un `GET` de plus avec le jeton neuf. Le chemin traverse les listes. Un identifiant est un texte, ou un entier que JSON rend sans perte ; un seul illisible, ou une page de plus annoncée, et aucune organisation n'est lue.
+- **Une seule organisation par compte**, la même pour tous. Un compte de plusieurs est refusé (`provider_organizations`), sauf si chaque appel porte celle déjà retenue (`organizationHeader`).
+- **`organizationHeader`** : l'en-tête où chaque appel porte l'organisation retenue, lue avec l'application. L'assistant ne la donne ni ne la choisit ; aucune fonction ne pose un en-tête de ce nom ; sans organisation retenue, rien ne part.
+- **Les droits** se joignent par `scopeSeparator`. Si le tiers dit en avoir accordé moins que demandé, rien n'est rangé (`granted_scopes`).
+- **Oublier l'organisation retenue** : un administrateur la lit sur l'îlot et peut l'effacer sans ressaisir le secret. Les comptes déjà rangés passent à reconnecter dans la même transaction (`forget_provider_organization`).
+- **L'organisation du compte** : un compte garde celle sous laquelle il a été rangé (`accounts.provider_org_id`). Chaque appel et chaque renouvellement exigent que l'application tienne la même, relue sous le verrou ; sinon rien ne part, et le compte se reconnecte. Cela vaut pour toute application à adresse de connexion.
+- **Droits** : si le tiers ne dit pas lesquels il accorde, ceux que garde le compte sont ceux demandés, pas ceux constatés.
+- **Après la restauration d'une sauvegarde**, un administrateur revérifie l'organisation retenue : l'oubli n'est pas dans la liste des effacements à refaire.
+
 ### Connecter, appeler, déconnecter
 
 - **Départ** : l'ouverture dit quelle application sert. `org` sans application prête : `not_enabled` (`application_missing`, `application_stale`), les administrateurs nommés. **Jamais de repli sur celle de l'hôte.**

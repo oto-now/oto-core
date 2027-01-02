@@ -166,6 +166,11 @@ export const REFUS_DU_RETRAIT_DE_L_APPLICATION_D_ORGANISATION: MessagesDuGeste =
   not_found: "Cette application est déjà retirée.",
 }
 
+export const REFUS_DE_L_OUBLI: MessagesDuGeste = {
+  organisation_administrator_required: RESERVE_DE_L_ORGANISATION,
+  not_found: "Aucune organisation n'est retenue. Rechargez la page.",
+}
+
 /** La règle d'une adresse de connexion, dite quand le service la refuse, sans répéter la valeur saisie. */
 const ADRESSE_REFUSEE = "Cette adresse n'est pas admise. Elle commence par https://, puis le nom d'hôte propre à votre organisation chez ce service, sans rien après."
 

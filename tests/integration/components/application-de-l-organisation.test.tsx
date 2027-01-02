@@ -21,11 +21,12 @@ const ABSENTE: OrgOauthApplication = {
   clientId: null,
   updatedAt: null,
   sentTo: [],
+  accessTo: [],
   boundTo: "liaison-1",
-  login: { label: "Adresse de connexion", host: ".*", address: null },
+  login: { label: "Adresse de connexion", host: ".*", choices: null, address: null, organization: null },
   redirectUri: RETOUR,
 }
-const POSEE: OrgOauthApplication = { ...ABSENTE, state: "ready", clientId: "client-1", updatedAt: "2026-12-22T10:00:00.000Z", sentTo: ["acme.tiers.example"], login: { label: "Adresse de connexion", host: ".*", address: "https://acme.tiers.example" } }
+const POSEE: OrgOauthApplication = { ...ABSENTE, state: "ready", clientId: "client-1", updatedAt: "2026-12-22T10:00:00.000Z", sentTo: ["acme.tiers.example"], login: { label: "Adresse de connexion", host: ".*", choices: null, address: "https://acme.tiers.example", organization: null } }
 
 const DONNEES: DonneesDesConnecteurs = {
   accounts: [],
@@ -173,5 +174,31 @@ describe("the OAuth application of the organisation, missing when a tool is adde
     const fiche = ouvrirLaFiche()
     expect(fiche.getByRole("button", BOUTON)).toBeInTheDocument()
     expect(fiche.queryByLabelText(SECRET)).toBeNull()
+  })
+})
+
+describe("chez un tiers à régions", () => {
+  const REGION = { label: "Région", host: null, choices: ["com", "eu"], address: null, organization: null }
+
+  it("propose les régions, dit où part le secret, et envoie la région choisie", async () => {
+    fetchMock.mockImplementation(async () => reponse(200, { data: { application: POSEE } }))
+    render(ecran({ ...ABSENTE, login: REGION }))
+    expect(ilot().getByText(/hôte de connexion de la région choisie/)).toBeTruthy()
+    saisir(IDENTIFIANT, "client-1")
+    saisir(SECRET, "s3cret")
+    enregistrer()
+    await waitFor(() => expect(envois()).toHaveLength(1))
+    expect(envois()[0].corps).toMatchObject({ address: "com", client_id: "client-1" })
+  })
+
+  it("montre l'organisation retenue, et l'oublie après une confirmation", async () => {
+    fetchMock.mockImplementation(async () => reponse(200, { data: { application: POSEE } }))
+    render(ecran({ ...POSEE, sentTo: ["login.tiers.example"], accessTo: ["api.tiers.example"], login: { ...REGION, address: "eu", organization: "900" } }))
+    expect(ilot().getByText(/api\.tiers\.example ne reçoit que le jeton d'accès/)).toBeTruthy()
+    expect(ilot().getByText(/retenue au premier compte connecté : 900/)).toBeTruthy()
+    fireEvent.click(ilot().getByRole("button", { name: "Oublier l'organisation Tiers retenue" }))
+    expect(fetchMock).not.toHaveBeenCalled()
+    fireEvent.click(await screen.findByRole("button", { name: "Oublier l'organisation" }))
+    await waitFor(() => expect(envois()).toEqual([expect.objectContaining({ url: "/api/platform/admin/oauth-applications/tiers/organization", methode: "DELETE" })]))
   })
 })

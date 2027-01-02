@@ -21,6 +21,7 @@ const AUTH_KEYS: Readonly<Record<string, readonly string[]>> = {
   oauth2_refresh_token: [...EXCHANGE_KEYS, "refreshToken"],
   oauth2_user: [
     "authorizeUrl",
+    "authorizeUrls",
     "tokenUrl",
     "tokenUrls",
     "clientAuth",
@@ -34,8 +35,10 @@ const AUTH_KEYS: Readonly<Record<string, readonly string[]>> = {
     "rotates",
     "exchange",
     "scopes",
+    "scopeSeparator",
     "accessLevels",
     "scopeImplies",
+    "organizationHeader",
     "prefix",
   ],
   oauth2_jwt_bearer: ["tokenUrl", "key", "scopes", "accessLevels", "scopeImplies", "defaultLevel", "prefix"],

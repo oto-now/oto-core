@@ -9,6 +9,7 @@ import { readBounded } from "../bounded-read"
 import { sendableBytes } from "../bytes"
 import { PlatformError, type PlatformErrorCode } from "../errors"
 import { isJsonObject } from "../json"
+import { rfcTokenError } from "./token-error-codes"
 import { doubtfulStatus, inDoubt, neverSent, withDoubt } from "./write-doubt"
 
 /** Une réponse plus grosse ne se lit pas : le résultat d'un outil tient de toute façon en 45 000 caractères. */
@@ -436,14 +437,22 @@ export async function requestSignIn(api: ConnectorApi, request: ApiRequest, fetc
   return { status: answer.status, value: null }
 }
 
+/** Ce qui se lit au plus de la réponse d'une révocation. */
+const REVOCATION_ANSWER_MAX = 16_384
+
 /**
- * Une révocation au point de révocation d'un tiers (RFC 7009, `revocation.ts`) : un seul envoi, dont ne se lit que le
- * statut ; le corps, qui ne dit rien de plus, n'est ni lu ni journalisé.
+ * Une révocation au point de révocation d'un tiers (RFC 7009, `revocation.ts`) : un seul envoi, dont se lit le statut ;
+ * et sous un 2xx, si le corps porte un code `error` (un tiers qui refuse en 200) : rien n'est alors révoqué (`refused`). Rien du
+ * corps n'est rendu ni journalisé ; illisible, il ne dit rien de plus que son statut.
  */
-export async function requestRevocation(api: ConnectorApi, request: ApiRequest, fetcher: Fetch): Promise<number> {
+export async function requestRevocation(api: ConnectorApi, request: ApiRequest, fetcher: Fetch): Promise<{ status: number; refused: boolean }> {
   const answer = await send(api, request, fetcher)
-  await answer.body?.cancel().catch(() => undefined)
-  return answer.status
+  if (!answer.ok) {
+    await answer.body?.cancel().catch(() => undefined)
+    return { status: answer.status, refused: true }
+  }
+  const body = await readAnswer(api, answer, { bound: { maxBytes: REVOCATION_ANSWER_MAX, tooLarge: () => lostAnswer(api, "answered the revocation at length") } }).catch(() => null)
+  return { status: answer.status, refused: isJsonObject(body) && typeof body.error === "string" && body.error !== "" }
 }
 
 /**
@@ -457,24 +466,12 @@ const OAUTH_ERROR = /^[\x20-\x21\x23-\x5B\x5D-\x7E]{1,64}$/
 /** Une description d'erreur OAuth (RFC 6749 § 5.2), les mêmes caractères, bornée ; autre chose ne se lit pas. */
 const OAUTH_DESCRIPTION = /^[\x20-\x21\x23-\x5B\x5D-\x7E]{1,300}$/
 
-/**
- * Les codes qu'un tiers rend en HTTP 200 à son point de jeton, dans un corps sans `access_token` (Slack :
- * `{ "ok": false, "error": "invalid_code" }`), ramenés au code de la RFC 6749 § 5.2 qui dit la même chose ; un autre
- * code se garde tel quel.
- */
-const REFUSAL_ALIASES: Readonly<Record<string, string>> = {
-  invalid_code: "invalid_grant",
-  invalid_refresh_token: "invalid_grant",
-  invalid_client_id: "invalid_client",
-  bad_client_secret: "invalid_client",
-}
-
 /** Le refus que porte une réponse 2xx sans `access_token` mais avec un code `error` lisible ; sinon `null`. */
 function refusalInSuccess(status: number, body: unknown): TokenAnswer | null {
   if (!isJsonObject(body) || (typeof body.access_token === "string" && body.access_token)) return null
   const code = body.error
   if (typeof code !== "string" || !OAUTH_ERROR.test(code)) return null
-  return { ok: false, status, error: REFUSAL_ALIASES[code] ?? code, description: null }
+  return { ok: false, status, error: rfcTokenError(code), description: null }
 }
 
 /**
@@ -482,7 +479,7 @@ function refusalInSuccess(status: number, body: unknown): TokenAnswer | null {
  * réponse hors 2xx rend son statut, le code `error` de son corps et sa description (RFC 6749 § 5.2), pour distinguer un
  * consentement révoqué (`invalid_grant`) d'une application refusée ou d'une panne. Une réponse 2xx sans `access_token`
  * qui porte un code `error` (un tiers qui refuse en 200) est un refus aussi, son code ramené à celui de la RFC
- * (`REFUSAL_ALIASES`). Rien d'autre du corps n'est lu, et rien du corps n'est journalisé.
+ * (`rfcTokenError`). Rien d'autre du corps n'est lu, et rien du corps n'est journalisé.
  */
 export async function requestToken(api: ConnectorApi, request: ApiRequest, fetcher: Fetch): Promise<TokenAnswer> {
   let answer = await send(api, request, fetcher)

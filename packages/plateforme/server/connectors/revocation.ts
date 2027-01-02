@@ -24,7 +24,7 @@ export const needsApplication = ({ clientAuth, login }: ConsentRevocation): bool
 const isFinal = (status: number) => status >= 400 && status < 500 && status !== 429
 
 /**
- * Révoque le jeton chez le tiers ; vrai seulement s'il répond par un 2xx. Un refus, une panne ou un délai dépassé : faux,
+ * Révoque le jeton chez le tiers ; vrai seulement s'il répond par un 2xx qui ne dit pas d'erreur. Un refus, une panne ou un délai dépassé : faux,
  * après un second essai si la panne peut passer. Un jeton que le tiers dit déjà mort est un refus : rien ne prouve que
  * l'autorisation entière l'est.
  */
@@ -46,8 +46,9 @@ async function revoked({ definition, revoke, application, accountId }: Revocatio
   for (let attempt = 1; attempt <= ATTEMPTS; attempt++) {
     try {
       const api = { label: definition.label, baseUrl: url, timeoutMs: Math.min(definition.timeoutMs, ATTEMPT_TIMEOUT_MS), errors: [] }
-      const status = await requestRevocation(api, request, fetcher)
-      if (status >= 200 && status < 300) return true
+      const { status, refused } = await requestRevocation(api, request, fetcher)
+      if (!refused) return true
+      if (status < 300) return false
       if (isFinal(status)) return false
     } catch (error) {
       if (!(error instanceof PlatformError)) throw error

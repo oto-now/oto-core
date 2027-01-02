@@ -20,6 +20,7 @@ import { keylessCall } from "./keyless"
 import { ledgeredRun } from "./ledger"
 import { callerTransitFiles } from "./multipart"
 import type { UserConsentAuth } from "./oauth-user"
+import type { AddressSpec } from "./settings"
 import { holderReadsLine, limitedSend, refuseSend } from "./send-limits"
 
 /** Le tiers d'une fonction : le délai de la fonction s'il en déclare un, sinon celui du connecteur ; sa table d'erreurs ; si elle écrit. */
@@ -33,7 +34,7 @@ export function functionApi(definition: ConnectorView, fn: ConnectorFunctionDefi
  * jeton d'accès, par le même moteur qu'une fonction (client HTTP, redirection refusée, délai et table
  * d'erreurs du connecteur, renouvellement sur un 401). Elle n'entre pas au catalogue : l'agent ne l'appelle jamais.
  */
-export function identityAddress(definition: ConnectorView, auth: UserConsentAuth, url: string): PreparedFunction {
+export function identityAddress(definition: ConnectorView, auth: UserConsentAuth, address: AddressSpec): PreparedFunction {
   const fn: ConnectorFunctionDefinition = {
     name: `${definition.name}.identity`,
     connector: definition.name,
@@ -45,7 +46,7 @@ export function identityAddress(definition: ConnectorView, auth: UserConsentAuth
     refusals: [],
     request: { method: "GET", path: "", pathParams: [], query: {}, body: {}, headers: {} },
   }
-  return { connector: definition, fn, api: functionApi(definition, fn), address: { template: url }, auth, cursorArgument: null }
+  return { connector: definition, fn, api: functionApi(definition, fn), address, auth, cursorArgument: null }
 }
 
 /**

@@ -1500,6 +1500,8 @@ encore ouvert.
    Le rejeu peut refermer ce qui avait été rouvert avant la perte : un connecteur rendu à l'équipe, une application
    privée saisie de nouveau, un accès prolongé, une adresse rattachée de nouveau. Vérifiez-le avec les administrateurs et
    rouvrez à la main.
+   Une application OAuth à adresse de connexion ou à région revient avec l'organisation du tiers qu'elle tenait, même oubliée
+   depuis : un administrateur la revérifie à l'écran Connecteurs.
    Demandez aux administrateurs les réglages changés depuis la sauvegarde : la liste ne les porte pas tous. Puis
    `journal purge` et `transit purge`, et rouvrez, tâches planifiées comprises. Les lignes de tableau, commentaires et
    fichiers supprimés un par un depuis la sauvegarde sont revenus sans être nommés : prévenez les administrateurs des

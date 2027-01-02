@@ -298,6 +298,44 @@ export function addressedConsentConnector(name = "crm"): ConnectorView {
   }
 }
 
+/** Les adresses d'un tiers à régions, une par région. */
+const byRegion = (at: (region: string) => string) => ({ setting: "region", values: { com: at("com"), eu: at("eu") } })
+
+/**
+ * Le connecteur à consentement de test d'un tiers à régions : la connexion et l'API à deux hôtes, choisis avec l'application ;
+ * l'organisation du tiers lue à sa propre adresse, et portée par chaque appel (`organizationHeader`).
+ */
+export function regionalConsentConnector(name = "crm"): ConnectorView {
+  return {
+    ...consentConnector(name),
+    baseUrl: undefined,
+    baseUrls: byRegion((region) => `https://api.crm-${region}.example.test/v1`),
+    settings: [{ name: "region", label: "Region", type: "choice", choices: ["com", "eu"] }],
+    auth: {
+      kind: "oauth2_user",
+      authorizeUrls: byRegion((region) => `https://login.crm-${region}.example.test/auth`),
+      tokenUrls: byRegion((region) => `https://login.crm-${region}.example.test/token`),
+      clientAuth: "body",
+      scopes: ["contacts.read"],
+      scopeSeparator: ",",
+      authorizeParams: { access_type: "offline" },
+      refresh: "refresh_token",
+      rotates: false,
+      expiresInDefault: 3600,
+      identity: {
+        urls: byRegion((region) => `https://api.crm-${region}.example.test/v1/me`),
+        path: "users.0.email",
+        subject: "users.0.id",
+        scopes: ["me.read", "orgs.read"],
+        organization: { urls: byRegion((region) => `https://api.crm-${region}.example.test/v1/organizations`), path: "data.id", more: "info.more_records" },
+      },
+      revoke: { urls: byRegion((region) => `https://login.crm-${region}.example.test/revoke`), token: "refresh_token", clientAuth: "basic" },
+      organizationHeader: "orgId",
+      prefix: "Crm-oauthtoken ",
+    },
+  } as unknown as ConnectorView
+}
+
 /** Les droits exigés de chaque fonction du connecteur de test à niveaux, par nom court. */
 const FUNCTION_SCOPES: Record<string, string[]> = {
   get_company: ["contacts.read"],

@@ -9,7 +9,7 @@ import type { DeclaredConnector, OpeningDeclaration, OrgApplicationFamily } from
 import { CatalogRegistrationError } from "../catalog/erp"
 import { isJsonObject } from "../json"
 import type { ConsentLogin } from "./consent-address"
-import type { AddressSpec } from "./settings"
+import { baseAddress, type AddressSpec } from "./settings"
 
 /** Une famille telle que l'hôte la donne ; sa clé dans `orgApplications` nomme le tiers en base (`google`). */
 export type OrgApplicationOption = {
@@ -46,22 +46,34 @@ const PROVIDER = /^[a-z][a-z0-9_]{0,39}$/
 const LABEL_MAX = 80
 const CLAIM = /^[A-Za-z][A-Za-z0-9_.:/-]{0,199}$/
 
-const addressOf = (spec: AddressSpec): string | null => ("template" in spec ? spec.template : null)
+/** L'adresse d'une liaison : fixe ou à gabarit, sinon celle de chaque région (`{region: eu=https://… com=https://…}`). */
+const addressOf = (spec: AddressSpec): string =>
+  "template" in spec ? spec.template : `{${spec.bySetting.setting}: ${Object.entries(spec.bySetting.values).map(([region, address]) => `${region}=${address}`).join(" ")}}`
+
+/** L'adresse d'une région. */
+const addressAt = (spec: AddressSpec, region: string): string => ("template" in spec ? spec.template : spec.bySetting.values[region])
+
+type Binding = { boundTo: string; byRegion: Readonly<Record<string, string>> | null; login: ConsentLogin | null }
 
 /** Les adresses où part le secret de l'application et où la personne consent, pour un connecteur ; ou ce qui manque. */
-function bindingOf(connector: DeclaredConnector): { boundTo: string; login: ConsentLogin | null } | string {
+function bindingOf(connector: DeclaredConnector): Binding | string {
   const flows = connector.accesses.flatMap(({ auth }) => (auth.kind === "user_consent" ? [auth] : []))
   const [flow] = flows
   if (flows.length !== 1 || !flow) return "needs exactly one oauth2_user access"
   if (flow.revoke === null) return "does not declare revoke: an authorization given to an organisation's application could never be withdrawn"
-  const [token, authorize, revoke] = [flow.token, flow.authorize, flow.revoke.address].map(addressOf)
-  if (!token || !authorize || !revoke) return "needs fixed token, authorize and revoke addresses"
-  const boundTo = `token=${token} authorize=${authorize} revoke=${revoke}`
-  const { login, identity } = flow
-  if (!login) return { boundTo, login: null }
+  const { login, identity, token, authorize } = flow
+  const { address: revoke } = flow.revoke
+  const said = (at: (spec: AddressSpec) => string) => `token=${at(token)} authorize=${at(authorize)} revoke=${at(revoke)}`
+  if (!login) return { boundTo: said(addressOf), byRegion: null, login: null }
   if (connector.accesses.length > 1) return "takes its login address from the application: it cannot have other accesses"
   // Le jeton y part aussi : l'écran le montre, et la saisie vaut pour elle.
-  return { boundTo: "url" in identity ? `${boundTo} identity=${identity.url}` : boundTo, login }
+  const { setting } = login
+  const organization = typeof identity.organization === "object" ? identity.organization.address : null
+  const api = setting.type === "choice" ? baseAddress(connector.definition) : null
+  const whole = (at: (spec: AddressSpec) => string) =>
+    [said(at), ...Object.entries({ identity: "address" in identity ? identity.address : null, organization, api }).flatMap(([role, spec]) => (spec ? [`${role}=${at(spec)}`] : []))].join(" ")
+  const byRegion = setting.type === "choice" ? Object.fromEntries(setting.choices.map((region) => [region, whole((spec) => addressAt(spec, region))])) : null
+  return { boundTo: whole(addressOf), byRegion, login }
 }
 
 type Rules = Pick<OrgApplicationFamily, "domainClaim" | "revocationGroup">
@@ -115,8 +127,8 @@ function familyOf(provider: string, given: OrgApplicationOption, connectors: rea
     return binding
   })
   if (new Set(bindings.map(({ boundTo, login }) => JSON.stringify([boundTo, login?.setting ?? null]))).size > 1) return fail("its connectors do not share the same token, authorize and revoke addresses.")
-  const [{ boundTo, login }] = bindings
-  return { provider, label, connectors: [...given.connectors], domainClaim, boundTo, login: login?.setting ?? null, hostGroups, revocationGroup }
+  const [{ boundTo, byRegion, login }] = bindings
+  return { provider, label, connectors: [...given.connectors], domainClaim, boundTo, byRegion, login: login?.setting ?? null, hostGroups, revocationGroup }
 }
 
 /** L'ouverture déclarée, contrôlée contre les connecteurs déclarés ; lève au premier problème. */

@@ -109,7 +109,7 @@ describe("oauth2_user declaration", () => {
 
   it.each([
     ["credential fields", consentVariant({}, { credential: [{ name: "api_key", label: "API key", secret: true }] }), "crm: credential must be empty with oauth2_user: the tokens of a consent are not fields, and the OAuth application is never a field of an account."],
-    ["settings", consentVariant({}, { settings: [{ name: "region", label: "Region", type: "choice", choices: ["us", "eu"] }] }), "crm: auth oauth2_user takes a single setting, the url its login address comes from, with the host it admits."],
+    ["settings", consentVariant({}, { settings: [{ name: "region", label: "Region", type: "choice", choices: ["us", "eu"] }] }), "crm: auth oauth2_user: a region needs authorizeUrls, one address for each choice of region."],
     ["fromToken", consentVariant({ fromToken: ["instance_url"] }), "crm: auth oauth2_user: fromToken needs a url setting that the login address comes from."],
     ["a parameter the package sets", consentVariant({ authorizeParams: { redirect_uri: "https://evil.test" } }), "crm: auth oauth2_user: authorizeParams must not set redirect_uri, which the package sets itself."],
     ["a scope with a space", consentVariant({ scopes: ["a b"] }), "crm: auth oauth2_user: scopes must list texts without spaces."],

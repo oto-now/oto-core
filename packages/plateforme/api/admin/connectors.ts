@@ -8,13 +8,14 @@
 // droit (administrateur) et de la limite (`host_seats_max`). `POST` et `DELETE admin/connector-applications/<clé>` :
 // l'application OAuth d'un connecteur privé, par `setConnectorApplication` et `removeConnectorApplication`. `POST` et
 // `DELETE admin/oauth-applications/<tiers>` : l'application OAuth de l'organisation chez un tiers, par
-// `setOrgOauthApplication` et `removeOrgOauthApplication`. Aucun secret n'est rendu ni journalisé.
+// `setOrgOauthApplication` et `removeOrgOauthApplication` ; `DELETE …/<tiers>/organization` : l'organisation du tiers
+// qu'elle retient, par `forgetProviderOrganization`. Aucun secret n'est rendu ni journalisé.
 import { connectorRefSchema } from "../../schemas"
 import { orgOauthApplicationRefSchema } from "../../schemas/connector-opening"
 import type { PlatformDb } from "../../server/db"
 import { activateConnectorGesture, deactivateConnector } from "../../server/connectors/activations"
 import { activationPage } from "../../server/connectors/connect-link"
-import { orgOauthApplications, removeOrgOauthApplication, setOrgOauthApplication } from "../../server/connectors/org-application-admin"
+import { forgetProviderOrganization, orgOauthApplications, removeOrgOauthApplication, setOrgOauthApplication } from "../../server/connectors/org-application-admin"
 import { probeConnector } from "../../server/connectors/probe"
 import { assignConnectorSeat, listConnectorSeats, removeConnectorSeat } from "../../server/connectors/seats"
 import { PlatformError } from "../../server/errors"
@@ -178,6 +179,18 @@ export const orgApplicationRoute: Route = {
   journalArgs: (request) => ({ provider: providerOrNull(request) }),
   async handle({ db, identity, params, body, origin }) {
     await setOrgOauthApplication(db, identity, isJsonObject(body) ? { ...body, provider: params[1] } : body)
+    return { status: 200, data: { application: await orgApplicationOf(db, identity, params[1], origin) }, journal: { target: params[1] } }
+  },
+}
+
+/** Oublie l'organisation du tiers que tient l'application, pour un administrateur : `200 { application }`. */
+export const providerOrganizationRemovalRoute: Route = {
+  params: 3,
+  fixed: { 0: "oauth-applications", 2: "organization" },
+  target: providerOrNull,
+  journalArgs: (request) => ({ provider: providerOrNull(request) }),
+  async handle({ db, identity, params, origin }) {
+    await forgetProviderOrganization(db, identity, { provider: params[1] })
     return { status: 200, data: { application: await orgApplicationOf(db, identity, params[1], origin) }, journal: { target: params[1] } }
   },
 }

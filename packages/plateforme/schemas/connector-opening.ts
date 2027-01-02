@@ -30,7 +30,8 @@ export type OrgOauthApplicationInput = z.input<typeof orgOauthApplicationSchema>
  * changé, à ressaisir ; `ready`), son client, jamais son secret, sa dernière saisie (ISO 8601), les hôtes où part le secret,
  * `boundTo` à renvoyer avec la saisie, et l'adresse de retour à déclarer chez le tiers (`null` : adresse de l'organisation
  * inconnue). `login` : l'adresse de connexion à saisir avec le client, une seule pour toute l'organisation (son libellé, le motif
- * de son hôte, sa valeur) ; `null` : les adresses du tiers sont fixes.
+ * de son hôte, ou les régions entre lesquelles choisir, et sa valeur), et `organization`, l'identifiant de l'organisation du tiers
+ * retenue au premier compte (`null` : aucune) ; `null` : les adresses du tiers sont fixes.
  */
 export type OrgOauthApplication = {
   provider: string
@@ -40,8 +41,10 @@ export type OrgOauthApplication = {
   clientId: string | null
   updatedAt: string | null
   sentTo: string[]
+  /** Les autres hôtes du tiers, qui ne reçoivent que le jeton d'accès de chaque compte ; vide : aucun autre. */
+  accessTo: string[]
   boundTo: string
-  login: { label: string; host: string; address: string | null } | null
+  login: { label: string; host: string | null; choices: string[] | null; address: string | null; organization: string | null } | null
   redirectUri: string | null
 }
 

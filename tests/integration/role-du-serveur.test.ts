@@ -233,6 +233,7 @@ const UPDATED_BY_SERVER_ONLY: Record<string, string[]> = {
     "terms_agreements",
     // L'empreinte de l'autorisation chez le tiers (`20261229170900`), écrite avec les jetons du consentement.
     "provider_grant",
+    "provider_org_id",
     // L'application de l'organisation qui a connecté le compte (`20261231133000`), écrite avec ses jetons.
     "application_id",
     "label",
