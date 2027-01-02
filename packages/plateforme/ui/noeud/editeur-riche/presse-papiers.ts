@@ -100,6 +100,20 @@ function insererLesBlocs(vue: EditorView, blocs: readonly BlocEdite[]): void {
   vue.dispatch(vue.state.tr.replaceSelection(morceau).scrollIntoView().setMeta("uiEvent", "paste"))
 }
 
+/**
+ * Insère après coup des blocs confirmés : la sélection a pu changer depuis le collage (un bloc qu'il vient de poser peut
+ * être sélectionné), rien n'en est remplacé, ils arrivent à sa fin.
+ */
+function ajouterLesBlocs(vue: EditorView, blocs: readonly BlocEdite[]): void {
+  const { selection, schema } = vue.state
+  if (selection.empty) return insererLesBlocs(vue, blocs)
+  const noeuds = blocs.map((bloc) => noeudDuBloc(bloc, schema))
+  const fin = selection.to
+  // Entre deux blocs, chacun entre entier ; dans un texte, le morceau s'y fond comme un collage.
+  const tr = selection.$to.depth === 0 ? vue.state.tr.insert(fin, noeuds) : vue.state.tr.replaceRange(fin, fin, morceauDesNoeuds(noeuds))
+  vue.dispatch(tr.scrollIntoView().setMeta("uiEvent", "paste"))
+}
+
 /** Le texte brut (Ctrl+Maj+V) : une ligne par Texte, tel quel, sans lecture du markdown. */
 export function morceauBrut(texte: string, schema: Schema): Slice {
   const lignes = texte.replace(/\r\n?/g, "\n").split("\n")
@@ -140,10 +154,12 @@ export function coller(vue: EditorView, evenement: ClipboardEvent, brut: boolean
     evenement.preventDefault()
     const { blocs, exterieurs, ecartes, vueRetiree } = colles
     if (blocs.length > 0) insererLesBlocs(vue, blocs)
-    // La confirmation d'abord : sans elle, ce qui est retenu serait perdu sans le dire.
-    if (exterieurs.length > 0) gestes.proposer(EDITEUR_RICHE.exterieursRetenus(exterieurs.length), EDITEUR_RICHE.collerQuandMeme, () => insererLesBlocs(vue, exterieurs))
-    else if (ecartes > 0) gestes.annoncer(EDITEUR_RICHE.blocsNonColles(ecartes))
-    else if (vueRetiree) gestes.annoncer(EDITEUR_RICHE.vueNonCollee)
+    // La ligne d'annonce n'en montre qu'une : la confirmation dit aussi ce qui n'est pas collé.
+    const manques = [ecartes > 0 ? EDITEUR_RICHE.blocsNonColles(ecartes) : "", vueRetiree ? EDITEUR_RICHE.vueNonCollee : ""].filter(Boolean)
+    if (exterieurs.length > 0) {
+      const message = [EDITEUR_RICHE.exterieursRetenus(exterieurs.length), ...manques].join(" ")
+      gestes.proposer(message, EDITEUR_RICHE.collerQuandMeme, () => ajouterLesBlocs(vue, exterieurs))
+    } else if (manques.length > 0) gestes.annoncer(manques.join(" "))
     return true
   }
   if (chars(texte) > OP_TEXT_MAX) {
