@@ -7,12 +7,14 @@
 // l'écrivain (`ecriture.ts`) rende le texte à l'octet. Sans vue : ni React ni DOM monté ici.
 //
 // Les règles de lecture du HTML (`parseHTML`) sont celles du collage (décision du 17/12/2026) : seules les marques et
-// les blocs de texte et les listes connus d'oto passent, un lien n'est gardé que vers une adresse web que relit `en-ligne.ts`, et aucun
-// attribut de bloc (identité, données) ne se lit du HTML collé.
+// les blocs de texte, les listes et les tableaux de données passent, un lien n'est gardé que vers une adresse web que
+// relit `en-ligne.ts`, et aucun attribut de bloc (identité, données) ne se lit du HTML collé : un tableau simple est
+// refait du seul texte de ses cellules (`html-colle.ts`).
 import { getSchema, Mark, Node, type Attribute, type MarkConfig, type NodeConfig } from "@tiptap/core"
 import type { Schema } from "@tiptap/pm/model"
 import { fenceLanguage } from "../../../schemas/blocks-words"
 import { segmentsEnLigne, titreDuLien } from "../en-ligne"
+import { celluleSeule, tableauDuHtml } from "./html-colle"
 
 /** Le groupe des nœuds de premier niveau : un par bloc d'oto. Distinct de tout nom de nœud, qu'une expression de contenu lirait d'abord. */
 const GROUPE_DES_BLOCS = "blocs"
@@ -76,7 +78,8 @@ const Paragraphe = Node.create({
   group: GROUPE_DES_BLOCS,
   content: "inline*",
   addAttributes: attributsDuBloc,
-  parseHTML: () => [{ tag: "p" }],
+  // Les cellules d'un tableau qui ne fait pas un tableau simple : chacune son Texte.
+  parseHTML: () => [{ tag: "p" }, ...["td", "th"].map((tag) => ({ tag, getAttrs: (element: HTMLElement) => celluleSeule(element) && null }))],
   renderHTML: () => ["p", 0],
 })
 
@@ -189,6 +192,15 @@ const BlocAtome = Node.create({
   atom: true,
   selectable: true,
   addAttributes: () => ({ ...attributsDuBloc(), type: garde("paragraph"), texte: garde(null) }),
+  parseHTML: () => [
+    {
+      tag: "table",
+      getAttrs: (element) => {
+        const tableau = tableauDuHtml(element as HTMLTableElement)
+        return tableau ? { type: "simple_table", donnees: tableau } : false
+      },
+    },
+  ],
   renderHTML: ({ node }) => ["div", { "data-bloc": String(node.attrs.type) }],
 })
 

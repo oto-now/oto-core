@@ -4,9 +4,10 @@
 //   sans leur identité (le serveur leur en donne une neuve) ; un bloc qui appelle un outil (`call`) ne se recolle que dans
 //   la vue où il a été copié, ailleurs le collage l'écarte et le dit (`blocs-colles.ts`) ;
 // - un tableur collé dans un Texte vide devient un tableau simple (`tableauColle`) ;
+// - d'un HTML venu d'ailleurs, un tableau de données devient un tableau simple et les images sont écartées, annoncées ;
 // - un texte collé au-delà d'`OP_TEXT_MAX` caractères est refusé, l'annonce dit d'importer un fichier .md ;
 // - Ctrl+Maj+V (⌘⇧V) colle le texte brut : chaque ligne en Texte, rien n'est lu en markdown, quelle que soit sa longueur ;
-// - une image collée, ou un fichier lâché sur la page, se joint après le bloc (stockage activé, `fichiers-et-cadres.tsx`).
+// - une image collée seule (un HTML avec du texte n'en est pas une : Word joint un rendu de sa copie), ou un fichier lâché sur la page, se joint après le bloc (stockage activé, `fichiers-et-cadres.tsx`).
 // Le reste d'un collage passe à ProseMirror : le HTML par le schéma, le texte par `collage.ts`.
 import { Fragment, Slice, type Node as Noeud, type Schema } from "@tiptap/pm/model"
 import { Plugin, TextSelection } from "@tiptap/pm/state"
@@ -21,6 +22,7 @@ import { MARKDOWN_DANS_L_EDITEUR } from "../libelles"
 import { blocsColles, htmlSansContexte } from "./blocs-colles"
 import { blocDuNoeud, noeudDuBloc } from "./document"
 import { texteDuContenu } from "./ecriture"
+import { contenuDuHtml, legendesSorties } from "./html-colle"
 import { morceauSansInvisibles, sansInvisibles } from "./invisibles"
 import { EDITEUR_RICHE } from "./libelles"
 
@@ -137,12 +139,14 @@ export function coller(vue: EditorView, evenement: ClipboardEvent, brut: boolean
   if (!donnees || !vue.editable) return false
   const { rang, texteVide } = blocDuCurseur(vue)
   const image = Array.from(donnees.files ?? []).find((fichier) => fichier.type.startsWith("image/"))
-  if (image) {
+  const html = donnees.getData("text/html")
+  const duHtml = contenuDuHtml(html)
+  const texte = sansInvisibles(donnees.getData("text/plain"))
+  if (image && !(duHtml.texte && texte.trim() !== "")) {
     evenement.preventDefault()
     gestes.joindre(image, rang, true)
     return true
   }
-  const texte = sansInvisibles(donnees.getData("text/plain"))
   if (brut) {
     if (texte === "") return false
     evenement.preventDefault()
@@ -167,6 +171,8 @@ export function coller(vue: EditorView, evenement: ClipboardEvent, brut: boolean
     gestes.annoncer(MARKDOWN_DANS_L_EDITEUR.tropLong(nombreLisible(OP_TEXT_MAX)))
     return true
   }
+  // Reste le collage de ProseMirror ou le tableur : aucun ne porte les images du HTML.
+  if (duHtml.images > 0) gestes.annoncer(EDITEUR_RICHE.imagesNonCollees(duHtml.images))
   const tableau = texteVide ? tableauColle(texte) : null
   if (!tableau) return false
   evenement.preventDefault()
@@ -198,7 +204,7 @@ export function pressePapiers(gestes: { current: GestesDuCollage | null }): Plug
   return new Plugin({
     props: {
       clipboardTextSerializer: (morceau) => markdownDuMorceau(morceau),
-      transformPastedHTML: htmlSansContexte,
+      transformPastedHTML: (html) => legendesSorties(htmlSansContexte(html)),
       transformPasted: morceauSansInvisibles,
       handleKeyDown(_vue, evenement) {
         brut = collageBrut(evenement)

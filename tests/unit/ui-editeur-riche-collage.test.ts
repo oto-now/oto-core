@@ -270,3 +270,66 @@ describe("le markdown et les liens d'un collage sans blocs d'oto", () => {
     expect(vers.lire()[0].text).toBe("[lien](https://exemple.org/ab)")
   })
 })
+
+// Des HTML fabriqués à la forme de ceux que posent un site, Word et Google Docs.
+const DU_SITE = '<table style="color:red"><caption>Tarifs</caption><thead><tr><th onclick="x()">Offre</th><th>Prix</th></tr></thead><tbody><tr><td><a href="javascript:alert(1)">Base</a><script>alert(2)</script></td><td><style>td{}</style>10&nbsp;€ |&#8203; mois</td></tr><tr><td colspan="2">Sur&#8238; devis <img src="https://exemple.org/i.png"></td></tr></tbody></table>'
+const DE_WORD = `<html xmlns:o="urn:schemas-microsoft-com:office:office"><head><style>p.MsoNormal{margin:0}</style></head><body><!--StartFragment--><p class=MsoNormal>Avant<o:p></o:p></p>
+<table class=MsoTableGrid border=1>
+ <tr><td width=200><p class=MsoNormal><b>Nom</b><o:p></o:p></p></td><td><p class=MsoNormal><b>Rôle</b><o:p></o:p></p></td></tr>
+ <tr><td><p class=MsoNormal>Ana<o:p></o:p></p></td><td><p class=MsoNormal>Suivi<o:p></o:p></p><p class=MsoNormal>Paie<o:p></o:p></p></td></tr>
+</table><p class=MsoNormal><!--[if gte vml 1]><v:imagedata src="file:///C:/a.png"/><![endif]--><![if !vml]><img width=20 height=20 src="file:///C:/a.png"><![endif]><o:p></o:p></p><!--EndFragment--></body></html>`
+const DE_DOCS = '<meta charset="utf-8"><b style="font-weight:normal" id="docs-internal-guid-1"><p dir="ltr"><span>Avant</span></p><div dir="ltr" align="left"><table><colgroup><col><col></colgroup><tbody><tr><td><p dir="ltr"><span>Nom</span></p></td><td><p dir="ltr"><span>Rôle</span></p></td></tr><tr><td><p dir="ltr"><span>Ana</span></p></td><td><p dir="ltr"><span>Suivi</span></p></td></tr></tbody></table></div><p dir="ltr"><span><img src="https://exemple.org/g.png" width="40" height="40"></span></p></b>'
+
+describe("un tableau et des images d'un HTML extérieur", () => {
+  const colle = (html: string) => {
+    const vers = monter([texte("a", "")])
+    vers.editeur.view.pasteHTML(html)
+    return vers.lire()
+  }
+  const tableaux = (blocs: BlocEdite[]) => blocs.filter((bloc) => bloc.type === "simple_table").map((bloc) => bloc.data)
+
+  it("fait d'un tableau de site un tableau simple, en texte seul et sans invisibles", () => {
+    const blocs = colle(DU_SITE)
+    expect(tableaux(blocs)).toEqual([{ columns: ["Offre", "Prix"], rows: [["Base", "10 € \\| mois"], ["Sur devis", ""]] }])
+    expect(blocs.map((bloc) => bloc.text ?? "").join("")).toBe("Tarifs")
+  })
+
+  it.each([
+    ["Word", DE_WORD, "Suivi Paie"],
+    ["Google Docs", DE_DOCS, "Suivi"],
+  ])("lit un tableau de %s, sans importer d'image", (_source, html, role) => {
+    const blocs = colle(html)
+    expect(blocs.map((bloc) => bloc.type).filter((type) => type !== "paragraph")).toEqual(["simple_table"])
+    expect(tableaux(blocs)[0]).toEqual({ columns: ["Nom", "Rôle"], rows: [["Ana", role]] })
+    expect(blocs[0].text).toBe("Avant")
+  })
+
+  it.each([
+    ["une seule colonne", "<table><tr><td>Un</td></tr><tr><td>Deux</td></tr></table>", ["Un", "Deux"]],
+    ["une mise en page", '<table role="presentation"><tr><td>Un</td><td></td><td><p>Deux</p></td></tr></table>', ["Un", "Deux"]],
+    ["vingt et une colonnes", `<table><tr>${"<td>c</td>".repeat(21)}</tr></table>`, Array<string>(21).fill("c")],
+  ])("garde les cellules séparées d'un tableau écarté : %s", (_cas, html, attendu) => {
+    const blocs = colle(html)
+    expect(tableaux(blocs)).toEqual([])
+    expect(blocs.map((bloc) => bloc.text).filter(Boolean)).toEqual(attendu)
+  })
+
+  it("annonce les images écartées, un pixel de suivi non compris, sans en joindre", () => {
+    const vers = monter([texte("a", "")])
+    const html = '<p>Vu</p><img src="https://exemple.org/a.png"><img src="https://exemple.org/p.gif" width="1" height="1">'
+    expect(coller(vers.editeur.view, presse({ "text/html": html, "text/plain": "Vu" }), false, vers.gestes)).toBe(false)
+    expect(vers.annoncer).toHaveBeenCalledWith(EDITEUR_RICHE.imagesNonCollees(1))
+    expect(vers.gestes.joindre).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ["un texte et son rendu en image (Word) se colle en texte", "<p>Bonjour</p>", "Bonjour", 0],
+    ["une image copiée seule se joint", '<img src="https://exemple.org/a.png">', "", 1],
+  ])("%s", (_cas, html, brut, jointes) => {
+    const vers = monter([texte("a", "")])
+    const colle = presse({ "text/html": html, "text/plain": brut })
+    Object.assign(colle.clipboardData as object, { files: [new File(["x"], "image.png", { type: "image/png" })] })
+    coller(vers.editeur.view, colle, false, vers.gestes)
+    expect(vers.gestes.joindre).toHaveBeenCalledTimes(jointes)
+  })
+})

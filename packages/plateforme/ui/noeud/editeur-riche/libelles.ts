@@ -51,6 +51,7 @@ export const EDITEUR_RICHE = {
     nombre === 1
       ? "Un bloc n'a pas été collé : il ne se recolle que dans sa page d'origine, tant qu'elle reste ouverte."
       : `${nombre} blocs n'ont pas été collés : ils ne se recollent que dans leur page d'origine, tant qu'elle reste ouverte.`,
+  imagesNonCollees: (nombre: number) => (nombre === 1 ? "Une image du texte collé n'a pas été collée." : `${nombre} images du texte collé n'ont pas été collées.`),
   vueNonCollee: "Le contenu cité a été collé sans ses réglages d'affichage.",
   /** La poignée d'un bloc (étape 5), nommée comme dans l'éditeur actuel. */
   actionsSurLeBloc: (mots: string) => `Actions sur ce bloc — ${mots}`,
