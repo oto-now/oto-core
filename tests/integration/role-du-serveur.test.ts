@@ -162,6 +162,11 @@ const RESERVED: Record<string, string> = {
   "platform.purge_retention(integer,integer,integer)": "the retention durations of the host, applied to every organisation by its scheduled task (journal purge)",
   "platform.purge_at_term()": "no parameter: the agreements and the sends whose term the database fixes, in every organisation (journal purge)",
   "platform.purge_erasures()": "no parameter: the lines of the list of erasures, stored outside the database or not, past the 120 days the database fixes (journal purge)",
+  // La purge des fichiers en transit (`20270102060700`) : mêmes sessions, chaque condition jugée par la base.
+  "platform.transit_purge_rows(uuid[])": "the expired transit files, unconfirmed uploads and traces of every organisation, at the delays the database fixes (transit purge)",
+  "platform.transit_purge_queue(timestamp with time zone,uuid,uuid,uuid[])": "read for the scheduled task only: the stored objects left to remove, by id (transit purge)",
+  "platform.transit_purge_settle(uuid,timestamp with time zone,boolean,boolean,timestamp with time zone)": "the removal the storage accepted, seen by the scheduled task (transit purge)",
+  "platform.transit_purge_orgs(uuid[])": "read for the scheduled task only: the ids of the organisations, whose expired exports no row records (transit purge)",
   "platform.comment_digest_pending()": "read for the scheduled task only: the open comments of every organisation (comments notify)",
   "platform.comment_digest_members(uuid[],uuid[])": "read for the scheduled task only: the address, name and last email of members (comments notify)",
   "platform.comment_digest_readers(uuid[],uuid[])": "read for the scheduled task only: who still reads which page (comments notify)",

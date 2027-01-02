@@ -180,7 +180,7 @@ ADDED.push("hosted_releases_select_server")
 // `security definer`, au rôle du serveur sans personne, le lisent et l'écrivent.
 ADDED.push("usage_ledger_select_none")
 // La file des objets à retirer du stockage (`20261222165359`) : une lecture fermée (`false`), comme le grand livre ; écrite par le
-// déclencheur `files_queue_removal` seul, vidée par `oto-platform transit purge` sur la connexion d'administration.
+// déclencheur `files_queue_removal` seul, vidée par `oto-platform transit purge`, par des fonctions au rôle du serveur (`20270102060700`).
 ADDED.push("file_removals_select_none")
 // L'origine d'un contenu repris (`20261229101500`) : lue avec son contenu, jamais écrite par une session (`take_over_node` et
 // `take_over_rows`, `security definer`, au rôle du serveur, pour un administrateur).
@@ -384,7 +384,7 @@ const TRASH_FUNCTIONS: Record<string, string> = {
 /**
  * Les fonctions `security definer` qu'une session exécute et qui suppriment des lignes de `files` sans la policy de
  * suppression (migration `20261021170000`) : chacune vérifie le rôle que son service exige (`member_orgs` ou
- * `is_org_admin`) et ne rend que des identifiants. Une fonction nouvelle de cette sorte s'ajoute ici en nommant ce service.
+ * `is_org_admin`), ou refuse toute personne (`WITHOUT_PERSON`), et ne rend que des identifiants ou des nombres. Une fonction nouvelle de cette sorte s'ajoute ici en nommant ce service.
  */
 const FILE_PURGE_FUNCTIONS: Record<string, string> = {
   "purge_trash(p_org uuid)": "purgeTrash (server/nodes/trash.ts): the files of the expired trashed nodes",
@@ -392,7 +392,11 @@ const FILE_PURGE_FUNCTIONS: Record<string, string> = {
   "purge_transit_files(p_org uuid)": "called by the previous version of the package, under platform_server: the expired transit files of the organisation",
   "purge_transit_objects(p_org uuid)": "purgeTransitFiles (server/files/transit.ts), under platform_server: the expired transit files of the organisation, and where their objects are",
   "purge_pending_files(p_org uuid)": "purgePendingFiles (server/files/service.ts), from requestFileUpload, listTrash and trashNode: any member (member_orgs), pending for more than an hour",
+  "transit_purge_rows(p_orgs uuid[])": "transit purge (cli/transit-purge.mjs), the host's scheduled task, under platform_server without a person (20270102060700): expired transit files, and uploads unconfirmed for 24 hours",
 }
+
+/** Celles de la tâche planifiée de l'hôte : aucune personne dont vérifier le rôle, une transaction qui en porte une est refusée (42501). */
+const WITHOUT_PERSON = ["transit_purge_rows(p_orgs uuid[])"]
 
 /** Les rôles d'une session. */
 const SESSION_ROLES = ["authenticated", "platform_server", "anon"]
@@ -571,6 +575,7 @@ describe("security definer functions of platform", () => {
     expect({
       purges: purges.map(([signature]) => signature).sort(),
       withoutRole: purges.filter(([, body]) => !/\b(member_orgs|is_org_admin)\s*\(/i.test(body)).map(([signature]) => signature),
-    }).toEqual({ purges: Object.keys(FILE_PURGE_FUNCTIONS).sort(), withoutRole: [] })
+      refusingAPerson: purges.filter(([, body]) => /\(select auth\.uid\(\)\) is not null then\s+raise exception/i.test(body)).map(([signature]) => signature),
+    }).toEqual({ purges: Object.keys(FILE_PURGE_FUNCTIONS).sort(), withoutRole: WITHOUT_PERSON, refusingAPerson: WITHOUT_PERSON })
   })
 })

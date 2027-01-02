@@ -1,8 +1,8 @@
 // @vitest-environment node
-// L'adresse de la base des commandes à connexion d'administration (`db prepare`, `accounts secret`, `journal purge`,
-// `transit purge`, `org delete`) : lue dans PLATFORM_ADMIN_DATABASE_URL, ou par --db-url sans mot de passe (PGPASSWORD, que lit
+// L'adresse de la base des commandes à connexion d'administration (`db prepare`, `accounts secret`,
+// `org delete`) : lue dans PLATFORM_ADMIN_DATABASE_URL, ou par --db-url sans mot de passe (PGPASSWORD, que lit
 // postgres.js). Un mot de passe en argument se lit dans `ps` et l'historique du shell : refusé, sans le réécrire. Celle
-// des tâches du serveur (`journal purge`, `comments notify`) : PLATFORM_DATABASE_URL d'abord (`taskDbUrl`).
+// des tâches du serveur (`journal purge`, `transit purge`, `comments notify`) : PLATFORM_DATABASE_URL d'abord (`taskDbUrl`).
 // Les adresses à mot de passe se composent à l'exécution, sans leur forme en littéral, que `check-public` refuse.
 import { spawnSync } from "child_process"
 import { randomBytes } from "crypto"
@@ -105,7 +105,7 @@ describe("oto-platform, the address of the database", () => {
   })
 })
 
-describe("taskDbUrl, the address of journal purge and comments notify", () => {
+describe("taskDbUrl, the address of journal purge, transit purge and comments notify", () => {
   const SERVER = "postgresql://platform_app@db.example.invalid/app"
   const ADMIN = "postgresql://admin@db.example.invalid/app"
 

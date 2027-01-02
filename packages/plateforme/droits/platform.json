@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20270101120000_platform_file_memoire_de_service",
+  "derniere_migration": "20270102060700_platform_purge_du_transit_sous_le_role_du_serveur",
   "roles": [
     "PUBLIC",
     "anon",
@@ -1417,6 +1417,18 @@
     "platform.teams_tree_sync()": {},
     "platform.terms_proof_is_final()": {},
     "platform.terms_text_matches(text,text,text,text,jsonb)": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.transit_purge_orgs(uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.transit_purge_queue(timestamp with time zone,uuid,uuid,uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.transit_purge_rows(uuid[])": {
+      "platform_server": ["EXECUTE"]
+    },
+    "platform.transit_purge_settle(uuid,timestamp with time zone,boolean,boolean,timestamp with time zone)": {
       "platform_server": ["EXECUTE"]
     },
     "platform.trim_host_seats(uuid,text,integer)": {

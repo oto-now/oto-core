@@ -1,6 +1,6 @@
 /**
- * L'adresse de la base des commandes à connexion d'administration (`db prepare`, `accounts secret`, `transit purge`,
- * `org …`, et, dépréciée, `journal purge` et `comments notify` sans `PLATFORM_DATABASE_URL` : `server-task.mjs`),
+ * L'adresse de la base des commandes à connexion d'administration (`db prepare`, `accounts secret`,
+ * `org …`, et, dépréciée, `journal purge`, `transit purge` et `comments notify` sans `PLATFORM_DATABASE_URL` : `server-task.mjs`),
  * une règle pour toutes. Ce que ça empêche : un mot de passe passé en argument, que `ps` montre à tout
  * compte de la machine et que l'historique du shell garde. L'adresse se lit dans `PLATFORM_ADMIN_DATABASE_URL`, mot
  * de passe compris ; `--db-url` reste admis sans mot de passe, celui-ci lu par postgres.js dans `PGPASSWORD` (pas

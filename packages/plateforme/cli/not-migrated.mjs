@@ -1,6 +1,6 @@
 /**
  * Une base en retard sur le paquet, dite telle que l'hôte la répare : la commande d'une tâche planifiée échouerait sinon sur
- * une erreur SQL qui ne dit pas quoi faire. Partagé par `journal purge`, `erasures send` et `erasures replay`.
+ * une erreur SQL qui ne dit pas quoi faire. Partagé par `journal purge`, `transit purge`, `erasures send` et `erasures replay`.
  */
 
 /** `undefined_function`, `undefined_table`, `invalid_schema_name` : la base n'a pas les migrations de ce paquet. */

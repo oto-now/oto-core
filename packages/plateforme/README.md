@@ -430,7 +430,7 @@ d'identité de l'hôte dans une version prochaine, qui en portera le guide compl
    `--db-url <url>` sans mot de passe, celui-ci dans `PGPASSWORD` (`.pgpass` n'est pas lu) : un
    argument se lit dans `ps` et dans l'historique du shell. Une `--db-url` qui porte un mot de passe
    (`admin:…@`, vide compris, ou `?password=`) est refusée, comme les deux adresses à la fois ou aucune
-   (code 2) ; de même pour `accounts secret`, `accounts reseal`, `transit purge` et `org …`. `journal purge` et
+   (code 2) ; de même pour `accounts secret`, `accounts reseal` et `org …`. `journal purge`, `transit purge` et
    `comments notify` lisent d'abord `PLATFORM_DATABASE_URL`, la connexion du serveur (« Rétention » et « Email groupé
    des commentaires », plus bas).
 
@@ -962,9 +962,11 @@ registerConnectors(definitions, {
   sous les deux connexions, les accords et les envois arrivés à leur terme, et les lignes de la liste des
   effacements de plus de 120 jours, déposées ou non. Sur une base sans toutes les migrations du paquet, la commande dit de
   les appliquer (code 1) ; ce qu'elle a déjà dit purgé l'est.
-- **Fichiers en transit échus et objets à retirer** : migration `20261222165359`, puis, de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
-  d'administration : `pnpm exec oto-platform transit purge`, avec `PLATFORM_ADMIN_DATABASE_URL` et les cinq variables
-  `PLATFORM_STORAGE_*`. Elle retire, pour toutes les organisations, les fichiers en transit échus, les envois de fichier vers une page
+- **Fichiers en transit échus et objets à retirer** : migration `20270102060700`, puis, de votre tâche planifiée, toutes les 15 minutes par exemple, sur la connexion
+  du serveur : `pnpm exec oto-platform transit purge`, avec `PLATFORM_DATABASE_URL`, celle de l'application, et les cinq variables
+  `PLATFORM_STORAGE_*`. La tâche devient `platform_server` sans personne et n'exécute que les quatre fonctions
+  `platform.transit_purge_*` ; l'adresse d'administration reste admise comme pour « Rétention », dépréciée. Sur une base sans
+  cette migration, elle ne supprime rien et dit de l'appliquer (code 1). Elle retire, pour toutes les organisations, les fichiers en transit échus, les envois de fichier vers une page
   jamais confirmés au bout de 24 heures et les traces d'effacement de plus de 30 jours, puis les objets du stockage de tout fichier supprimé, joint ou en transit, qui y sont
   encore : toute ligne `files` supprimée met son objet en file (`platform.file_removals`). Elle retire aussi les
   exports d'arborescence échus, ce qui demande à la clé de stockage le droit de lister. Un objet que le stockage
