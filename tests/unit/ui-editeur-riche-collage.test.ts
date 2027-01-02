@@ -109,6 +109,42 @@ describe("une image ou un cadre d'un autre site", () => {
   })
 })
 
+describe("la confirmation d'un collage", () => {
+  const exterieure = { type: "image", text: null, data: { src: "https://exemple.test/a.png" } }
+  const confirmer = (vers: ReturnType<typeof monter>) => vers.proposer.mock.calls[0][2]()
+  const types = (vers: ReturnType<typeof monter>) => vers.lire().map(({ type }) => type)
+  const derniers = [
+    { type: "image", text: null, data: { file_id: "f1" } },
+    { type: "divider", text: null, data: {} },
+    { type: "simple_table", text: null, data: { columns: ["a"], rows: [["b"]] } },
+    { type: "checklist", text: null, data: { items: [{ text: "Fait", checked: true }] } },
+    { type: "code", text: "x", data: {} },
+    { type: "paragraph", text: "Suite", data: {} },
+  ]
+
+  it.each(derniers)("garde le bloc $type que le même collage vient de poser", (dernier) => {
+    const vers = monter([texte("a", "")])
+    collerDesBlocs(vers, [dernier, exterieure])
+    confirmer(vers)
+    expect(types(vers).filter((type) => type !== "paragraph" || dernier.type === "paragraph")).toEqual([dernier.type, "image"])
+  })
+
+  it("ne remplace pas ce qui a été sélectionné entre-temps", () => {
+    const vers = monter([texte("a", "Début")])
+    collerDesBlocs(vers, [exterieure])
+    vers.editeur.commands.selectAll()
+    confirmer(vers)
+    expect(vers.lire().map(({ type, text }) => [type, text])).toEqual([["paragraph", "Début"], ["image", null]])
+  })
+
+  it("dit aussi les blocs non collés", () => {
+    const vers = monter([texte("a", "")])
+    collerDesBlocs(vers, [exterieure, { type: "image", text: null, data: { src: "http://exemple.test/a.png" } }])
+    expect(vers.proposer).toHaveBeenCalledWith(`${EDITEUR_RICHE.exterieursRetenus(1)} ${EDITEUR_RICHE.blocsNonColles(1)}`, EDITEUR_RICHE.collerQuandMeme, expect.any(Function))
+    expect(vers.annoncer).not.toHaveBeenCalled()
+  })
+})
+
 describe("l'adresse d'une image collée", () => {
   const image = (data: Record<string, unknown>) => ({ type: "image", text: null, data })
   const refusees = ["http://exemple.test/a.png", "data:image/png;base64,AAAA", "/images/a.png", "", "https://exemple.test/a b.png", 'https://exemple.test/a".png', "https://exemple.test/a'.png", "https://exemple.test/<a>.png", "https://exemple.test/a(1).png", "https://exemple.test/a).png"]
