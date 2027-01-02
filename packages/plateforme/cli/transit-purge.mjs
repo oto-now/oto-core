@@ -6,7 +6,7 @@
  * échu ne part qu'à l'entrée en transit suivante de son organisation (`purge_transit_objects`), et jamais dans une
  * organisation qui ne s'en sert plus. L'hôte la lance de sa tâche planifiée, sur la connexion du serveur : chaque
  * transaction y devient `platform_server` sans personne (`server-task.mjs`) et n'appelle que les fonctions `transit_purge_*`
- * (migration `20270102060700`), qui jugent elles-mêmes chaque condition et chaque délai ; la connexion d'administration,
+ * (migration `20270102083000`), qui jugent elles-mêmes chaque condition et chaque délai ; la connexion d'administration,
  * dépréciée, joue les mêmes. L'échéance de 24 h plus la période de la tâche bornent la vie d'un fichier échu dans le
  * stockage. Les lignes partent en une transaction, où un déclencheur met chaque objet en file (`file_removals`), comme pour toute ligne supprimée par une
  * requête, une cascade ou en SQL ; la file se vide après le commit, l'objet puis son entrée : un objet refusé garde la

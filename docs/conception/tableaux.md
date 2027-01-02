@@ -310,7 +310,7 @@ Aucune à ce jour.
 - 2026-12-30 : la fusion d'une clé répétée dans un `table.write` est dans le code ; l'import CSV garde son refus des doublons (source : ticket du chantier).
 - 2026-12-31 : pas de type liste, un second tableau suffit (#50) — décidé par le responsable du dépôt.
 - 2027-01-01 : file de travail, mémoire de service et plafond de reprises sans écriture, conception seule ; un seul rang pour l'ordre, plafond ouvert en deux versions, borne 20, ni ordre explicite ni bouton de remise en file — décidé par le responsable du dépôt (source : ticket du chantier).
-- 2027-01-01 : la mémoire de service et le plafond de 3 sont dans le code, base et service (`20270101120000`) ; l'écran et la version N+1 restent à faire (source : ticket du chantier).
+- 2027-01-01 : la mémoire de service et le plafond de 3 sont dans le code, base et service (`20270102083000`) ; l'écran et la version N+1 restent à faire (source : ticket du chantier).
 - 2027-01-01 : l'écran du tableau dit les lignes mises de côté (compte et filtre au pied, motif dans la cellule clé) ; reste la version N+1 (source : ticket du chantier).
 - 2027-01-01 : dates et instants, conception seule, revue : dates à barres en CSV seulement, heures sans fuseau d'un fichier lues à l'heure de Paris à l'écran, lignes incertaines comptées ; lots 1 et 2 acceptés, lots 3 et 4 à décider. Ce document se découpe ensuite : la file de travail et les dates, chacune dans le sien (source : ticket du chantier).
 - 2027-01-01 : dates et instants, le lot 1 est dans le code ; restent les lots 2 à 4 (source : ticket du chantier).

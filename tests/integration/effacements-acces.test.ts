@@ -1,5 +1,5 @@
 // @vitest-environment node
-// Les retraits d'accès inscrits par `20261231201500` (base et portabilité, § Effacements gardés hors de la base), sur une vraie
+// Les retraits d'accès inscrits par `20270102083000` (base et portabilité, § Effacements gardés hors de la base), sur une vraie
 // base : chaque nature s'inscrit dans la transaction du geste, sans nom, adresse, domaine ni secret ; `erasures replay` refait ce
 // qui ferme un accès, une fois, sans rien ouvrir, et dit le reste à revoir jusqu'à ce que les gestes du README l'aient réglé.
 // Les autres natures : `effacements-{inscrits,refaits,revus}.test.ts`. Suite portable : le job `bare-postgres` la joue.

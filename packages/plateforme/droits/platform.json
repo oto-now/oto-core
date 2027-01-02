@@ -1,7 +1,7 @@
 {
   "format": 1,
   "paquet": "@otomata_tech/oto_platform",
-  "derniere_migration": "20270102080000_platform_regions_d_une_application_oauth",
+  "derniere_migration": "20270102083000_v7_1_0",
   "roles": [
     "PUBLIC",
     "anon",

@@ -1,6 +1,6 @@
 /**
  * L'équipe plateforme fermée par un client, puis autorisée de nouveau (`acces-de-l-equipe-plateforme.md` § Une révocation du
- * client tient) : ce qu'en fait `erasures replay`. Déclencheurs : `20261231200000`.
+ * client tient) : ce qu'en fait `erasures replay`. Déclencheurs : `20270102083000`.
  */
 import { instant, oneOf, uuid } from './erasures-fields.mjs'
 
