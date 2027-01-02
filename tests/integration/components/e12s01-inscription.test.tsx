@@ -58,6 +58,26 @@ function api({ apercu = apercuDe("atelier.oto.test"), creations = [], repond = t
 const creer = () => screen.getByRole("button", { name: "Créer l'organisation" })
 const nomme = (valeur: string) => fireEvent.change(screen.getByLabelText("Nom de l'organisation"), { target: { value: valeur } })
 
+/**
+ * Clique sur « Créer l'organisation » à l'instant où `texte` paraît, avant tout effet différé du rendu qui l'affiche :
+ * hors `act`, React planifie ses effets après la microtâche où `MutationObserver` rend la main. `findByText` laisse cet
+ * ordre au hasard de la charge.
+ */
+async function creerDesQueParait(texte: string) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", false)
+  await new Promise<void>((fait) => {
+    const guet = new MutationObserver(() => {
+      if (!screen.queryByText(texte)) return
+      guet.disconnect()
+      creer().click()
+      fait()
+    })
+    guet.observe(document.body, { subtree: true, childList: true, characterData: true })
+  })
+}
+/** Plus long que la pause avant l'aperçu (400 ms). */
+const apresLaPause = () => new Promise((fait) => setTimeout(fait, 600))
+
 beforeEach(() => {
   recus = []
   sondes = []
@@ -200,6 +220,27 @@ describe("FormulaireDInscription (AC-12)", () => {
     expect(await screen.findByText("Le préfixe des outils « atelier » est déjà pris : vos outils porteront « atelier2 ».")).toBeInTheDocument()
     expect(screen.queryByText(/L'adresse .* est déjà prise/)).toBeNull()
     expect(screen.getAllByRole("textbox")).toHaveLength(1)
+  })
+
+  it("should send no preview after a creation clicked as soon as the variant shows", async () => {
+    const apercus = [pris({ ...adressePrise, suggestion: VARIANTE })]
+    api({ apercu: () => (apercus.shift() ?? apercuDe(VARIANTE.host))(), creations: [creee(VARIANTE.host)] })
+    render(<FormulaireDInscription />)
+    nomme("Atelier")
+    await creerDesQueParait("Votre organisation sera servie à atelier-2.oto.test.")
+    await apresLaPause()
+    expect(recus.map((corps) => corps.confirm)).toEqual([false, true])
+  })
+
+  it("should say the refusal of a second creation clicked as soon as the first refusal shows", async () => {
+    api({ creations: [pris({ ...adressePrise, suggestion: VARIANTE }), pris({ field: "prefix", suggestion: { ...VARIANTE, prefix: "atelier3" } })] })
+    render(<FormulaireDInscription />)
+    nomme("Atelier")
+    const premier = creerDesQueParait("L'adresse atelier.oto.test est déjà prise : une adresse libre est proposée.")
+    creer().click()
+    await premier
+    await apresLaPause()
+    expect(screen.getByRole("alert")).toHaveTextContent("Le préfixe des outils « atelier2 » est déjà pris : « atelier3 » est proposé.")
   })
 
   it("should give the focus back to the button after a refused creation", async () => {
