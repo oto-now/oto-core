@@ -93,7 +93,7 @@ const COMMANDS = {
 }
 
 // Les tâches planifiées sous le rôle du serveur (`server-task.mjs`) : leur adresse est d'abord PLATFORM_DATABASE_URL.
-const SERVER_TASKS = new Set(['journal purge', 'comments notify'])
+const SERVER_TASKS = new Set(['journal purge', 'transit purge', 'comments notify'])
 
 /** Usage incorrect : le problème nommé sur stderr, puis l'usage, code 2. */
 class UsageError extends Error {}
@@ -248,7 +248,7 @@ export async function run(argv) {
   if (options.command === 'transit') {
     // Chargé à la demande, comme `db prepare` : le pilote Postgres et le client du stockage ne servent qu'ici.
     const { transitPurgeCommand } = await import('./transit-purge.mjs')
-    return transitPurgeCommand({ dbUrl: options.dbUrl, env: process.env, print: (line) => console.log(line), printError: (line) => console.error(line) })
+    return transitPurgeCommand({ dbUrl: options.dbUrl, role: options.dbRole, env: process.env, print: (line) => console.log(line), printError: (line) => console.error(line) })
   }
   if (options.command === 'storage') {
     const { storageCheckCommand } = await import('./storage-check.mjs')

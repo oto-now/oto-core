@@ -1,11 +1,11 @@
 // @vitest-environment node
-// Les deux tâches planifiées du paquet sous le rôle du serveur, sur une vraie base (`base-et-portabilite.md` § Port de
-// base ; migration `20261229193100`) : `journal purge` et `comments notify` se connectent par la connexion du serveur
+// Les tâches planifiées du paquet sous le rôle du serveur, sur une vraie base (`base-et-portabilite.md` § Port de
+// base ; migrations `20261229193100` et `20270102060700`) : `journal purge`, `transit purge` et `comments notify` se connectent par la connexion du serveur
 // (`PLATFORM_DATABASE_URL`, `platform_app`) et chaque transaction devient `platform_server` sans personne
 // (`cli/server-task.mjs`). Ce rôle n'exécute que les fonctions de la tâche, et rien de plus : ni DDL, ni lecture des
 // tables hors d'elles, ni suppression directe, ni les fonctions de purge de la connexion d'administration ; une
 // transaction qui porte une personne ne les exécute pas. Le passage de `comments notify` sous ce rôle est joué par
-// `commentaires-email.test.ts`. La purge, qui balaie toute la base, ne touche ici que des lignes de plus de cent ans ;
+// `commentaires-email.test.ts`, celui de `transit purge` par `purge-des-fichiers-en-transit.test.ts`. La purge, qui balaie toute la base, ne touche ici que des lignes de plus de cent ans ;
 // au plancher de 12 mois, elle tourne dans une transaction annulée.
 import postgres from "postgres"
 import { afterAll, beforeAll, describe, expect, it } from "vitest"
@@ -14,16 +14,20 @@ import { connectTask, taskSession } from "../../packages/plateforme/cli/server-t
 import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { codeOf, createSqlFixtures, SQL_SKIP_REASON, sqlConfigured, type SqlFixtures, type SqlReferenceOrg } from "../helpers/sql"
 
-const VERSION = "20261229193100"
+const VERSION = "20270102060700"
 const pending = (await pendingMigrations()).includes(VERSION)
 const SUITE = "the scheduled tasks under the server role"
 const suite = !sqlConfigured ? `${SUITE} (${SQL_SKIP_REASON})` : pending ? `${SUITE} (${pendingReason([VERSION])})` : SUITE
 
-/** Les fonctions des deux tâches, par leur signature. */
+/** Les fonctions des tâches, par leur signature. */
 const TASK_FUNCTIONS = [
   "platform.purge_retention(integer,integer,integer)",
   "platform.purge_at_term()",
   "platform.purge_erasures()",
+  "platform.transit_purge_rows(uuid[])",
+  "platform.transit_purge_queue(timestamp with time zone,uuid,uuid,uuid[])",
+  "platform.transit_purge_settle(uuid,timestamp with time zone,boolean,boolean,timestamp with time zone)",
+  "platform.transit_purge_orgs(uuid[])",
   "platform.comment_digest_pending()",
   "platform.comment_digest_members(uuid[],uuid[])",
   "platform.comment_digest_readers(uuid[],uuid[])",
@@ -40,6 +44,10 @@ const HARMLESS_CALLS = [
   "select * from platform.purge_retention(null, null, null)",
   "select * from platform.purge_at_term()",
   "select * from platform.purge_erasures()",
+  "select * from platform.transit_purge_rows('{}')",
+  "select * from platform.transit_purge_queue(now(), null, null, '{}')",
+  "select platform.transit_purge_settle(gen_random_uuid(), now(), false, true, now())",
+  "select * from platform.transit_purge_orgs('{}')",
   "select count(*) from platform.comment_digest_pending()",
   "select * from platform.comment_digest_members('{}', '{}')",
   "select * from platform.comment_digest_readers('{}', '{}')",
@@ -72,7 +80,7 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
   let o: SqlReferenceOrg
   let app: postgres.Sql
 
-  /** `query` dans une transaction du serveur sans personne, sur la connexion du serveur : celle des deux tâches. */
+  /** `query` dans une transaction du serveur sans personne, sur la connexion du serveur : celle des tâches. */
   const asTask = (query: string, parameters: unknown[] = []) => taskSession(app, "server")((tx) => tx.unsafe(query, parameters as never[]))
   const journalOf = async () => (await fx.admin`select 1 from platform.journal where org_id = ${o.org.id}`).length
 
@@ -121,6 +129,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 60_000 }, () => {
       `delete from platform.journal where org_id = '${o.org.id}'`,
       `insert into platform.admin_journal (org_id, method, tool, op) values ('${o.org.id}', 'cli', 'comments', 'notify')`,
       `insert into platform.comment_mail_items (comment_id, user_id, org_id) values (gen_random_uuid(), '${o.people.ada.id}', '${o.org.id}')`,
+      `delete from platform.erased_files where org_id = '${o.org.id}'`,
+      `delete from platform.file_removals where org_id = '${o.org.id}'`,
       "select platform.purge_expired(36500, null)",
       "select platform.purge_usage(1200)",
       "select * from platform.purge_terms_agreements()",

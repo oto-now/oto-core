@@ -33,8 +33,8 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
         oto-platform erasures send [--db-url <url>]
         oto-platform erasures replay [--db-url <url>] --since <AAAA-MM-JJ> --until <instant> [--list <id>] [--skip <clé ou motif> …] [--reviewed <n°> …] [--without-storage] [--accept-unrevoked] [--yes --by <email> --expect <empreinte> [--confirm <nom> …]]
 
-  Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, transit purge,
-  origins forget, agreements read, agreements count, org, access, private-connector purge-version,
+  Adresse de la base (migrations apply, db prepare, accounts secret, accounts reseal, origins forget,
+  agreements read, agreements count, org, access, private-connector purge-version,
   connectors activate, erasures send, erasures replay)
     Celle d'un rôle d'administration, lue dans PLATFORM_ADMIN_DATABASE_URL, mot de passe compris ; ou
     --db-url <url> SANS mot de passe, celui-ci dans PGPASSWORD (un argument se lit dans ps et l'historique
@@ -42,7 +42,7 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     aucune : refusé. TLS exigé, sauf sslmode écrit dans l'URL (?sslmode=disable pour un Postgres local
     sans TLS).
 
-  Adresse de la base des tâches du serveur (journal purge, comments notify)
+  Adresse de la base des tâches du serveur (journal purge, transit purge, comments notify)
     Celle du serveur de l'hôte, lue dans PLATFORM_DATABASE_URL (rôle platform_app, qui devient
     platform_server sans personne) : l'adresse du propriétaire des tables ne leur sert plus. Sans elle,
     l'adresse d'administration ci-dessus reste admise, dépréciée, avec un avertissement ; avec elle,
@@ -143,7 +143,8 @@ export const USAGE = `Usage : oto-platform migrations <sync|check> [options]
     nombre de fichiers, d'envois et de traces retirés, d'objets partis du stockage et d'exports retirés ; un objet que le stockage
     refuse de supprimer est nommé (code 1) et repris à la passe suivante ; trois lots de suite entièrement
     refusés arrêtent la passe, le reste attend la suivante.
-    --db-url  adresse de la base sans mot de passe (Adresse de la base, ci-dessus)
+    --db-url  adresse d'administration sans mot de passe, dépréciée (Adresse de la base des tâches du
+              serveur, ci-dessus)
 
   storage check --origin <url> [--origin <url> …]
     Dit si le stockage de l'hôte accepte les envois du navigateur : la règle CORS, pour chaque adresse de
