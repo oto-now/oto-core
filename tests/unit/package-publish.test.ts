@@ -223,7 +223,6 @@ describe("publish workflow (AC9)", () => {
       'run: node scripts/ci/version-publiable.mjs --ref "$TAG" --tag "$TAG"',
       "run: npm pack --dry-run",
       "run: npm publish --provenance --access public",
-      "NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}",
     ]
     const positions = steps.map((step) => publish.indexOf(step))
     steps.forEach((step, k) => expect(positions[k], step).toBeGreaterThan(k === 0 ? -1 : positions[k - 1]))
@@ -231,7 +230,8 @@ describe("publish workflow (AC9)", () => {
     const last = publish.split("- name: Publish\n")[1]
     expect(last).toContain("working-directory: packages/plateforme")
     expect(last).toContain("run: npm publish --provenance --access public")
-    expect(last).toContain("NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}")
+    // Publication de confiance (OIDC) : aucun jeton, donc aucun repli sur un jeton.
+    expect(workflow()).not.toMatch(/NPM_TOKEN|NODE_AUTH_TOKEN|_authToken/)
   })
 
   it("should run CI on pull requests to release/** too, with the version's content checks before the merge", () => {

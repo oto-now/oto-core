@@ -12,6 +12,10 @@
 # `workflow_dispatch` : passage manuel exceptionnel, sur un tag `v*` déjà posé (publication tombée après le tag,
 # par exemple une panne de npm), lancé par un approbateur seulement. Pas de `push: tags` : quiconque peut pousser
 # un tag publierait sans l'approbation exigée.
+#
+# Aucun jeton npm : « trusted publishing » (OIDC). npmjs.com n'admet que ce dépôt et ce fichier, `publish.yml`
+# (le renommer casse la publication), avec l'action « npm publish » permise. Il faut npm >= 11.5.1 (Node 24).
+# Sans échange OIDC, la publication échoue : aucun repli.
 name: Publish package
 
 on:
@@ -117,7 +121,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      id-token: write # provenance npm
+      id-token: write # publication de confiance (OIDC) et provenance npm
     env:
       TAG: ${{ needs.tag.outputs.tag || inputs.tag }}
     steps:
@@ -153,5 +157,3 @@ jobs:
       - name: Publish
         working-directory: packages/plateforme
         run: npm publish --provenance --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
