@@ -174,7 +174,7 @@ async function undoCreation(db: PlatformDb, identity: Identity, sent: SentFile):
 async function afterFailedCreation(db: PlatformDb, identity: Identity, sent: SentFile): Promise<string> {
   const { node } = sent
   const removed = await undoCreation(db, identity, sent).catch((error: unknown) => {
-    console.error(`[platform] uploads: page ${node.id} created for a file not removed`, error instanceof Error ? error.message : error)
+    console.error(`[platform] uploads: page ${node.id} created for a file not removed`, isPlatformError(error) ? error.code : "failed")
     return false
   })
   if (removed) return `The page ${node.path} it created was removed: ask for a new upload link and send it again.`

@@ -86,3 +86,14 @@ export function storageNotEnabled(): PlatformError {
     `Files are not enabled on this platform: the host sets ${STORAGE_VARIABLES.slice(0, -1).join(", ")} and ${STORAGE_VARIABLES[STORAGE_VARIABLES.length - 1]}.`,
   )
 }
+
+/**
+ * La cause d'une panne du stockage, pour le log serveur : `http_<statut>`, `timeout`, le code d'un refus du paquet, sinon
+ * `failed`. Jamais le message : celui de `fetch` peut citer l'adresse signée, qui porte le nom du fichier.
+ */
+export function storageCause(error: unknown): string {
+  if (error instanceof PlatformError) return error.code
+  if (!(error instanceof Error)) return "failed"
+  if ("status" in error && typeof error.status === "number") return `http_${error.status}`
+  return error.name === "TimeoutError" || error.name === "AbortError" ? "timeout" : "failed"
+}

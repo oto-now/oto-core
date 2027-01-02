@@ -11,14 +11,16 @@ import { blocksSize, displayRefs, formatCount, type DocBlock } from "./document"
 import { OUTLINE_FILES_MAX, PAGE_FULL_MAX } from "./limits"
 import type { NodeRow } from "./lookup"
 import { plural, quotedList } from "./op-kit"
+import type { FileFence } from "./read-fence"
 import { diffLines, outlineLines, outlineOf, renderServed, startOfPageLines, type ReferenceRender, type Version } from "./read-format"
 import type { DraftRow } from "./store"
 
 /**
  * Ce que `read` sert après l'en-tête : le corps (coupé en parties au besoin), les lignes de fin, les blocs lus ;
- * `outlined` (E11-S19, AC-e2) : le corps porte le plan, que les données ne redisent pas.
+ * `outlined` (E11-S19, AC-e2) : le corps porte le plan, que les données ne redisent pas ; `fence` : le corps vient d'un
+ * fichier, chaque partie le sert dans sa clôture (`read-fence.ts`).
  */
-export type Served = { body: string; footer: string[]; blocks: DocBlock[]; refs?: Map<DocBlock, string> | null; outlined?: true }
+export type Served = { body: string; footer: string[]; blocks: DocBlock[]; refs?: Map<DocBlock, string> | null; outlined?: true; fence?: FileFence }
 
 export type BodyRequest = {
   input: ReadNodeInput

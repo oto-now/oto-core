@@ -18,7 +18,7 @@ import { defineFunction, type FunctionContext, type FunctionOutput } from "../ca
 import { fetchesCallerUrls } from "../catalog/surface-source"
 import { PlatformError } from "../errors"
 import { boundedBytes, onStorage, readableFile, requireStore } from "../files/service"
-import { fileStore, objectKey } from "../files/store"
+import { fileStore, objectKey, storageCause } from "../files/store"
 import { fileIdOfUrl } from "../nodes/markdown-files"
 import { fetchSource } from "../uploads-fetch"
 import { collectTree, type ExportReport } from "./collect"
@@ -79,7 +79,7 @@ async function runExport(context: FunctionContext, args: { paths: string[]; form
   try {
     await store.put(key, bytes, mime)
   } catch (error) {
-    console.error("[platform] node.export_tree: storage put failed", error)
+    console.error("[platform] node.export_tree: storage put failed", storageCause(error))
     throw new PlatformError("conflict", "The file storage did not keep the export: try again in a moment.")
   }
   const url = await store.readUrl(key, { contentType: mime, disposition: `attachment; filename="${name}"`, seconds: TREE_EXPORT_URL_SECONDS })

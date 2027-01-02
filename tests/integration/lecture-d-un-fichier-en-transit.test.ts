@@ -159,7 +159,7 @@ describe.skipIf(!sqlConfigured || pending)(privateFolderSuite(sqlConfigured ? SU
       const second = await lea.call("read", { file: id, section: "*", cursor: data.next_cursor })
       const elsewhere = await lea.call("read", { file: other, section: "*", cursor: data.next_cursor })
 
-      expect([outline.isError, outline.text.split("\n").slice(2, 4)]).toEqual([false, ["1,500 lines", "outline (7 parts, 77,993 characters, over the 12,000-character page limit):"]])
+      expect([outline.isError, outline.text.split("\n").slice(2, 5)]).toEqual([false, ["outline (7 parts, 77,993 characters, over the 12,000-character page limit):", "```text", "1,500 lines"]])
       expect(outline.text).toContain(`read {"file": "${id}", "section": "<name>"}`)
       expect([first.isError, data.parts]).toEqual([false, 2])
       expect(first.text).toContain(`read {"section": "*", "file": "${id}", "cursor": "${data.next_cursor}"}`)

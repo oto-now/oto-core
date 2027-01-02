@@ -247,7 +247,7 @@ export const readNodeSchema = z.object({
     .max(100)
     .optional()
     .describe(
-      `Id of a file (html, md, txt, csv, json, or a format the host reads), from its link ${FILE_ADDRESS}/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page). A png, jpeg, gif or webp image or a pdf comes as such, up to 3 MB, an image under the type its content holds; beyond, or for other content that does not match its extension, a download link.`,
+      `Id of a file (html, md, txt, csv, json, xlsx, docx, or a format the host reads), from its link ${FILE_ADDRESS}/<id>, to read its text alone: attached to the page of path, or, without path, any file you can open, your transit files included; a long file comes as an outline of its parts, read one with section (default: the whole page). A png, jpeg, gif or webp image or a pdf comes as such, up to 3 MB, an image under the type its content holds; beyond, or for other content that does not match its extension, a download link.`,
     ),
   // Un nœud désigné par son identifiant stable, à la place de `path` (ajout facultatif, ADR-002), en dernier comme tout ajout : `refineReadTarget`.
   id: nodeIdSchema

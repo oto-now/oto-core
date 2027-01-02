@@ -6,6 +6,7 @@
 // décide. Une lecture : aucune ligne de journal. Sans elle, l'iframe de la visionneuse n'aurait rien à charger.
 import { HTTP_STATUS, isPlatformError, PlatformError } from "../server/errors"
 import { fileHtml, htmlHeaders, publicFileHtml } from "../server/files/html"
+import { storageCause } from "../server/files/store"
 import type { OrgKey } from "../server/identity"
 import { authenticationRequired, sessionIdentity, verifiedSession, type SessionOptions } from "./session"
 
@@ -17,12 +18,12 @@ export function isFileHtmlRoute(segments: readonly string[], method: string): bo
   return method.toUpperCase() === "GET" && segments.length === 3 && segments[0] === "files" && segments[2] === "html"
 }
 
-/** Une erreur en texte brut, aux en-têtes de la route ; une panne inattendue garde son détail au log serveur. */
+/** Une erreur en texte brut, aux en-têtes de la route ; une panne inattendue entre au log serveur par un code (`storageCause`). */
 function htmlFailure(error: unknown, publicRoute: boolean, status?: number): Response {
   let failure: PlatformError
   if (isPlatformError(error)) failure = error
   else {
-    console.error("[platform] files html: unexpected error", error)
+    console.error("[platform] files html: unexpected error", storageCause(error))
     failure = new PlatformError("internal", "Internal error.")
   }
   return new Response(`${failure.code}: ${failure.message}`, { status: status ?? HTTP_STATUS[failure.code], headers: htmlHeaders({ error: true, publicRoute }) })

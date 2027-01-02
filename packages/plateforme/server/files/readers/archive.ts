@@ -2,8 +2,10 @@
 // demandée décompressée par `fflate` en petits morceaux, les octets réellement produits comptés au fil de la
 // décompression contre la borne d'un passage (64 Mo). La taille qu'une entrée déclare ne sert qu'à refuser tôt : une
 // archive qui ment sur elle est arrêtée au premier morceau qui passe la borne, pas après l'avoir gonflée en mémoire.
+// Les tampons vivants du worker, que la borne de son tas ne voit pas, sont relevés à chaque morceau contre 256 Mo.
 // Un fichier Office chiffré est un conteneur OLE, pas un ZIP. Sans lui, une bombe de 400 Ko monterait à des centaines
 // de mégaoctets avant tout contrôle (incident d'oto 1).
+import { getHeapStatistics } from "node:v8"
 import { Inflate } from "fflate"
 import { ReaderStatusError } from "./status"
 
@@ -19,6 +21,13 @@ type ZipEntry = { name: string; flags: number; method: number; compressedSize: n
  */
 const INPUT_CHUNK = 4_096
 
+/**
+ * Mémoire hors du tas qu'un worker de lecture occupe au plus, relevée par V8 pour son seul isolat : les octets du
+ * fichier (50 Mo au plus), ceux que `fflate` et cette archive allouent, les grandes chaînes. Un fichier dans les bornes
+ * reste dessous ; un morceau en ajoute une dizaine de mégaoctets au plus avant le relevé suivant.
+ */
+export const BUFFERS_MAX = 268_435_456
+
 /** Morceau d'une entrée stockée sans compression, rendue telle quelle. */
 const STORED_CHUNK = 65_536
 
@@ -33,25 +42,29 @@ const COMMENT_MAX = 65_535
 const CFB_MAGIC = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
 
 /** `EncryptedPackage` en UTF-16LE : le flux qu'un fichier Office chiffré range dans son conteneur OLE. */
-const ENCRYPTED_PACKAGE = new TextEncoder().encode("EncryptedPackage").reduce<number[]>((bytes, byte) => [...bytes, byte, 0], [])
+const ENCRYPTED_PACKAGE = Buffer.from("EncryptedPackage", "utf16le")
 
-const damaged = (why: string) => new ReaderStatusError({ status: "unsupported", detail: `the file is damaged: ${why}` })
+/** Un fichier abîmé ; `why` ne cite jamais une entrée de l'archive, dont le nom est un texte du fichier. */
+export const damaged = (why: string) => new ReaderStatusError({ status: "unsupported", detail: `the file is damaged: ${why}` })
 
 /** Le dépassement de la borne de décompression. */
 export function tooLarge(budget: InflateBudget): ReaderStatusError {
   return new ReaderStatusError({ status: "too_large", detail: `it unzips to more than ${Math.round(budget.total / 1_048_576)} MB` })
 }
 
+/** Relève les tampons vivants : `too_large` au-delà de `BUFFERS_MAX`. */
+function checkBuffers(): void {
+  if (getHeapStatistics().external_memory <= BUFFERS_MAX) return
+  throw new ReaderStatusError({ status: "too_large", detail: `reading it needs more than ${BUFFERS_MAX / 1_048_576} MB of buffers` })
+}
+
 function startsWith(bytes: Uint8Array, magic: readonly number[], at = 0): boolean {
   return magic.every((byte, index) => bytes[at + index] === byte)
 }
 
-function contains(bytes: Uint8Array, needle: readonly number[]): boolean {
-  const first = needle[0]
-  for (let at = bytes.indexOf(first); at >= 0 && at <= bytes.length - needle.length; at = bytes.indexOf(first, at + 1)) {
-    if (startsWith(bytes, needle, at)) return true
-  }
-  return false
+/** Les octets portent-ils cette suite ? Par la recherche native de Node, sans copie, dans les seuls octets du fichier. */
+function contains(bytes: Uint8Array, needle: Uint8Array): boolean {
+  return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).indexOf(needle) >= 0
 }
 
 /**
@@ -74,6 +87,8 @@ export const partKey = (name: string) => name.replace(/^\/+/u, "").toLowerCase()
 export class ZipArchive {
   private readonly view: DataView
   private readonly entries = new Map<string, ZipEntry>()
+  /** Deux entrées portent-elles le même nom (sans casse) ? La première est celle que lit `stream`. */
+  repeated = false
 
   constructor(private readonly bytes: Uint8Array) {
     this.view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -96,7 +111,7 @@ export class ZipArchive {
    */
   stream(name: string, budget: InflateBudget, sink: (chunk: Uint8Array) => boolean): void {
     const entry = this.entries.get(partKey(name))
-    if (!entry) throw damaged(`${name} is missing`)
+    if (!entry) throw damaged("one of its parts is missing")
     if (entry.flags & 1) throw new ReaderStatusError({ status: "encrypted", detail: "its parts are encrypted" })
     if (entry.declaredSize > budget.left) throw tooLarge(budget)
     const data = this.entryData(entry)
@@ -105,19 +120,20 @@ export class ZipArchive {
       if (stopped || chunk.length === 0) return
       budget.left -= chunk.length
       if (budget.left < 0) throw tooLarge(budget)
+      checkBuffers()
       if (!sink(chunk)) stopped = true
     }
     if (entry.method === 0) {
       for (let at = 0; at < data.length && !stopped; at += STORED_CHUNK) take(data.subarray(at, at + STORED_CHUNK))
       return
     }
-    if (entry.method !== 8) throw new ReaderStatusError({ status: "unsupported", detail: `${entry.name} uses compression method ${entry.method}` })
+    if (entry.method !== 8) throw new ReaderStatusError({ status: "unsupported", detail: `one of its parts uses compression method ${entry.method}` })
     const inflate = new Inflate((chunk) => take(chunk))
     try {
       for (let at = 0; at < data.length && !stopped; at += INPUT_CHUNK) inflate.push(data.subarray(at, at + INPUT_CHUNK), at + INPUT_CHUNK >= data.length)
     } catch (error) {
       if (error instanceof ReaderStatusError) throw error
-      throw damaged(`${entry.name} does not inflate (${error instanceof Error ? error.message : String(error)})`)
+      throw damaged("one of its parts does not inflate")
     }
   }
 
@@ -137,9 +153,9 @@ export class ZipArchive {
   /** Les octets compressés d'une entrée, après son en-tête local, contrôlés contre la taille du fichier. */
   private entryData(entry: ZipEntry): Uint8Array {
     const at = entry.offset
-    if (at + 30 > this.bytes.length || this.view.getUint32(at, true) !== SIGNATURE.local) throw damaged(`no local header for ${entry.name}`)
+    if (at + 30 > this.bytes.length || this.view.getUint32(at, true) !== SIGNATURE.local) throw damaged("one of its parts has no local header")
     const start = at + 30 + this.view.getUint16(at + 26, true) + this.view.getUint16(at + 28, true)
-    if (start + entry.compressedSize > this.bytes.length) throw damaged(`${entry.name} runs past the end of the file`)
+    if (start + entry.compressedSize > this.bytes.length) throw damaged("one of its parts runs past the end of the file")
     return this.bytes.subarray(start, start + entry.compressedSize)
   }
 
@@ -171,7 +187,8 @@ export class ZipArchive {
         declaredSize: this.view.getUint32(at + 24, true),
         offset: this.view.getUint32(at + 42, true),
       }
-      if (!this.entries.has(partKey(name))) this.entries.set(partKey(name), entry)
+      if (this.entries.has(partKey(name))) this.repeated = true
+      else this.entries.set(partKey(name), entry)
       at += 46 + nameLength + this.view.getUint16(at + 30, true) + this.view.getUint16(at + 32, true)
     }
   }

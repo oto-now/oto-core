@@ -1,14 +1,15 @@
 // Parties de `read` au-delà de 45 000 caractères (E03-S03, AC14, AC15, N2, N3) : le corps coupé à une
 // fin de ligne, chaque partie servie avec son curseur, le plafond mesuré sur `structuredContent`
 // sérialisé. Un curseur se lie au nœud, à la requête et à l'empreinte du texte complet : il ne sert
-// que le texte d'où il vient. Le sujet coupé est un nœud, ou un fichier en transit lu par `file` seul, sans chemin, auquel
-// le curseur se lie de même. Fichier à part de `read.ts` pour la borne de 300 lignes.
+// que le texte d'où il vient. Le texte d'un fichier reçoit sa clôture après la coupe, une par partie. Le
+// sujet coupé est un nœud, ou un fichier en transit lu par `file` seul, sans chemin, auquel le curseur se lie de même. Fichier à part de `read.ts` pour la borne de 300 lignes.
 import { filePath, type ReadNodeInput } from "../../schemas"
 import { OUTSIDE_PAGE } from "../comments/served"
 import { PlatformError } from "../errors"
 import { MAX_DATA_CHARS, MAX_RESULT_CHARS, serializedLength, type ToolOutput } from "../tool-output"
 import type { NodeRow } from "./lookup"
 import { callArguments, type Served } from "./read-body"
+import { fencing } from "./read-fence"
 import { cutPages, decodeCursor, encodeCursor, fingerprint } from "./read-format"
 
 /** Marge sous le plafond : les nombres d'une partie (`part`, `parts`) ne sont connus qu'après la coupe. */
@@ -108,14 +109,18 @@ function withCitedBelow(request: PageRequest, cited: NonNullable<PageRequest["ci
   return { ...request, header, cited: undefined, served: { ...request.served, body }, data: missing > 0 ? fitted(data, JSON.stringify(data).length - missing, [...CITED_LISTS, ...LISTS]) : data }
 }
 
-/** Le même résultat, et les parties du corps qui restent à lire après celle-ci ; aucune quand il est servi entier. */
+/**
+ * Le même résultat, et les parties du corps qui restent à lire après celle-ci ; aucune quand il est servi entier.
+ * `rest` est rendu sans clôture : une partie servie à quelqu'un passe d'abord par `wrap`.
+ */
 export function pageOf(request: PageRequest): { output: ToolOutput; rest: string[] } {
   const { input, node, prefix, served } = request
   const footer = served.footer.join("\n")
   const data = fitted(request.data)
   // Un fichier en transit entre au journal par son adresse seule, jamais par son nom.
   const base = { nextActions: request.nextActions, target: node.path ?? filePath(node.id), teamId: request.teamId }
-  const whole = [request.header, served.body, footer].filter((part) => part !== "").join("\n\n")
+  const { wrap, cost } = fencing(served.body, served.fence)
+  const whole = [request.header, wrap(served.body, { first: true, last: true }), footer].filter((part) => part !== "").join("\n\n")
   if (input.cursor === undefined && fits(whole, data, request.nextActions)) return { output: { text: whole, data, ...base }, rest: [] }
 
   const key = requestKey(input, node)
@@ -124,14 +129,14 @@ export function pageOf(request: PageRequest): { output: ToolOutput; rest: string
   const call = (part: number) =>
     `${prefix}_read ${callArguments({ path: node.path ?? undefined, section: input.section, outline: input.outline, since_revision: input.since_revision, draft: input.draft, refs: input.refs, file: input.file, cursor: tokenFor(part) })}`
   const continued = (part: number, parts: number) => `Continued (part ${part} of ${parts}): read the rest with ${call(part + 1)}.`
-  const shortHeader = (part: number, parts: number) => `# ${node.title} (continued, part ${part} of ${parts})`
+  const shortHeader = (part: number, parts: number) => `# ${served.fence?.name ?? node.title} (continued, part ${part} of ${parts})`
 
   const frame = JSON.stringify({ ...data, text: "", next_actions: request.nextActions, next_cursor: tokenFor(999), part: 999, parts: 999 }).length
   const room = MAX_RESULT_CHARS - frame - MARGIN
   const tail = Math.max(serializedLength(`\n\n${continued(999, 999)}`), serializedLength(footer === "" ? "" : `\n\n${footer}`))
-  const first = room - serializedLength(`${request.header}\n\n`) - tail
+  const first = room - serializedLength(`${request.header}\n\n`) - tail - cost({ first: true })
   if (request.cited && first < FIRST_MIN) return pageOf(withCitedBelow(request, request.cited, data, first))
-  const next = room - serializedLength(`${shortHeader(999, 999)}\n\n`) - tail
+  const next = room - serializedLength(`${shortHeader(999, 999)}\n\n`) - tail - cost({ first: false })
   const parts = cutPages(served.body, first, next)
 
   let part = 1
@@ -143,7 +148,7 @@ export function pageOf(request: PageRequest): { output: ToolOutput; rest: string
   const last = part === parts.length
   const head = part === 1 ? request.header : shortHeader(part, parts.length)
   const end = last ? footer : continued(part, parts.length)
-  const text = [head, parts[part - 1], end].filter((chunk) => chunk !== "").join("\n\n")
+  const text = [head, wrap(parts[part - 1], { first: part === 1, last }), end].filter((chunk) => chunk !== "").join("\n\n")
   const output = {
     text,
     data: { ...data, next_cursor: last ? null : tokenFor(part + 1), part, parts: parts.length },

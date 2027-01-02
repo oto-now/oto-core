@@ -8,9 +8,13 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { readText, startDeadline } from "../../packages/plateforme/server/files/readers/document"
 import { defineReader, registerReaders } from "../../packages/plateforme/server/files/readers/registry"
 import { TEXT_READERS } from "../../packages/plateforme/server/files/readers/text"
-import { READER_LIMITS, type Reader, type ReaderDocument } from "../../packages/plateforme/server/files/readers/types"
+import { READER_LIMITS, ReaderFailure, type Reader, type ReaderDocument, type ReaderFailureCode } from "../../packages/plateforme/server/files/readers/types"
 import { admittedType, checkSize, fileStorageState, readResponse } from "../../packages/plateforme/server/files/service"
 import { PlatformError } from "../../packages/plateforme/server/errors"
+import { loggedText } from "../helpers/logs"
+
+/** L'identifiant du fichier lu, seul à entrer au log serveur. */
+const FILE_ID = "5f0c1f6e-0000-4000-8000-000000000001"
 
 const NUL = String.fromCharCode(0)
 const bytesOf = (text: string) => new TextEncoder().encode(text)
@@ -46,7 +50,7 @@ const packageReader = (extension: string): Reader => {
 async function readPackage(extension: string, text: string) {
   const deadline = startDeadline()
   try {
-    const read = await readText(packageReader(extension), { name: `f.${extension}`, bytes: bytesOf(text) }, deadline)
+    const read = await readText(packageReader(extension), { id: FILE_ID, name: `f.${extension}`, bytes: bytesOf(text) }, deadline)
     return { read, whole: await read.whole() }
   } finally {
     deadline.clear()
@@ -129,6 +133,22 @@ describe("registerReaders", () => {
   })
 })
 
+describe("the end of a read", () => {
+  it("should be told to the reader, who knew the person who reads, and whose close may throw without failing the read", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    const closed = vi.fn(() => {
+      throw new Error("Paie de Camille")
+    })
+    const opened = vi.fn<Reader["read"]>(() => ({ title: "t", summary: "s", parts: [], text: () => "", close: closed }))
+    const deadline = startDeadline()
+    const read = await readText({ types: [], read: opened }, { id: FILE_ID, name: "a.dxf", bytes: bytesOf("x"), person: "lea" }, deadline)
+    deadline.clear()
+    read.close()
+    await vi.waitFor(() => expect(loggedText(errors)).toBe(`[platform] files: reader failed: file ${FILE_ID}, format dxf, cause reader_threw`))
+    expect([opened.mock.calls[0][0].person, closed.mock.calls.length]).toEqual(["lea", 1])
+  })
+})
+
 describe("text readers of the package", () => {
   it("should cut a markdown at its #, ## and ### headings, outside its frontmatter and code blocks, the joined parts giving the text back", async () => {
     const text = [
@@ -153,6 +173,11 @@ describe("text readers of the package", () => {
     expect(await read.text("Étapes")).toBe("## Étapes ##\n#### Détail")
   })
 
+  it("should tell homonyms apart when a heading already ends with their number", async () => {
+    const { read } = await readPackage("md", "# A\n# A\n# A (2)\n# A")
+    expect(read.parts.map((part) => part.name)).toEqual(["A", "A (2)", "A (2) (2)", "A (3)"])
+  })
+
   it("should cut a text without headings in runs of lines of one page at most, named by their lines", async () => {
     const lines = Array.from({ length: 600 }, (_, index) => `ligne ${String(index).padStart(4, "0")} ${"x".repeat(40)}`)
     const { read, whole } = await readPackage("txt", lines.join("\n"))
@@ -170,17 +195,17 @@ describe("text readers of the package", () => {
 
   it("should refuse a text that is not UTF-8 with the status unsupported", async () => {
     const deadline = startDeadline()
-    const error = await refusal(readText(packageReader("txt"), { name: "ancien.txt", bytes: new Uint8Array([0x45, 0x74, 0xe9]) }, deadline))
+    const error = await refusal(readText(packageReader("txt"), { id: FILE_ID, name: "ancien.txt", bytes: new Uint8Array([0x45, 0x74, 0xe9]) }, deadline))
     deadline.clear()
     expect(said(error)).toEqual({ code: "invalid_arguments", message: "ancien.txt cannot be read: the file is not UTF-8; download it instead (unsupported).", reason: "unsupported" })
   })
 })
 
 describe("a reader run under the common bounds", () => {
-  const run = async (reader: Reader) => {
+  const run = async (reader: Reader, name = "plan.dxf") => {
     const deadline = startDeadline()
     try {
-      return await readText(reader, { name: "plan.dxf", bytes: bytesOf("x") }, deadline)
+      return await readText(reader, { id: FILE_ID, name, bytes: bytesOf("x") }, deadline)
     } finally {
       deadline.clear()
     }
@@ -189,6 +214,13 @@ describe("a reader run under the common bounds", () => {
   it("should take the NUL character out of the title, the summary, the part names and the text", async () => {
     const read = await run(planReader({ [`Niveau${NUL} 1`]: `Mur${NUL} porteur` }, { title: `Plan${NUL} RDC`, summary: `Un${NUL} plan.` }))
     expect([read.title, read.summary, read.parts, await read.text("Niveau 1")]).toEqual(["Plan RDC", "Un plan.", [{ name: "Niveau 1", chars: 12 }], "Mur porteur"])
+  })
+
+  it("should serve the title, the summary and the part names on one line each, without control characters, two names made alike told apart", async () => {
+    const [separator, bell] = [0x2028, 0x07].map((code) => String.fromCharCode(code))
+    const read = await run(planReader({ [`Paie${separator}mars`]: "a", "Paie\nmars": "b", "Paie mars": "c", [`Fin${bell}`]: "d" }, { title: "Un\r\ntitre", summary: "Un\nplan." }))
+    expect([read.title, read.summary, read.parts.map((part) => part.name)]).toEqual(["Un titre", "Un plan.", ["Paie mars", "Paie mars (2)", "Paie mars (3)", "Fin"]])
+    expect(await Promise.all(read.parts.map((part) => read.text(part.name)))).toEqual(["a", "b", "c", "d"])
   })
 
   it("should cut the text at 2,000,000 characters, the part astride cut and the following ones left out", async () => {
@@ -215,8 +247,32 @@ describe("a reader run under the common bounds", () => {
     ])
   })
 
+  it("should log a failed reader by the id of its file, its format and a code of a closed list, never a name nor a message", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    const reader = (read: Reader["read"]) => defineReader({ types: [{ extension: "dxf", mime: "image/vnd.dxf" }], read })
+    const part = "Paie de Camille"
+    const document = { title: "t", summary: "s", parts: [{ name: part, chars: 1 }] }
+    const broken = (read: () => unknown) => reader(read as Reader["read"])
+    const readers: [Reader, ReaderFailureCode][] = [
+      [reader(() => Promise.reject(new Error(`cannot open ${part}`))), "reader_threw"],
+      [reader(() => Promise.reject(new ReaderFailure("worker_exited"))), "worker_exited"],
+      [broken(() => part), "not_a_document"],
+      [broken(() => ({ status: part })), "unknown_status"],
+      [broken(() => ({ ...document, title: 1, text: () => part })), "bad_header"],
+      [broken(() => ({ ...document, parts: [...document.parts, ...document.parts], text: () => part })), "bad_part"],
+      [broken(() => ({ ...document, text: () => ({ part }) })), "text_not_a_string"],
+      [broken(() => ({ ...document, text: () => { throw new Error(`cannot read ${part}`) } })), "reader_threw"],
+    ]
+    for (const [one] of readers) {
+      const error = await refusal(run(one, "Salaires de Camille.dxf").then((read) => read.text(part)))
+      expect(said(error)).toMatchObject({ code: "conflict", reason: "failed" })
+    }
+    expect(loggedText(errors).split("\n")).toEqual(readers.map(([, cause]) => `[platform] files: reader failed: file ${FILE_ID}, format dxf, cause ${cause}`))
+    expect(loggedText(errors)).not.toMatch(/Camille|cannot/u)
+  })
+
   it("should give up an asynchronous reader at the deadline with the status timeout, its signal aborted", async () => {
-    vi.useFakeTimers()
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] })
     let signal: AbortSignal | null = null
     const slow = defineReader({
       types: [{ extension: "dxf", mime: "image/vnd.dxf" }],

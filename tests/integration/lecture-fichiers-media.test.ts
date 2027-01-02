@@ -226,17 +226,17 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
   it("should refuse raw with section or cursor or without file, and a type without reader with raw offered", async () => {
     stubFetch()
     const mcp = await session()
-    const { path, ids } = await pageWith(mcp, { "contrat.docx": bytesOf("PK\x03\x04 fake docx"), "notes.md": bytesOf("# Notes\n\nTexte.") })
+    const { path, ids } = await pageWith(mcp, { "contrat.odt": bytesOf("PK\x03\x04 fake odt"), "notes.md": bytesOf("# Notes\n\nTexte.") })
 
     const withSection = await mcp.call("read", { path, file: ids["notes.md"], raw: true, section: "Notes" })
     const withCursor = await mcp.call("read", { path, file: ids["notes.md"], raw: true, cursor: "abc" })
     const withoutFile = await mcp.call("read", { path, raw: true })
-    const docx = await mcp.call("read", { path, file: ids["contrat.docx"] })
+    const odt = await mcp.call("read", { path, file: ids["contrat.odt"] })
 
     const exclusive = "raw goes with file alone: it serves the original of the file, without section or cursor."
     expect([withSection.isError, withSection.text, withCursor.isError, withCursor.text, withoutFile.isError, withoutFile.text]).toEqual([true, exclusive, true, exclusive, true, exclusive])
-    expect(docx.isError).toBe(true)
-    expect(docx.text).toMatch(/^contrat\.docx is a docx file; only .* files are read as text, and png, jpeg, gif, webp and pdf files are shown\. Read it again with "raw": true for its source or a download link\.$/u)
+    expect(odt.isError).toBe(true)
+    expect(odt.text).toMatch(/^contrat\.odt is a odt file; only .* files are read as text, and png, jpeg, gif, webp and pdf files are shown\. Read it again with "raw": true for its source or a download link\.$/u)
   })
 
   it("should refuse the image, the PDF and raw when the host withholds file contents, and the bytes under pseudonymization while a text source still passes", async () => {
