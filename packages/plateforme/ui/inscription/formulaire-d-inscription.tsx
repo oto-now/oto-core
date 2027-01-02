@@ -13,7 +13,7 @@
 // la confirmation, puis la personne part à l'adresse de sa nouvelle organisation dès que celle-ci répond
 // (`DepartVersLOrganisation`). Les champs se contrôlent sur le schéma de l'API
 // (`signupSchema`). Sans lui, l'hôte recréerait le formulaire et ses règles.
-import { useEffect, useRef, useState, type FormEvent } from "react"
+import { useLayoutEffect, useRef, useState, type FormEvent } from "react"
 import { signupSchema, type SignupInput } from "../../schemas"
 import { signupConflictSchema, type SignupConflict } from "../../schemas/admin"
 import { appelerPlateforme, type ErreurPlateforme } from "../api/client"
@@ -218,7 +218,9 @@ export function FormulaireDInscription({ conditions }: FormulaireDInscriptionPro
 
   // L'aperçu : rien n'est écrit. Un conflit se dit, la borne des aperçus aussi ; tout autre refus se tait ici et se dira à l'envoi (le contrôle
   // d'abus de l'hôte peut refuser tant que ses conditions ne sont pas cochées).
-  useEffect(() => {
+  // `useLayoutEffect` : la minuterie est posée avant que le rendu reçoive un clic, donc `envoyer` l'annule toujours. Posée
+  // après lui, elle enverrait un aperçu à la suite de la création et ferait ignorer le refus de celle-ci.
+  useLayoutEffect(() => {
     if (!apercevable) return
     const rang = ++demande.current
     const saisi: SignupInput = JSON.parse(cle)
