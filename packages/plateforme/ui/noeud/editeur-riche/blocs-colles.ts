@@ -1,7 +1,7 @@
 // Les blocs d'un collage de l'éditeur riche. Des blocs copiés dans cette vue de la page reviennent tels quels, un appel
 // d'outil compris. Venus d'ailleurs, chacun est refait des seules clés que son type porte ; un appel d'outil, une ligne
-// de tableau ou un type inconnu est écarté, et le collage le dit.
-import { blockTypeSchema, type BlockType } from "../../../schemas/blocks"
+// de tableau, un type inconnu ou une image sans fichier joint ni adresse `https` admise est écarté, et le collage le dit.
+import { blockTypeSchema, embedUrlSchema, type BlockType } from "../../../schemas/blocks"
 import { calloutTone, fenceLanguage } from "../../../schemas/blocks-words"
 import type { BlocEdite } from "../editeur/modele"
 import { sansInvisiblesPartout } from "./invisibles"
@@ -40,6 +40,15 @@ const CLES_REPRISES: Partial<Record<BlockType, readonly string[]>> = {
 /** Un mot gardé sous `cle`, ou rien quand il est vide. */
 const mot = (cle: string, valeur: string): Donnees => (valeur === "" ? {} : { [cle]: valeur })
 
+/**
+ * Une image collée : un fichier joint (`file_id`, sans `src`), ou une adresse `https` comme celle d'un cadre
+ * (`embedUrlSchema`), sans parenthèse non plus. Le collage seul le demande : un bloc déjà écrit n'est pas concerné.
+ */
+function imageAdmise({ src, file_id }: Donnees): boolean {
+  if (src === undefined) return typeof file_id === "string" && file_id !== ""
+  return typeof src === "string" && embedUrlSchema.safeParse(src).success && !/[()]/.test(src)
+}
+
 function donneesReprises(type: BlockType, cles: readonly string[], data: Donnees): Donnees {
   if (type === "code") return mot("language", fenceLanguage(data.language))
   if (type === "callout") return mot("tone", calloutTone(data.tone))
@@ -54,7 +63,9 @@ function blocRepris(lu: unknown): BlocEdite | null {
   const type = blockTypeSchema.safeParse(lu.type)
   const cles = type.success ? CLES_REPRISES[type.data] : undefined
   if (!type.success || !cles) return null
-  return { type: type.data, text: typeof lu.text === "string" ? lu.text : null, data: donneesReprises(type.data, cles, estObjet(lu.data) ? lu.data : {}), key: null }
+  const data = donneesReprises(type.data, cles, estObjet(lu.data) ? lu.data : {})
+  if (type.data === "image" && !imageAdmise(data)) return null
+  return { type: type.data, text: typeof lu.text === "string" ? lu.text : null, data, key: null }
 }
 
 /**
