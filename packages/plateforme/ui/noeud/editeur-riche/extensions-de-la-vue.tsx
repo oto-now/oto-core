@@ -78,8 +78,6 @@ function vueDeLaCase(): NodeConfig["addNodeView"] {
         const position = getPos()
         if (typeof position !== "number" || !editor.isEditable) return void poser(courant)
         editor.view.dispatch(editor.state.tr.setNodeAttribute(position, "coche", boite.checked))
-        // Personne n'écrivait : la case prend le focus que l'appui lui refuse, sans quoi ⌘Z n'arriverait nulle part.
-        if (!editor.view.dom.contains(document.activeElement)) boite.focus({ preventScroll: true })
       })
       return {
         dom: element,

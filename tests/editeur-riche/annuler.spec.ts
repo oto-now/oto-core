@@ -169,12 +169,22 @@ test.describe("annuler au clavier", () => {
     await page.keyboard.type("/tableau")
     await page.getByRole("option", { name: "Tableau simple" }).click()
     await tableau(page).getByRole("textbox", { name: "En-tête de la colonne 1" }).click()
-    // Le tableau parti, le focus revient au document : les « Annuler » suivants y arrivent.
+    // Le tableau parti, rien n'a plus le focus : les « Annuler » suivants arrivent quand même au document.
     for (let un = 0; un < 8; un++) {
       await page.keyboard.press("ControlOrMeta+z")
       await page.waitForTimeout(50)
     }
     await expect.poll(() => stockes(page), POLL).toBe(depart)
+  })
+
+  test("rien, quand le dernier geste était hors de la page", async ({ page }) => {
+    await documentDe(page).getByRole("checkbox").nth(2).click()
+    await expect.poll(() => stockes(page), POLL).not.toBe(depart)
+    const fait = await stockes(page)
+    await page.evaluate(() => globalThis.document.body.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true })))
+    await page.keyboard.press("ControlOrMeta+z")
+    await page.waitForTimeout(2_000)
+    expect(await stockes(page)).toBe(fait)
   })
 
   test("avec la touche de verrouillage des majuscules", async ({ page }) => {
