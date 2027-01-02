@@ -32,12 +32,12 @@ describe.skipIf(!sqlConfigured)(portable("the migration of the agreement, on a d
     const errors: string[] = []
     expect(await applyMigrations({ dbUrl: databaseUrl(), from, print: () => {}, printError: (line) => errors.push(line) }), errors.join("\n")).toBe(0)
   }
-  /** Chaque ligne des tables touchées, sans les colonnes que la migration ajoute, ni celles de migrations d'après (`application_id`, `address`). */
+  /** Chaque ligne des tables touchées, sans les colonnes que la migration ajoute, ni celles de migrations d'après (`application_id`, `address`, `provider_org_id`). */
   const everything = async () =>
     Object.fromEntries(
       await Promise.all(
         ["accounts", "terms_agreements", "terms_texts", "hosted_link_requests", "connector_consents"].map(async (table) => {
-          const rows = await target.unsafe<{ row: object }[]>(`select to_jsonb(t) - 'shares_unconfirmed_at' - 'wording' - 'application_id' - 'address' as row from platform.${table} t order by to_jsonb(t)::text`)
+          const rows = await target.unsafe<{ row: object }[]>(`select to_jsonb(t) - 'shares_unconfirmed_at' - 'wording' - 'application_id' - 'address' - 'provider_org_id' as row from platform.${table} t order by to_jsonb(t)::text`)
           return [table, rows.map(({ row }) => (table === "connector_consents" ? { ...row, terms_agreement_id: undefined } : row))]
         }),
       ),
