@@ -32,9 +32,10 @@ export function functionApi(definition: ConnectorView, fn: ConnectorFunctionDefi
 /**
  * L'identité lue à une adresse complète, préparée comme une lecture sans argument : un `GET` sur l'adresse, avec le
  * jeton d'accès, par le même moteur qu'une fonction (client HTTP, redirection refusée, délai et table
- * d'erreurs du connecteur, renouvellement sur un 401). Elle n'entre pas au catalogue : l'agent ne l'appelle jamais.
+ * d'erreurs du connecteur, renouvellement sur un 401), et les paramètres fixes de l'identité (`query`). Elle n'entre pas
+ * au catalogue : l'agent ne l'appelle jamais.
  */
-export function identityAddress(definition: ConnectorView, auth: UserConsentAuth, address: AddressSpec): PreparedFunction {
+export function identityAddress(definition: ConnectorView, auth: UserConsentAuth, address: AddressSpec, query?: { readonly [param: string]: string }): PreparedFunction {
   const fn: ConnectorFunctionDefinition = {
     name: `${definition.name}.identity`,
     connector: definition.name,
@@ -44,7 +45,7 @@ export function identityAddress(definition: ConnectorView, auth: UserConsentAuth
     schema: { type: "object", additionalProperties: false, properties: {} },
     examples: [{ title: "Who consented", input: {} }],
     refusals: [],
-    request: { method: "GET", path: "", pathParams: [], query: {}, body: {}, headers: {} },
+    request: { method: "GET", path: "", pathParams: [], query: {}, body: {}, headers: {}, ...(query === undefined ? {} : { constants: { query } }) },
   }
   return { connector: definition, fn, api: functionApi(definition, fn), address, auth, cursorArgument: null }
 }

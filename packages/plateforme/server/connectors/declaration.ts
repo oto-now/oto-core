@@ -332,7 +332,7 @@ export function declared(definition: ConnectorDefinition, reserved: ReadonlySet<
   const hosted = { hostCredentials: given.hostCredentials, hostedLinks: given.hostedLinks, agreement: null }
   const accesses = prepared.map(({ access: { name, label, view }, auth, probe, identity }): DeclaredAccess => {
     const consent = auth.kind === "user_consent"
-    const read = consent && "address" in auth.identity ? { ...identityAddress(view, auth, auth.identity.address), ...(given.guarded ? { guarded: true as const } : {}) } : identity
+    const read = consent && "address" in auth.identity ? { ...identityAddress(view, auth, auth.identity.address, auth.identity.query), ...(given.guarded ? { guarded: true as const } : {}) } : identity
     return {
       ...{ name, label, definition: view },
       auth,

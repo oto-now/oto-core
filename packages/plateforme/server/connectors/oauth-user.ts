@@ -65,7 +65,7 @@ export function isResource(value: unknown): value is string {
  * Qui a consenti : une fonction du connecteur, ou une adresse lue avec le jeton, et ses droits. `organization` : le chemin de
  * l'organisation du tiers dans la même réponse, ou sa propre lecture ; exigé avec une adresse de connexion (`login`).
  */
-export type ConsentIdentity = { subject: string | null; organization?: string | OrganizationReading } & ({ function: string; path: string } | { address: AddressSpec; path: string; scopes: string[] })
+export type ConsentIdentity = { subject: string | null; organization?: string | OrganizationReading } & ({ function: string; path: string } | { address: AddressSpec; path: string; scopes: string[]; query?: { [param: string]: string } })
 
 /** La révocation déclarée, prête pour l'envoi (`revocation.ts`) ; `manageUrl` : la page du tiers où la personne retire l'autorisation. */
 export type ConsentRevocation = { address: AddressSpec; token: "refresh_token" | "access_token"; clientAuth: "body" | "basic" | "none"; manageUrl: string | null; login?: ConsentLogin }
@@ -145,11 +145,22 @@ function scopesOf(head: string, auth: Record<string, unknown>): Pick<UserConsent
   return { scopes: declared.levels.full, accessLevels: declared.levels, scopeImplies: declared.implies }
 }
 
+/** Les clés que connaît une identité : une autre se refuse, car l'ignorer ferait lire une autre personne. */
+const IDENTITY_KEYS = ["function", "url", "urls", "query", "path", "subject", "scopes", "organization"]
+
+/** Des paramètres fixes, des textes non vides : `{ type: "CurrentUser" }`. */
+const isConstantQuery = (given: unknown): given is { [param: string]: string } =>
+  isJsonObject(given) && Object.keys(given).length > 0 && Object.entries(given).every(([name, value]) => PARAM_NAME.test(name) && typeof value === "string" && value !== "")
+
 /** L'identité déclarée : `{ function, path }`, ou `{ url, path, scopes }`, une adresse `https` fixe ou par région (`urls`) ; ou le problème. */
 function identityOf(definition: ConnectorView, head: string, identity: unknown, settings: readonly ConnectorSetting[]): ConsentIdentity | string {
   const missing = `${head} needs identity {function, path} or {url, path, scopes}: what names who consented.`
   if (!isJsonObject(identity) || typeof identity.path !== "string" || !identity.path) return missing
   if (identity.subject !== undefined && (typeof identity.subject !== "string" || !identity.subject)) return `${head}: identity subject must be the path of a stable identifier.`
+  const unknown = Object.keys(identity).find((key) => identity[key] !== undefined && !IDENTITY_KEYS.includes(key))
+  if (unknown !== undefined) return `${head}: identity does not take ${unknown}.`
+  const { query } = identity
+  if (query !== undefined && (identity.function !== undefined || !isConstantQuery(query))) return `${head}: identity query takes constant texts, with url or urls.`
   const subject = identity.subject ?? null
   const given = identity.organization
   const organization = isJsonObject(given) && settings[0]?.type === "choice" ? organizationReading(head, given, settings) : given
@@ -161,7 +172,7 @@ function identityOf(definition: ConnectorView, head: string, identity: unknown, 
   const badAddress = addressProblem(`${definition.name}: identity url`, address, settings)
   if (badAddress) return badAddress
   if (!isScopeList(identity.scopes, true)) return `${head}: identity url needs the scopes it requires, a non-empty list without spaces.`
-  return { address, path: identity.path, scopes: [...identity.scopes], subject, ...(organization === undefined ? {} : { organization: organization as string | OrganizationReading }) }
+  return { address, path: identity.path, scopes: [...identity.scopes], subject, ...(query === undefined ? {} : { query }), ...(organization === undefined ? {} : { organization: organization as string | OrganizationReading }) }
 }
 
 const REVOKE_KEYS = ["url", "urls", "token", "clientAuth", "manageUrl"]

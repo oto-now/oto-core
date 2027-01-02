@@ -46,6 +46,8 @@ describe("declaring a provider by region", () => {
     ["an address of the token answer", /fromToken is not taken/, (view) => (view.auth.fromToken = ["api_domain"])],
     ["no organization", /identity needs subject and organization/, (view) => delete (view.auth.identity as Record<string, unknown>).organization],
     ["an organization without a path", /needs urls, one address by region, and path/, (view) => delete view.auth.identity.organization.path],
+    ["an unknown key of the identity", /identity does not take params/, (view) => (view.auth.identity.params = { type: "me" })],
+    ["a parameter of the identity that is not a text", /identity query takes constant texts/, (view) => (view.auth.identity.query = { page: 1 })],
     ["an unknown key of the organization", /does not take url/, (view) => (view.auth.identity.organization.url = AWAY)],
     ["another separator", /scopeSeparator must be a comma/, (view) => (view.auth.scopeSeparator = ";")],
     ["a scope that holds the separator", /which no scope holds/, (view) => (view.auth.scopes = ["a,b"])],
@@ -111,11 +113,11 @@ describe("the addresses of a region", () => {
 
 describe("the organization of the provider", () => {
   const ME = { users: [{ id: 7, email: "lea@example.test" }] }
-  const read = async (organizations: unknown, status = 200) => {
-    register("crm")
+  const read = async (organizations: unknown, status = 200, view = regionalConsentConnector()) => {
+    registerConnectors([view], { onOpening: ["crm"], orgApplications: { crm: { label: "Tiers", connectors: ["crm"] } } })
     const access = declaredConnector("crm")?.accesses[0]
     if (access?.auth.kind !== "user_consent" || !access.identity) throw new Error("expected a consent")
-    const send = vi.fn<typeof fetch>(async (to) => (String(to).endsWith("/me") ? json(ME) : json(organizations, status)))
+    const send = vi.fn<typeof fetch>(async (to) => (new URL(String(to)).pathname.endsWith("/me") ? json(ME) : json(organizations, status)))
     vi.stubGlobal("fetch", send)
     const tokens = { accessToken: "a-1", refreshToken: "r", expiresAt: null, scopes: null, idToken: null }
     const identity = await consentingIdentity({ definition: access.definition, auth: access.auth, application: { ...APPLICATION, organization: null }, identity: access.identity }, tokens, crypto.randomUUID())
@@ -127,6 +129,14 @@ describe("the organization of the provider", () => {
     expect(identity).toEqual({ who: "lea@example.test", subject: "7", organizations: ["900"] })
     expect(sent.map(([to]) => to)).toEqual(["https://api.crm-eu.example.test/v1/me", "https://api.crm-eu.example.test/v1/organizations"])
     for (const [, headers] of sent) expect([headers.authorization, "orgid" in headers]).toEqual(["Crm-oauthtoken a-1", false])
+  })
+
+  it("should send the constant parameters of the identity to its address only", async () => {
+    const view = regionalConsentConnector()
+    const auth = view.auth as unknown as { identity: Record<string, unknown> }
+    const asking = { ...view, auth: { ...auth, identity: { ...auth.identity, query: { type: "CurrentUser" } } } } as unknown as ConnectorView
+    const { sent } = await read({ data: [{ id: 900 }] }, 200, asking)
+    expect(sent.map(([to]) => to)).toEqual(["https://api.crm-eu.example.test/v1/me?type=CurrentUser", "https://api.crm-eu.example.test/v1/organizations"])
   })
 
   it.each<[string, unknown, string[]]>([

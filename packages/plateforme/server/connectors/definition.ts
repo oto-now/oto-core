@@ -158,9 +158,10 @@ export type ConnectorServiceAccountScopes =
  * `organization` : le chemin de l'identifiant de l'organisation du tiers où la personne a consenti, exigé quand l'adresse de
  * connexion vient de l'application de l'organisation (`consent-address.ts`), et refusé sinon. Chez un tiers à régions
  * (`login-region.ts`), `urls`, une adresse par région ; et `organization` peut être une seconde lecture : ses adresses, le chemin
- * d'un identifiant ou de ceux d'une liste (`data.id`), et `more`, le chemin qui dit qu'une page suit.
+ * d'un identifiant ou de ceux d'une liste (`data.id`), et `more`, le chemin qui dit qu'une page suit. `query` : des paramètres
+ * fixes envoyés à l'adresse d'identité, jamais à celle de l'organisation (`type=CurrentUser`).
  */
-export type ConnectorConsentIdentity = { readonly subject?: string } & (
+export type ConnectorConsentIdentity = { readonly subject?: string; readonly query?: { readonly [param: string]: string } } & (
   | { readonly function: string; readonly path: string; readonly url?: never; readonly scopes?: never; readonly organization?: never }
   | { readonly url: string; readonly path: string; readonly scopes: readonly string[]; readonly organization?: string; readonly function?: never; readonly urls?: never }
   | { readonly urls: ConnectorUrlsBySetting; readonly path: string; readonly scopes: readonly string[]; readonly organization: string | ConnectorOrganizationReading; readonly function?: never; readonly url?: never }
