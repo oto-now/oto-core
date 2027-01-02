@@ -1,0 +1,4 @@
+## [2026-12-28] — Le lecteur Word dit ce qu'il ne lit pas
+**Quoi :** le résumé d'un `docx` et la fin de son texte nomment ce que le document contient et que la lecture ne rend pas : commentaires, en-têtes, pieds de page et documents insérés, avec leur nombre. La phrase qui précède le texte dit aussi qu'un texte blanc, minuscule ou recouvert est servi comme le reste. L'adresse d'un lien n'est pas rendue ; la documentation le dit.
+**Pourquoi :** un assistant prenait pour complet un texte dont une partie n'est pas lue.
+**Fichiers :** `packages/plateforme/server/files/readers/docx/{unread,document,parts,story,walk}.ts`, `packages/plateforme/server/files/readers/{counted,opc}.ts`, `packages/plateforme/server/nodes/read-file.ts`, `docs/conception/lecture-des-fichiers.md`, `tests/unit/lecteur-word.test.ts`, `tests/integration/lecteur-word.test.ts`.

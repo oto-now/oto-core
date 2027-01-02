@@ -42,6 +42,16 @@ function numericEntity(body: string): string {
   return valid ? String.fromCodePoint(code) : "�"
 }
 
+/** Le `;` de la référence ouverte par l'esperluette à `amp`, cherché sur `ENTITY_MAX` caractères ; `-1` sans lui. */
+function entityEnd(text: string, amp: number): number {
+  const last = Math.min(text.length - 1, amp + ENTITY_MAX)
+  for (let at = amp + 1; at <= last; at++) {
+    if (text[at] === ";") return at
+    if (text[at] === "&") return -1
+  }
+  return -1
+}
+
 /** Le texte avec ses références lues : les cinq prédéfinies et les numériques ; toute autre reste telle quelle. */
 export function decodeEntities(text: string): string {
   let amp = text.indexOf("&")
@@ -49,10 +59,10 @@ export function decodeEntities(text: string): string {
   let out = ""
   let from = 0
   while (amp >= 0) {
-    const semi = text.indexOf(";", amp + 1)
-    if (semi > amp && semi - amp <= ENTITY_MAX) {
+    const semi = entityEnd(text, amp)
+    if (semi >= 0) {
       const body = text.slice(amp + 1, semi)
-      const value = body[0] === "#" ? numericEntity(body) : PREDEFINED[body]
+      const value = body[0] === "#" ? numericEntity(body) : Object.hasOwn(PREDEFINED, body) ? PREDEFINED[body] : undefined
       if (value !== undefined) {
         out += text.slice(from, amp) + value
         from = semi + 1

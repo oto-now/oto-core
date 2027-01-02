@@ -21,27 +21,36 @@ export const READER_LIMITS = {
   /** Parties listées par le plan ; au-delà, leur nombre. */
   partsShown: 200,
   /**
-   * Workers de lecteur qui tournent à la fois dans un processus (le tableur) ; une lecture de plus attend son tour dans
-   * son échéance, puis rend `timeout`.
+   * Workers de lecteur qui tournent à la fois dans un processus (le tableur, le document Word) ; une lecture de plus attend son tour dans
+   * son échéance, puis rend `busy`.
    */
-  workers: 2,
+  workers: 1,
+  /** Lectures par worker d'une même personne à la fois : une en cours, une en attente ; une de plus rend `busy` aussitôt. */
+  readsPerPerson: 2,
 } as const
 
-export { READER_STATUSES, ReaderStatusError, type ReaderStatus, type ReaderStatusCode } from "./status"
+export { READER_STATUSES, ReaderFailure, ReaderStatusError, type ReaderFailureCode, type ReaderStatus, type ReaderStatusCode } from "./status"
 
 /** Une partie du texte : titre, feuille, diapositive, page ; son nom se passe à `section`. */
 export type ReaderPart = { name: string; chars: number }
 
-/** Le texte d'un fichier en parties ; `text(name)` rend celui d'une partie de `parts`. */
+/**
+ * Le texte d'un fichier en parties ; `text(name)` rend celui d'une partie de `parts`. `close`, s'il est donné, est appelé
+ * une fois la lecture finie : le lecteur y rend ce qu'il garde ouvert.
+ */
 export type ReaderDocument = {
   title: string
   summary: string
   parts: readonly ReaderPart[]
   text: (part: string) => string | Promise<string>
+  close?: () => void
 }
 
-/** Ce qu'un lecteur reçoit : le nom d'origine, les octets de l'objet, et le signal levé à l'échéance de la lecture. */
-export type ReaderInput = { name: string; bytes: Uint8Array; signal: AbortSignal }
+/**
+ * Ce qu'un lecteur reçoit : le nom d'origine, les octets de l'objet, le signal levé à l'échéance de la lecture, et
+ * l'identifiant de la personne qui lit, pour partager les places entre les personnes.
+ */
+export type ReaderInput = { name: string; bytes: Uint8Array; signal: AbortSignal; person?: string }
 
 /** Un type lu : l'extension du nom (sans point, en minuscules) et le type MIME signé au dépôt. */
 export type ReaderType = { extension: string; mime: string }

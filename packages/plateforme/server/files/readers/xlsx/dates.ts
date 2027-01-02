@@ -17,38 +17,48 @@ const BUILTIN: ReadonlyMap<number, DateKind> = new Map<number, DateKind>([
   [22, DATE_TIME],
 ])
 
-/** La première section d'un format (avant un `;` hors guillemets), sans texte entre guillemets ni caractère échappé. */
-function firstSection(code: string): string {
-  let out = ""
-  for (let at = 0; at < code.length; at++) {
+/** Caractères d'un code de format qu'un tableur écrit au plus (Excel) ; la suite ne se lit pas. */
+const CODE_MAX = 255
+
+/** Les lettres d'une date, d'une heure, et celle qui dit l'un ou l'autre (mois, minutes). */
+const DATE_LETTERS = "yd"
+const TIME_LETTERS = "hs"
+const MONTH_LETTER = "m"
+
+/** Une durée entre crochets (`h`, `mm`, `ss`) : une seule lettre, répétée. */
+const isElapsed = (inside: string) => inside !== "" && (TIME_LETTERS.includes(inside[0]) || inside[0] === MONTH_LETTER) && [...inside].every((char) => char === inside[0])
+
+/**
+ * Ce que montre un format personnalisé : ses jetons de date (`y`, `d`, `m` seul) et d'heure (`h`, `s`, `[h]`), dans sa
+ * première section (avant un `;`), hors du texte entre guillemets, des caractères échappés et des crochets d'une couleur,
+ * d'une condition ou d'une langue. Lu caractère par caractère.
+ */
+export function customKind(format: string): DateKind {
+  const code = format.slice(0, CODE_MAX).toLowerCase()
+  let date = false
+  let time = false
+  let month = false
+  for (let at = 0; at < code.length && code[at] !== ";"; at++) {
     const char = code[at]
     if (char === '"') {
       const close = code.indexOf('"', at + 1)
       at = close < 0 ? code.length : close
     } else if (char === "\\" || char === "_" || char === "*") {
       at++
-    } else if (char === ";") {
-      break
+    } else if (char === "[") {
+      const close = code.indexOf("]", at + 1)
+      if (close < 0) continue
+      time ||= isElapsed(code.slice(at + 1, close))
+      at = close
     } else {
-      out += char
+      date ||= DATE_LETTERS.includes(char)
+      time ||= TIME_LETTERS.includes(char)
+      month ||= char === MONTH_LETTER
     }
   }
-  return out
-}
-
-/** Ce que montre un format personnalisé : ses jetons de date (`y`, `d`, `m` seul) et d'heure (`h`, `s`, `[h]`). */
-export function customKind(code: string): DateKind {
-  // Les crochets : une couleur, une condition ou une langue s'ôtent ; une durée (`[h]`, `[mm]`, `[ss]`) est une heure.
-  const section = firstSection(code)
-    .toLowerCase()
-    .replace(/\[(h+|m+|s+)\]/gu, "h")
-    .replace(/\[[^\]]*\]/gu, "")
-  const date = /[yd]/u.test(section)
-  const time = /[hs]/u.test(section)
   if (date && time) return DATE_TIME
-  if (date) return DATE
   if (time) return TIME
-  return /m/u.test(section) ? DATE : NOT_DATE
+  return date || month ? DATE : NOT_DATE
 }
 
 /** Ce que montre le format d'identifiant `id`, intégré ou personnalisé (`custom`, identifiant → code du format). */

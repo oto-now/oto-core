@@ -12,7 +12,7 @@ import type { PlatformDb } from "../db"
 import { inTransaction, PlatformError } from "../errors"
 import { sameAttachedFile } from "../files/same"
 import { storeFile } from "../files/service"
-import { objectKey, type FileStore } from "../files/store"
+import { objectKey, storageCause, type FileStore } from "../files/store"
 import type { Identity } from "../identity"
 import { fetchSource, type Resolve, type SourceGet } from "../uploads-fetch"
 
@@ -154,7 +154,7 @@ export async function purgeExpiredExports(store: FileStore | null, orgId: string
     if (refused.length > 0) console.error(`[platform] node.export_tree: ${refused.length} expired exports left in storage, tried again at the next pass`)
     return removed
   } catch (error) {
-    console.error("[platform] node.export_tree: purge of expired exports failed", reasonOf(error))
+    console.error("[platform] node.export_tree: purge of expired exports failed", storageCause(error))
     return 0
   }
 }

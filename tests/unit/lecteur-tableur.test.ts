@@ -4,8 +4,8 @@
 // tableur l'écrit (plusieurs feuilles, chaînes partagées enrichies, dates intégrées et personnalisées, heure, formules
 // avec et sans valeur gardée, cellule fusionnée, feuilles cachées) en plan, par feuille et en tout ; puis les cas
 // rouges : une bombe ZIP qui ment sur sa taille, un DOCTYPE à entités dans une partie, des chaînes partagées géantes,
-// un million de cellules, un worker bloqué terminé à l'échéance ou mort de mémoire, un fichier chiffré ; enfin les deux
-// places de worker du processus, rendues sur tout chemin. Les fixtures sont construites ici (`tests/helpers/xlsx.ts`) :
+// un million de cellules, un worker bloqué terminé à l'échéance ou mort de mémoire, un fichier chiffré ; enfin la place
+// de worker du processus, rendue sur tout chemin. Les fixtures sont construites ici (`tests/helpers/xlsx.ts`) :
 // aucun binaire commité.
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
@@ -13,10 +13,10 @@ import path from "node:path"
 import { Worker } from "node:worker_threads"
 import { Deflate, strToU8 } from "fflate"
 import { afterEach, describe, expect, it, vi } from "vitest"
-import { ZipArchive } from "../../packages/plateforme/server/files/readers/archive"
+import { BUFFERS_MAX, ZipArchive } from "../../packages/plateforme/server/files/readers/archive"
 import { readText, startDeadline } from "../../packages/plateforme/server/files/readers/document"
 import { readableExtensions, readerFor } from "../../packages/plateforme/server/files/readers/registry"
-import { READER_LIMITS, type Reader, type ReaderDocument, type ReaderStatus } from "../../packages/plateforme/server/files/readers/types"
+import { READER_LIMITS, ReaderFailure, type Reader, type ReaderDocument, type ReaderStatus } from "../../packages/plateforme/server/files/readers/types"
 import { READER_WORKER_INPUTS } from "../../packages/plateforme/server/files/readers/worker/generated"
 import { WORKER_SLOTS } from "../../packages/plateforme/server/files/readers/worker/slots"
 import { decodeEntities } from "../../packages/plateforme/server/files/readers/xml"
@@ -24,9 +24,13 @@ import { customKind, serialToIso } from "../../packages/plateforme/server/files/
 import { readXlsx, XLSX_READER } from "../../packages/plateforme/server/files/readers/xlsx"
 import { admittedType, checkSize } from "../../packages/plateforme/server/files/service"
 import { PlatformError } from "../../packages/plateforme/server/errors"
+import { loggedText } from "../helpers/logs"
 import { BUDGET, BUDGET_TEXTS, cfbBytes, deflated, deflatedRun, rawWorkbookEntries, rawZip, xlsxBytes } from "../helpers/xlsx"
 
 const { SYNTHESE, DETAIL, PARAMETRES, VIDE } = BUDGET_TEXTS
+
+/** L'identifiant du fichier lu, seul à entrer au log serveur. */
+const FILE_ID = "5f0c1f6e-0000-4000-8000-000000000001"
 
 /** Les lectures qui gonflent des dizaines de mégaoctets ou courent jusqu'à l'échéance. */
 const HEAVY_TIMEOUT = 60_000
@@ -52,7 +56,7 @@ const said = (error: unknown) => (error instanceof PlatformError ? { code: error
 async function readBook(bytes: Uint8Array, reader: Reader = XLSX_READER, ms?: number) {
   const deadline = startDeadline(ms)
   try {
-    return await readText(reader, { name: "budget.xlsx", bytes }, deadline)
+    return await readText(reader, { id: FILE_ID, name: "budget.xlsx", bytes }, deadline)
   } finally {
     deadline.clear()
   }
@@ -86,8 +90,13 @@ function bigSheet(rows: number, columns: number): Uint8Array {
   return data
 }
 
-afterEach(() => {
+/** Attend que les workers lancés (une seconde d'inactivité) aient rendu leur place. */
+const settled = () => vi.waitFor(() => expect([WORKER_SLOTS.busy, WORKER_SLOTS.waiting]).toEqual([0, 0]), { timeout: 5_000, interval: 20 })
+
+afterEach(async () => {
   vi.restoreAllMocks()
+  // Une seule place : le worker d'un test ne retient pas la lecture du suivant.
+  await settled()
 })
 
 describe("the xlsx reader", () => {
@@ -127,7 +136,7 @@ describe("the xlsx reader", () => {
     expect(admittedType("Budget 2026.XLSX")).toEqual({ type: "xlsx", mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" })
     expect(() => checkSize("budget.xlsx", "xlsx", READER_LIMITS.binaryBytes)).not.toThrow()
     expect(readerFor("xlsx")).toMatchObject({ reader: XLSX_READER, extension: "xlsx", maxBytes: READER_LIMITS.binaryBytes })
-    expect(readableExtensions()).toEqual(["html", "md", "txt", "csv", "json", "xlsx"])
+    expect(readableExtensions()).toEqual(["html", "md", "txt", "csv", "json", "xlsx", "docx"])
   })
 
   it("should run a worker script built from the current sources (pnpm widgets:build)", async () => {
@@ -169,6 +178,22 @@ describe("red cases of the xlsx reader", () => {
     },
     HEAVY_TIMEOUT,
   )
+
+  it("should refuse as too_large an entry read while the live buffers of its thread are past 256 MB", () => {
+    const zip = new ZipArchive(rawZip([deflated("a.xml", "<a/>"), { name: "b.xml", data: strToU8("<b/>"), method: 0, declaredSize: 4 }]))
+    const read = (name: string) => {
+      try {
+        zip.stream(name, { left: 1_024, total: 1_024 }, () => true)
+        return null
+      } catch (error) {
+        return error instanceof Error && error.message
+      }
+    }
+    expect([read("a.xml"), read("b.xml")]).toEqual([null, null])
+    const held = new Uint8Array(BUFFERS_MAX)
+    const refused = "too_large: reading it needs more than 256 MB of buffers"
+    expect([read("a.xml"), read("b.xml"), held.length]).toEqual([refused, refused, BUFFERS_MAX])
+  })
 
   it("should refuse as rejected_dtd a DOCTYPE with entities in any XML part, expanding no entity", async () => {
     const laughs = `<?xml version="1.0"?><!DOCTYPE lolz [<!ENTITY lol "lol">${Array.from({ length: 9 }, (_, index) => `<!ENTITY lol${index + 1} "${`&lol${index === 0 ? "" : index};`.repeat(10)}">`).join("")}]>`
@@ -265,51 +290,59 @@ describe("red cases of the xlsx reader", () => {
   })
 })
 
-describe("the worker places of a process", () => {
-  /** Attend que les workers des tests précédents (une seconde d'inactivité) aient rendu leur place. */
-  const settled = () => vi.waitFor(() => expect([WORKER_SLOTS.busy, WORKER_SLOTS.waiting]).toEqual([0, 0]), { timeout: 5_000, interval: 20 })
+describe("a worker that fails", () => {
+  it("should be served as failed and logged by the id of the file, its format and a code, without the file name, a sheet name nor its error", async () => {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {})
+    const source = (body: string) => `const { parentPort } = require("node:worker_threads"); parentPort.on("message", (request) => { ${body} })`
+    // Une exception que rien ne rattrape, un thread qui s'arrête, une erreur que le worker rapporte : un document d'un
+    // lecteur qui échoue sur une feuille.
+    const sources = ['throw new Error("Paie de Camille")', "process.exit(3)", "parentPort.postMessage({ id: request.id, failed: true })"].map(source)
+    for (const one of sources) {
+      const error = await refusal(readBook(xlsxBytes({ sheets: [{ name: "Paie de Camille", data: "" }] }), { types: XLSX_READER.types, read: (input) => readXlsx(input, one) }))
+      expect(said(error)).toEqual({ code: "conflict", message: "budget.xlsx cannot be read: its reader failed; retry later (failed).", reason: "failed" })
+    }
+    expect(loggedText(errors).split("\n")).toEqual(["worker_threw", "worker_exited", "worker_threw"].map((cause) => `[platform] files: reader failed: file ${FILE_ID}, format xlsx, cause ${cause}`))
+  })
+})
 
+describe("the worker places of a process", () => {
   it(
-    "should run two reads at once and start a third one when a place is given back",
+    "should run one read at a time, the next one started when the place is given back, at the end of the first read",
     async () => {
       await settled()
-      expect(READER_LIMITS.workers).toBe(2)
+      const [first, second] = [0, 1].map(() => statusOf(xlsxBytes(BUDGET), slow(100)))
+      await vi.waitFor(() => expect([WORKER_SLOTS.busy, WORKER_SLOTS.waiting]).toEqual([1, 1]), { interval: 10 })
+      const read = (await first) as ReaderDocument
       const started = Date.now()
-      const done: number[] = []
-      const reads = [0, 1, 2].map((index) =>
-        statusOf(xlsxBytes(BUDGET), slow(200)).then((read) => {
-          done[index] = Date.now() - started
-          return read
-        }),
-      )
-      await vi.waitFor(() => expect([WORKER_SLOTS.busy, WORKER_SLOTS.waiting]).toEqual([2, 1]), { interval: 10 })
-      expect((await Promise.all(reads)).map((read) => (read as ReaderDocument).title)).toEqual(["t", "t", "t"])
-      // La troisième ne part qu'à la sortie d'un des deux premiers workers, une seconde après leur réponse.
-      expect(done[2] - Math.max(done[0], done[1])).toBeGreaterThan(1_000)
+      read.close?.()
+      expect(((await second) as ReaderDocument).title).toBe("t")
+      // Sans attendre la seconde d'inactivité du premier worker.
+      expect(Date.now() - started).toBeLessThan(900)
       await settled()
     },
     HEAVY_TIMEOUT,
   )
 
   it(
-    "should give timeout to a read that waits past its deadline, without ever starting its worker",
+    "should tell a read that waits past its deadline that another one is in progress, without ever starting its worker",
     async () => {
       await settled()
       const dir = mkdtempSync(path.join(tmpdir(), "lecteur-places-"))
       const marker = path.join(dir, "started")
       // Un worker qui laisse une trace dès son lancement, et ne répond jamais.
       const marking = `require("node:fs").writeFileSync(${JSON.stringify(marker)}, "x"); require("node:worker_threads").parentPort.on("message", () => {})`
+      const marked: Reader = { types: XLSX_READER.types, read: (input) => readXlsx(input, marking) }
       try {
-        const holders = [0, 1].map(() => statusOf(xlsxBytes(BUDGET), slow(1_500)))
-        await vi.waitFor(() => expect(WORKER_SLOTS.busy).toBe(2), { interval: 10 })
+        const holder = statusOf(xlsxBytes(BUDGET), slow(1_500))
+        await vi.waitFor(() => expect(WORKER_SLOTS.busy).toBe(1), { interval: 10 })
         const started = Date.now()
-        expect(await statusOf(xlsxBytes(BUDGET), marking, AbortSignal.timeout(300))).toEqual({ status: "timeout" })
-        expect([Date.now() - started < 1_000, WORKER_SLOTS.busy, WORKER_SLOTS.waiting]).toEqual([true, 2, 0])
-        await Promise.all(holders)
+        expect(said(await refusal(readBook(xlsxBytes(BUDGET), marked, 300)))).toEqual({ code: "conflict", message: "budget.xlsx cannot be read: another read is in progress, retry (busy).", reason: "busy" })
+        expect([Date.now() - started < 1_000, WORKER_SLOTS.busy, WORKER_SLOTS.waiting]).toEqual([true, 1, 0])
+        await holder
         await settled()
-        // Les places rendues, la lecture abandonnée ne part pas après coup ; le même script, lancé, laisse sa trace.
+        // La place rendue, la lecture abandonnée ne part pas après coup ; le même script, lancé, laisse sa trace.
         expect(existsSync(marker)).toBe(false)
-        expect(await statusOf(xlsxBytes(BUDGET), marking, AbortSignal.timeout(300))).toEqual({ status: "timeout" })
+        expect(said(await refusal(readBook(xlsxBytes(BUDGET), marked, 300)))).toMatchObject({ code: "conflict", reason: "timeout" })
         expect(existsSync(marker)).toBe(true)
         await settled()
       } finally {
@@ -320,17 +353,14 @@ describe("the worker places of a process", () => {
   )
 
   it(
-    "should give the places back after a death of memory, an exception and a deadline, then run two reads at once",
+    "should give the place back after a death of memory, an exception and a deadline",
     async () => {
       await settled()
-      vi.spyOn(console, "error").mockImplementation(() => {})
-      const deaths = await Promise.all([statusOf(xlsxBytes(BUDGET), HUNGRY), statusOf(xlsxBytes(BUDGET), CRASHING)])
-      expect(deaths).toEqual([{ status: "too_large", detail: "reading it needs more than 256 MB of memory" }, { status: "failed" }])
+      const deaths = await Promise.all([statusOf(xlsxBytes(BUDGET), HUNGRY), refusal(statusOf(xlsxBytes(BUDGET), CRASHING))])
+      expect(deaths).toEqual([{ status: "too_large", detail: "reading it needs more than 256 MB of memory" }, new ReaderFailure("worker_threw")])
       expect(await statusOf(xlsxBytes(BUDGET), STUCK, AbortSignal.timeout(300))).toEqual({ status: "timeout" })
       await settled()
-      const reads = [0, 1].map(() => statusOf(xlsxBytes(BUDGET), slow(300)))
-      await vi.waitFor(() => expect([WORKER_SLOTS.busy, WORKER_SLOTS.waiting]).toEqual([2, 0]), { interval: 10 })
-      expect((await Promise.all(reads)).map((read) => (read as ReaderDocument).title)).toEqual(["t", "t"])
+      expect(((await statusOf(xlsxBytes(BUDGET), slow(10))) as ReaderDocument).title).toBe("t")
       await settled()
     },
     HEAVY_TIMEOUT,

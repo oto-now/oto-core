@@ -480,21 +480,21 @@ describe.skipIf(!sqlConfigured || privatePending)(privateFolderSuite(sqlConfigur
       const claire = as("claire")
       const withBom = await readyFile(node, "notes.md", new Uint8Array([0xef, 0xbb, 0xbf, ...bytesOf("# Été\n")]))
       const latin1 = await readyFile(node, "ancien.txt", new Uint8Array([0x45, 0x74, 0xe9]))
-      // Un PDF se montre désormais (`lecture-fichiers-media.test.ts`) : l'autre type refusé est un docx.
-      const docx = await readyFile(node, "contrat.docx", bytesOf("PK"))
+      // Un PDF se montre désormais (`lecture-fichiers-media.test.ts`) : l'autre type refusé est un odt.
+      const odt = await readyFile(node, "contrat.odt", bytesOf("PK"))
       const audio = await readyFile(node, "appel.mp3", bytesOf("ID3"))
       const absent = await readyFile(node, "perdu.csv", null)
       const huge = await readyFile(node, "gros.csv", new Uint8Array(TEXT_FILE_MAX_BYTES + 1).fill(0x61))
 
       const readFile = (file: string) => readNode(claire.db, claire.identity, { path: "ventes/f_texte", file })
       const read = await readFile(withBom)
-      const refusals = await Promise.all([latin1, docx, audio, absent, huge].map((id) => outcome(readFile(id))))
+      const refusals = await Promise.all([latin1, odt, audio, absent, huge].map((id) => outcome(readFile(id))))
       expect({ text: read.text, refusals: refusals.map((refusal) => ({ code: refusal.code, message: refusal.message })) }).toEqual({
         text: "notes.md (11 bytes)\n\n```markdown\n# Été\n\n```",
         refusals: [
           { code: "invalid_arguments", message: "ancien.txt cannot be read: the file is not UTF-8; download it instead (unsupported)." },
-          { code: "invalid_arguments", message: `contrat.docx is a docx file; only html, md, txt, csv, json and xlsx files are read as text, and png, jpeg, gif, webp and pdf files are shown. ${RAW_OFFER}` },
-          { code: "invalid_arguments", message: `appel.mp3 is a mp3 file; only html, md, txt, csv, json and xlsx files are read as text, and png, jpeg, gif, webp and pdf files are shown. ${RAW_OFFER}` },
+          { code: "invalid_arguments", message: `contrat.odt is a odt file; only html, md, txt, csv, json, xlsx and docx files are read as text, and png, jpeg, gif, webp and pdf files are shown. ${RAW_OFFER}` },
+          { code: "invalid_arguments", message: `appel.mp3 is a mp3 file; only html, md, txt, csv, json, xlsx and docx files are read as text, and png, jpeg, gif, webp and pdf files are shown. ${RAW_OFFER}` },
           { code: "not_found", message: "Unknown file." },
           { code: "too_large", message: "gros.csv is over 4 MB: download it instead." },
         ],

@@ -74,9 +74,10 @@ export function s3Client(config) {
  * L'échec d'une opération sur le bucket : son nom et le statut rendu, jamais l'adresse signée.
  * @param {string} operation
  * @param {number} status
+ * @returns {Error & { status: number }}
  */
 export function storageFailure(operation, status) {
-  return new Error(`storage ${operation} answered HTTP ${status}`)
+  return Object.assign(new Error(`storage ${operation} answered HTTP ${status}`), { status })
 }
 
 const XML_ENTITIES = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&apos;': "'" }

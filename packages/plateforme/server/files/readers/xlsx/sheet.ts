@@ -7,15 +7,17 @@
 // lecture s'arrête à la fin des cellules (`</sheetData>`). Sans lui, une feuille d'un million de cellules se lirait en
 // mémoire avant d'être coupée.
 import type { InflateBudget, ZipArchive } from "../archive"
+import { removedText } from "../invisible"
+import { scanPart } from "../opc"
 import { ReaderStatusError } from "../status"
 import { NOT_DATE, serialToIso, type DateKind } from "./dates"
-import { scanPart } from "./workbook"
+import { shownText } from "./visible"
 
-/** Ce qu'une cellule lit hors de sa feuille : les chaînes partagées, ce que montre chaque style, le calendrier. */
-export type SheetContext = { strings: readonly string[]; dateKinds: readonly DateKind[]; date1904: boolean }
+/** Ce qu'une cellule lit hors de sa feuille : les chaînes partagées (et ce qui en a été retiré), ce que montre chaque style, le calendrier. */
+export type SheetContext = { strings: readonly string[]; removed: ReadonlyMap<number, number>; dateKinds: readonly DateKind[]; date1904: boolean }
 
-/** Le compte d'une feuille : son rectangle de cellules non vides (lignes et colonnes, 1 à n), ses formules sans valeur. */
-export type SheetStats = { firstRow: number; lastRow: number; firstColumn: number; lastColumn: number; fieldChars: number; missing: number }
+/** Le compte d'une feuille : son rectangle de cellules non vides (lignes et colonnes, 1 à n), ses formules sans valeur, ses caractères invisibles retirés. */
+export type SheetStats = { firstRow: number; lastRow: number; firstColumn: number; lastColumn: number; fieldChars: number; missing: number; removed: number }
 
 /** La partie d'une feuille dans son archive, et la borne du passage qui la lit. */
 export type SheetSource = { zip: ZipArchive; part: string; budget: InflateBudget }
@@ -66,22 +68,22 @@ function cellValue(context: SheetContext, cell: { type: string; style: number; v
   }
 }
 
-/** Lit les cellules d'une feuille, dans l'ordre de ses lignes ; rend le nombre de formules sans valeur gardée. */
-function scanCells(source: SheetSource, context: SheetContext, visitor: CellVisitor & { stopped?: () => boolean }): number {
-  const { part } = source
+/** Lit les cellules d'une feuille, dans l'ordre de ses lignes ; rend le nombre de formules sans valeur gardée et de caractères invisibles retirés. */
+function scanCells(source: SheetSource, context: SheetContext, visitor: CellVisitor & { stopped?: () => boolean }): { missing: number; removed: number } {
   let row = 0
   let column = 0
   let missing = 0
+  let removed = 0
   let cell = { type: "n", style: 0, value: "", inline: "", hasValue: false, hasFormula: false }
   let inCell = false
   let target: "value" | "inline" | null = null
   let inInline = false
   let phonetic = 0
-  scanPart(source.zip, part, source.budget, (stop) => ({
+  scanPart(source.zip, source.part, source.budget, (stop) => ({
     open: (name, attributes, empty) => {
       if (name === "row") {
         const at = attributes.r === undefined ? row + 1 : Number(attributes.r)
-        if (!Number.isInteger(at) || at <= row) throw new ReaderStatusError({ status: "unsupported", detail: `the file is damaged: row ${attributes.r ?? at} is out of order in ${part}` })
+        if (!Number.isInteger(at) || at <= row) throw new ReaderStatusError({ status: "unsupported", detail: "the file is damaged: the rows of a sheet are out of order" })
         row = at
         column = 0
       } else if (name === "c" && row > 0) {
@@ -117,7 +119,9 @@ function scanCells(source: SheetSource, context: SheetContext, visitor: CellVisi
         inCell = false
         // Une formule sans valeur gardée : pas de `<v>`, ou un `<v>` vide hors d'un résultat texte (`t="str"`).
         if (cell.hasFormula && cell.type !== "inlineStr" && cell.type !== "str" && cell.value === "") missing++
-        const value = cellValue(context, cell)
+        const shown = cell.type === "s" ? { text: cellValue(context, cell), removed: context.removed.get(Number(cell.value)) ?? 0 } : shownText(cellValue(context, cell))
+        const value = shown.text
+        removed += shown.removed
         if (value !== "") visitor.cell(row, column, value)
       } else if (name === "row") {
         visitor.rowEnd(row)
@@ -127,15 +131,15 @@ function scanCells(source: SheetSource, context: SheetContext, visitor: CellVisi
       }
     },
   }))
-  return missing
+  return { missing, removed }
 }
 
 /** Le compte d'une feuille, en un passage qui ne garde que la ligne en cours. */
 export function sheetStats(source: SheetSource, context: SheetContext): SheetStats {
-  const stats: SheetStats = { firstRow: 0, lastRow: 0, firstColumn: 0, lastColumn: 0, fieldChars: 0, missing: 0 }
+  const stats: SheetStats = { firstRow: 0, lastRow: 0, firstColumn: 0, lastColumn: 0, fieldChars: 0, missing: 0, removed: 0 }
   // Les longueurs des champs de la ligne en cours, par colonne : une colonne écrite deux fois ne compte qu'une fois.
   let fields = new Map<number, number>()
-  stats.missing = scanCells(source, context, {
+  const counts = scanCells(source, context, {
     cell: (_row, column, value) => {
       fields.set(column, csvField(value).length)
     },
@@ -151,7 +155,7 @@ export function sheetStats(source: SheetSource, context: SheetContext): SheetSta
       fields = new Map()
     },
   })
-  return stats
+  return { ...stats, ...counts }
 }
 
 /** Lignes et colonnes du rectangle d'une feuille ; `0` pour une feuille vide. */
@@ -170,8 +174,12 @@ function missingNote(missing: number): string {
 /** Le texte vide d'une feuille sans cellules. */
 const EMPTY_SHEET = "(empty sheet)"
 
-/** Les lignes de tête d'une partie : son titre, et la note des formules sans valeur. */
-const headOf = (heading: string, stats: SheetStats) => [`## ${heading}`, ...(stats.missing > 0 ? [missingNote(stats.missing)] : [])]
+/** Les lignes de tête d'une partie : son titre, la note des formules sans valeur, et celle de ce qui a été retiré. */
+const headOf = (heading: string, stats: SheetStats) => [
+  `## ${heading}`,
+  ...(stats.missing > 0 ? [missingNote(stats.missing)] : []),
+  ...(stats.removed > 0 ? [`(Removed here: ${removedText({ passages: 0, characters: stats.removed })}.)`] : []),
+]
 
 /** Les caractères exacts du texte d'une feuille, calculés depuis son compte, sans l'écrire. */
 export function sheetChars(heading: string, stats: SheetStats): number {
@@ -183,7 +191,7 @@ export function sheetChars(heading: string, stats: SheetStats): number {
 }
 
 /**
- * Le texte d'une feuille : son titre, la note éventuelle, puis son rectangle en CSV, une ligne de virgules pour une
+ * Le texte d'une feuille : son titre, les notes éventuelles, puis son rectangle en CSV, une ligne de virgules pour une
  * ligne vide ; arrêté à `maxChars` caractères, sa longueur étant celle que `sheetChars` annonce quand rien n'est coupé.
  */
 export function sheetText(source: SheetSource, context: SheetContext, stats: SheetStats & { heading: string; maxChars: number }): string {

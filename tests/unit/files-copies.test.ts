@@ -6,7 +6,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest"
 import type { PlatformDb } from "../../packages/plateforme/server/db"
 import { copyFileObjects } from "../../packages/plateforme/server/files/service"
-import type { FileStore } from "../../packages/plateforme/server/files/store"
+import { storageFailure } from "../../packages/plateforme/cli/storage.mjs"
+import { PlatformError } from "../../packages/plateforme/server/errors"
+import { storageCause, type FileStore } from "../../packages/plateforme/server/files/store"
 import type { Identity } from "../../packages/plateforme/server/identity"
 
 const storage = vi.hoisted(() => ({ store: null as unknown }))
@@ -48,6 +50,15 @@ function recordingDb() {
 
 afterEach(() => {
   vi.restoreAllMocks()
+})
+
+describe("storageCause", () => {
+  it("should name a storage failure by a code, never by its message, which can hold a signed address", () => {
+    const signed = "Failed to parse URL from https://bucket.example.invalid/o/f?response-content-disposition=attachment%3B%20filename%2A%3DPaie.pdf"
+    const aborted = (name: string) => new DOMException(signed, name)
+    const causes = [new TypeError(signed), aborted("TimeoutError"), aborted("AbortError"), storageFailure("PUT", 503), new PlatformError("too_large", signed), signed].map(storageCause)
+    expect(causes).toEqual(["failed", "timeout", "timeout", "http_503", "too_large", "failed"])
+  })
 })
 
 describe("copyFileObjects (AC-e3)", () => {

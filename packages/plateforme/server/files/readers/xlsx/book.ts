@@ -5,15 +5,12 @@
 // ne décompresse que sa feuille, le reste étant gardé du plan. Code pur, sans worker : `worker/entry.ts` le court dans
 // un worker, les tests aussi en direct. Sans lui, le worker n'aurait rien à lire.
 import { ZipArchive, type InflateBudget } from "../archive"
+import { removedText } from "../invisible"
+import type { OfficeFile, OfficeLimits, OfficeOutline } from "../opc"
+import { uniqueNames } from "../part-names"
 import { ReaderStatusError } from "../status"
 import { sheetChars, sheetSize, sheetStats, sheetText, type SheetContext, type SheetStats } from "./sheet"
 import { openWorkbook, readDateStyles, readSharedStrings, type SheetEntry, type Workbook } from "./workbook"
-
-/** Les bornes d'une lecture, passées par le fil principal : le worker n'importe pas celles du paquet. */
-export type BookLimits = { decompressedBytes: number; textChars: number }
-
-/** Le plan d'un classeur : ce que rend le lecteur avant toute partie. */
-export type BookOutline = { title: string; summary: string; parts: { name: string; chars: number }[] }
 
 /** Le résumé d'un classeur tient en 300 caractères, coupé à une feuille près. */
 const SUMMARY_MAX = 300
@@ -21,18 +18,9 @@ const SUMMARY_MAX = 300
 /** Longueur d'un nom de feuille gardée dans le nom d'une partie (un tableur en écrit 31 au plus ; `section` en prend 200). */
 const SHEET_NAME_MAX = 180
 
-/** Le nom d'une partie : celui de la feuille, suivi de « (hidden) » pour une feuille cachée, unique. */
-function partNames(sheets: readonly SheetEntry[]): string[] {
-  const seen = new Set<string>()
-  return sheets.map((sheet) => {
-    const kept = sheet.name.slice(0, SHEET_NAME_MAX)
-    const base = sheet.hidden ? `${kept} (hidden)` : kept
-    let name = base
-    for (let count = 2; seen.has(name); count++) name = `${base} (${count})`
-    seen.add(name)
-    return name
-  })
-}
+/** Les noms des parties : ceux des feuilles, suivis de « (hidden) » pour une feuille cachée, uniques. */
+const partNames = (sheets: readonly SheetEntry[]): string[] =>
+  uniqueNames(sheets.map((sheet) => `${sheet.name.slice(0, SHEET_NAME_MAX)}${sheet.hidden ? " (hidden)" : ""}`))
 
 const count = (value: number) => value.toLocaleString("en-US")
 
@@ -46,13 +34,14 @@ function summaryOf(workbook: Workbook, stats: readonly SheetStats[]): string {
   const n = workbook.sheets.length
   const head = `${count(n)} ${n === 1 ? "sheet" : "sheets"}: `
   const tail = workbook.otherSheets > 0 ? `; ${count(workbook.otherSheets)} chart or macro ${workbook.otherSheets === 1 ? "sheet" : "sheets"} not read` : ""
+  const removed = removedText({ passages: 0, characters: stats.reduce((sum, one) => sum + one.removed, workbook.removed) })
   let shown = items.length
-  const text = (kept: number) => `${head}${items.slice(0, kept).join(", ")}${kept < items.length ? `, … and ${count(items.length - kept)} more` : ""}${tail}`
+  const text = (kept: number) => `${head}${items.slice(0, kept).join(", ")}${kept < items.length ? `, … and ${count(items.length - kept)} more` : ""}${tail}${removed === "" ? "" : `; removed: ${removed}`}`
   while (shown > 0 && text(shown).length > SUMMARY_MAX) shown--
   return text(shown).slice(0, SUMMARY_MAX)
 }
 
-export class Book {
+export class Book implements OfficeFile {
   private readonly zip: ZipArchive
   private workbook: Workbook | null = null
   private context: SheetContext | null = null
@@ -61,13 +50,13 @@ export class Book {
   constructor(
     bytes: Uint8Array,
     private readonly name: string,
-    private readonly limits: BookLimits,
+    private readonly limits: OfficeLimits,
   ) {
     this.zip = new ZipArchive(bytes)
   }
 
   /** Le plan : chaque feuille comptée, aucune gardée ; `empty` quand aucune feuille n'a de cellule. */
-  outline(): BookOutline {
+  outline(): OfficeOutline {
     const budget = this.budget()
     const workbook = this.open(budget)
     const names = partNames(workbook.sheets)
@@ -85,7 +74,7 @@ export class Book {
     const budget = this.budget()
     const workbook = this.open(budget)
     const index = partNames(workbook.sheets).indexOf(part)
-    if (index < 0) throw new ReaderStatusError({ status: "failed", detail: `no sheet ${part}` })
+    if (index < 0) throw new ReaderStatusError({ status: "failed" })
     const stats = this.statsOf(index, budget)
     const source = { zip: this.zip, part: workbook.sheets[index].part, budget }
     return sheetText(source, this.contextOf(budget), { ...stats, heading: part, maxChars: this.limits.textChars })
@@ -104,7 +93,7 @@ export class Book {
     if (this.context === null) {
       const workbook = this.open(budget)
       this.context = {
-        strings: readSharedStrings(this.zip, workbook.sharedStrings, budget, this.limits.textChars),
+        ...readSharedStrings(this.zip, workbook.sharedStrings, budget, this.limits.textChars),
         dateKinds: readDateStyles(this.zip, workbook.styles, budget),
         date1904: workbook.date1904,
       }

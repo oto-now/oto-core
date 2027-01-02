@@ -1,0 +1,4 @@
+## [2026-12-28] — Tableur : caractères invisibles retirés, refus sans texte du fichier
+**Quoi :** la lecture d'un `xlsx` retire des cellules, des noms de feuilles et du titre les mêmes caractères invisibles que celle d'un `docx`, et dit leur nombre en tête de la feuille et au résumé. Une feuille dont le nom n'a rien de visible se lit sous « (unnamed) ». Les refus d'un classeur abîmé ne citent plus un texte du fichier.
+**Pourquoi :** les deux lecteurs doivent rendre ce que la personne voit, de la même façon.
+**Fichiers :** `packages/plateforme/server/files/readers/invisible.ts`, `packages/plateforme/server/files/readers/xlsx/{book,sheet,workbook}.ts`, `packages/plateforme/server/files/readers/docx/{document,parts,visible}.ts`, `docs/conception/lecture-des-fichiers.md`, `tests/unit/lecteur-tableur-visible.test.ts`, `tests/integration/lecteur-tableur.test.ts`.

@@ -6,17 +6,8 @@
 // temps linéaire (`security-patterns.md § Validation des inputs`). Sans eux, `read {file}` n'aurait ni plan ni partie.
 import { FILE_TYPES, type FileType } from "../../../schemas/files"
 import { frontmatterHead, splitFrontmatter } from "../../../schemas/frontmatter"
-import { PAGE_FULL_MAX } from "../../nodes/limits"
+import { LINES_PART_CHARS, linesName, START_PART, uniqueNames } from "./part-names"
 import type { Reader, ReaderDocument, ReaderStatus } from "./types"
-
-/** Caractères d'une suite de lignes : une page, servie en entier par un appel. */
-const LINES_PART_CHARS = PAGE_FULL_MAX
-
-/** Le nom de la partie qui précède le premier titre d'un `md`. */
-export const START_PART = "(start of file)"
-
-/** Longueur d'un nom de partie, sous celle de `section` (200), suffixe d'homonyme compris. */
-const PART_NAME_MAX = 190
 
 /** Le refus d'un octet invalide, dit comme la visionneuse (AC-c2). */
 export const NOT_UTF8 = "the file is not UTF-8; download it instead"
@@ -46,7 +37,7 @@ function documentOf(head: { title: string; summary: string }, slices: readonly S
 /** Les lignes `lines[from..to)` en suites d'au plus `LINES_PART_CHARS` caractères ; une ligne plus longue reste seule. */
 function lineSlices(lines: readonly string[], from = 0, to = lines.length): Slice[] {
   const slices: Slice[] = []
-  const named = (start: number, end: number): Slice => ({ name: end - start === 1 ? `line ${start + 1}` : `lines ${start + 1}-${end}`, lines: lines.slice(start, end) })
+  const named = (start: number, end: number): Slice => ({ name: linesName(start, end), lines: lines.slice(start, end) })
   let start = from
   let size = 0
   for (let at = from; at < to; at++) {
@@ -96,17 +87,6 @@ function headingOf(line: string): string | null {
   if (end === 0) text = ""
   else if (end < text.length && (text[end - 1] === " " || text[end - 1] === "\t")) text = text.slice(0, end).trimEnd()
   return text === "" ? null : text
-}
-
-/** Les noms des parties, coupés à `PART_NAME_MAX` et rendus uniques par « (2) », « (3) »… */
-function uniqueNames(names: readonly string[]): string[] {
-  const seen = new Map<string, number>()
-  return names.map((raw) => {
-    const name = raw.slice(0, PART_NAME_MAX)
-    const count = (seen.get(name) ?? 0) + 1
-    seen.set(name, count)
-    return count === 1 ? name : `${name} (${count})`
-  })
 }
 
 /** Les sections d'un `md` à ses titres de niveau 1 à 3, hors frontmatter et blocs de code ; `null` sans titre. */

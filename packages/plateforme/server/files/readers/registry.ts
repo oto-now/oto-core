@@ -1,16 +1,17 @@
 // Le registre des lecteurs de fichiers (`lecture-des-fichiers.md` § Le registre des lecteurs), sur le modèle de
-// `registerFunctions` : le paquet inscrit d'office ses lecteurs texte (`text.ts`) et celui du tableur (`xlsx.ts`) ;
-// l'hôte inscrit les siens par `registerReaders([...])`, en tête de chaque route qui monte une porte du paquet, et
+// `registerFunctions` : le paquet inscrit d'office ses lecteurs texte (`text.ts`) et ceux d'Office (`xlsx.ts`,
+// `docx.ts`) ; l'hôte inscrit les siens par `registerReaders([...])`, en tête de chaque route qui monte une porte du paquet, et
 // chaque appel remplace toute sa liste. Un lecteur de l'hôte ouvre au dépôt les types qu'il lit, et eux seuls (§ Types
 // de l'hôte) : un type ni dans `FILE_TYPES` ni inscrit reste refusé. Sans lui, un format qu'un programme tiers lit
 // (plan, modèle 3D) n'aurait aucune place, ni au dépôt ni à la lecture.
 import { FILE_TYPES } from "../../../schemas/files"
+import { DOCX_READER } from "./docx"
 import { TEXT_READERS } from "./text"
 import { READER_LIMITS, type Reader, type ReaderType } from "./types"
 import { XLSX_READER } from "./xlsx"
 
-/** Un lecteur trouvé pour un type, et les octets qu'il lit au plus. */
-export type FoundReader = { reader: Reader; extension: string; maxBytes: number }
+/** Un lecteur trouvé pour un type, les octets qu'il lit au plus, et s'il court dans un worker (`worker/slots.ts`). */
+export type FoundReader = { reader: Reader; extension: string; maxBytes: number; worker: boolean }
 
 /** L'extension d'un type d'hôte : des minuscules ASCII et des chiffres, comme `fileExtension` la lit. */
 const EXTENSION = /^[a-z0-9]{1,16}$/
@@ -42,11 +43,11 @@ export const REFUSED_MIMES: ReadonlySet<string> = new Set([
   "text/javascript", "application/javascript", "application/x-javascript", "text/ecmascript", "application/ecmascript", "application/wasm",
 ])
 
-/** Les lecteurs du paquet par extension, et les octets qu'ils lisent : 4 Mo d'un fichier texte, 50 Mo d'un tableur. */
-const PACKAGE_BY_EXTENSION: ReadonlyMap<string, { reader: Reader; maxBytes: number }> = new Map(
+/** Les lecteurs du paquet par extension, et les octets qu'ils lisent : 4 Mo d'un fichier texte, 50 Mo d'un fichier Office. */
+const PACKAGE_BY_EXTENSION: ReadonlyMap<string, Omit<FoundReader, "extension">> = new Map(
   [
-    ...TEXT_READERS.map((reader) => ({ reader, maxBytes: READER_LIMITS.textBytes })),
-    { reader: XLSX_READER, maxBytes: READER_LIMITS.binaryBytes },
+    ...TEXT_READERS.map((reader) => ({ reader, maxBytes: READER_LIMITS.textBytes, worker: false })),
+    ...[XLSX_READER, DOCX_READER].map((reader) => ({ reader, maxBytes: READER_LIMITS.binaryBytes, worker: true })),
   ].flatMap((found) => found.reader.types.map((type) => [type.extension, found] as const)),
 )
 
@@ -102,7 +103,7 @@ export function readerFor(extension: string): FoundReader | null {
   const own = PACKAGE_BY_EXTENSION.get(extension)
   if (own) return { ...own, extension }
   const host = hostByExtension.get(extension)
-  return host ? { reader: host.reader, extension, maxBytes: READER_LIMITS.binaryBytes } : null
+  return host ? { reader: host.reader, extension, maxBytes: READER_LIMITS.binaryBytes, worker: false } : null
 }
 
 /** Le type d'hôte d'une extension (son type MIME), ouvert au dépôt par son lecteur ; `null` sinon. */

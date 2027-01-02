@@ -36,7 +36,7 @@ import { checkContent, CONTENT_START_BYTES, contentChecked } from "./content"
 import { hostExtensions, hostFileType } from "./readers/registry"
 import { decodeUtf8, NOT_UTF8 } from "./readers/text"
 import { insertPending, markReady, readyFiles, type FileOrigin } from "./rows"
-import { fileKey, fileStore, objectKey, storageNotEnabled, transitKey, type FileStore, type ObjectResponse, type StoredFile } from "./store"
+import { fileKey, fileStore, objectKey, storageCause, storageNotEnabled, transitKey, type FileStore, type ObjectResponse, type StoredFile } from "./store"
 
 /** Délai de la lecture d'un fichier texte par le serveur (AC-a8). */
 const TEXT_READ_TIMEOUT_MS = 10_000
@@ -64,12 +64,12 @@ function fileIdOf(input: unknown): string {
   return parsed.data
 }
 
-/** La panne d'une opération sur le bucket : son détail au log serveur, jamais l'adresse signée. */
+/** La panne d'une opération sur le bucket : sa cause en code au log serveur (`storageCause`). */
 export async function onStorage<T>(operation: string, run: () => Promise<T>): Promise<T> {
   try {
     return await run()
   } catch (error) {
-    console.error(`[platform] files: storage ${operation} failed`, error instanceof Error ? error.message : error)
+    console.error(`[platform] files: storage ${operation} failed`, storageCause(error))
     throw new PlatformError("internal", "File storage unreachable. Retry later.")
   }
 }
@@ -151,7 +151,7 @@ export async function copyFileObjects(db: PlatformDb, identity: Identity, pairs:
       await store.copy(objectKey(identity.org.id, from), objectKey(identity.org.id, to))
       return to
     } catch (error) {
-      console.error(`[platform] files: copy left pending ${objectKey(identity.org.id, to)}`, error instanceof Error ? error.message : error)
+      console.error(`[platform] files: copy left pending ${objectKey(identity.org.id, to)}`, storageCause(error))
       return null
     }
   }
@@ -256,7 +256,7 @@ export async function storeFile(db: PlatformDb, identity: Identity, file: { node
   const { id } = await insertPending(db, identity, { nodeId: file.nodeId, name: file.name, mime, size, origin: file.origin })
   const key = objectKey(identity.org.id, id)
   const failure = await sendObject(store, key, { bytes: file.bytes, mime }).catch((error: unknown) => {
-    console.error(`[platform] files: upload left pending ${key}`, error instanceof Error ? error.message : error)
+    console.error(`[platform] files: upload left pending ${key}`, storageCause(error))
     return NOT_REACHED
   })
   if (failure !== null) {

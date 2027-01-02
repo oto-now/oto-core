@@ -1,0 +1,4 @@
+## [2026-12-28] — Lecteurs de fichiers : mémoire bornée, journaux sans contenu
+**Quoi :** le tas du worker qui lit un tableur reste borné à 256 Mo quand l'hôte lance Node avec `--max-old-space-size` ; ses tampons sont bornés à 256 Mo. Un échec de lecture ou de stockage s'écrit au log serveur par un identifiant et un code d'une liste fermée, sans nom de fichier, de partie ni message d'erreur.
+**Pourquoi :** l'option de l'hôte l'emportait sur la borne du worker, et le nom d'un fichier ou d'une feuille peut nommer une personne.
+**Fichiers :** `packages/plateforme/server/files/readers/{archive,document,status,types}.ts`, `packages/plateforme/server/files/readers/worker/{entry,heap-limit,protocol,run}.ts`, `packages/plateforme/server/files/{service,store}.ts`, `packages/plateforme/server/{uploads-write,nodes/read-file}.ts`, `packages/plateforme/cli/storage.{mjs,d.mts}`, `tests/unit/{lecteur-memoire,lecteur-tableur,lecteurs-de-fichiers,files-copies}.test.ts`.
