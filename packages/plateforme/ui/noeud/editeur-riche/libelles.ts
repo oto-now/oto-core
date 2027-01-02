@@ -6,6 +6,8 @@ export const EDITEUR_RICHE = {
   diagrammeInvalideGarde: "Code invalide : le dernier schéma valide reste affiché.",
   /** Une écriture refusée pour elle-même (`invalid_arguments`) : renvoyée telle quelle, elle échouerait encore. */
   refusee: "Cette modification a été refusée : rechargez la page pour retrouver les blocs enregistrés.",
+  /** Un bloc image que le service refuserait, retenu : le reste de la page s'enregistre. */
+  imageRetenue: "Cette image n'est pas enregistrée : son adresse ne commence pas par https://. Supprimez-la pour que la page soit publiée.",
   /** La vue (étape 3) : le nom de la page écrite, l'invite d'un Texte vide, la case d'une liste à cocher. */
   document: "Texte de la page",
   inviteDuBloc: "Écrivez, ou tapez « / » pour choisir un bloc et « @ » pour citer un contenu.",
