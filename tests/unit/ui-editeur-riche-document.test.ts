@@ -123,6 +123,18 @@ describe("documentDesBlocs and operationsDuDocument", () => {
   })
 })
 
+describe("an image whose address the service would refuse", () => {
+  const image = (src: string): Omit<BlocEdite, "id" | "ref" | "revision"> => ({ type: "image", text: null, data: { src, alt: "" }, key: null })
+
+  it("should hold back one the page no longer carries, and send one it still carries", () => {
+    const blocs = servis([texte("Avant"), image("http://exemple.test/a.png")])
+    const doc = documentDesBlocs(blocs, schema)
+    const restauree = operationsDuDocument(doc, blocs.slice(0, 1))
+    const recollee = apres(doc, (etat) => etat.tr.insert(etat.doc.content.size, etat.doc.child(1)))
+    expect({ restauree: [restauree.operations, restauree.retenus.map((retenu) => retenu.rang)], recollee: operationsDuDocument(recollee, blocs).retenus }).toEqual({ restauree: [[], [1]], recollee: [] })
+  })
+})
+
 describe("the document schema", () => {
   /** Le document que donne un collage de ce HTML, en blocs. */
   function colle(html: string): BlocEdite[] {

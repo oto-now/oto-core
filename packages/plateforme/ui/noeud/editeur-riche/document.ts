@@ -5,9 +5,11 @@
 // n'est jamais réécrit, même si son texte ne se réécrirait pas à l'octet.
 import type { Node as Noeud, Schema } from "@tiptap/pm/model"
 import type { WriteOpBody } from "../../../schemas"
+import { imageAddress } from "../../../schemas/image-address"
 import { formeDe, type BlocEdite } from "../editeur/modele"
 import { controler, estVide, operationDeplacer, operationInserer, operationRemplacer, operationSupprimer } from "../editeur/operations"
 import { texteDuContenu } from "./ecriture"
+import { EDITEUR_RICHE } from "./libelles"
 import { contenuDuTexte } from "./lecture"
 import { contenuDeLaListe, donneesDeLaListe, peutSeLire } from "./listes"
 import { BLOC_ATOME, BLOCS_DE_CODE, BLOCS_DE_LISTE, BLOCS_DE_TEXTE } from "./schema"
@@ -75,6 +77,9 @@ export function plusLongueSuiteCroissante(valeurs: readonly number[]): Set<numbe
 /** Un bloc que le contrôle retient (`controler`) : son rang dans le document et le message de l'éditeur. */
 export type BlocRetenu = { rang: number; message: string }
 
+/** L'adresse extérieure d'une image ; `null` pour une image jointe ou tout autre bloc. */
+const adresseDImage = (bloc: BlocEdite): string | null => (bloc.type === "image" && typeof bloc.data.src === "string" ? bloc.data.src : null)
+
 type Place = { noeud: Noeud; rang: number; servi: (BlocEdite & { id: string; revision: number }) | null }
 
 /** Une opération de la différence, et le rang dans le document du nœud qu'elle écrit (`null` : une suppression). */
@@ -104,8 +109,17 @@ export function differenceDuDocument(doc: Noeud, servis: readonly BlocEdite[], n
   })
   const operations: OperationDuDocument[] = []
   const retenus: BlocRetenu[] = []
+  // Les adresses que le service admet telles quelles : celles que la page porte (`server/nodes/write-images.ts`).
+  const adresses = new Set(servis.map(adresseDImage))
   const controle = (place: Place, neuf: boolean) => {
-    const verdict = controler(blocDuNoeud(place.noeud, neuf))
+    const bloc = blocDuNoeud(place.noeud, neuf)
+    // Une image sans `https` qui n'est plus dans la page (supprimée puis « Annuler ») : le service refuserait toute l'écriture.
+    const adresse = adresseDImage(bloc)
+    if (adresse !== null && !adresses.has(adresse) && imageAddress(adresse) === null) {
+      retenus.push({ rang: place.rang, message: EDITEUR_RICHE.imageRetenue })
+      return null
+    }
+    const verdict = controler(bloc)
     if ("message" in verdict) retenus.push({ rang: place.rang, message: verdict.message })
     return "entree" in verdict ? verdict.entree : null
   }
