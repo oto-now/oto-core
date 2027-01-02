@@ -116,7 +116,7 @@ async function declaredConsent(where: ConnectWhere, name: string, asked: Asked, 
     throw new PlatformError("invalid_arguments", `${of} does not connect by a person's consent.`)
   }
   const definition = declared.definition
-  const { auth, level, offered } = consentAtLevel({ definition, auth: declared.auth }, asked.level)
+  const { auth, level, offered } = consentAtLevel({ definition, auth: declared.auth, application: declared.application }, asked.level)
   const { application, organisation } = await applicationOfConsent(where, { connector: name, origin }, declared, started)
   // Un connecteur privé ne révoque jamais : il n'a pas d'empreinte, quoi que dise sa définition.
   const revoke = origin === null ? auth.revoke : null

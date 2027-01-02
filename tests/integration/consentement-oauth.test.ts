@@ -28,6 +28,8 @@ import { pendingMigrations, pendingReason } from "../helpers/pending-migrations"
 import { oauthProvider } from "../helpers/oauth-provider"
 import { hex } from "../helpers/plateforme"
 import { assistantFunctions } from "../../packages/plateforme/server/catalog/registry"
+import { connectorAccountForms } from "../../packages/plateforme/server/connectors/account-secret"
+import type { OAuthApplication } from "../../packages/plateforme/server/connectors/definition"
 import { usablePredicate } from "../../packages/plateforme/server/connectors/usable-accounts"
 import { createLocalFixtures, type LocalFixtures } from "../helpers/session-locale"
 import { SQL_SKIP_REASON, sqlConfigured, testAdminSql, type SqlReferenceOrg, type TestSql } from "../helpers/sql"
@@ -90,8 +92,8 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
   const who = (caller: Caller) => `${caller}@contoso.test`
   const label = (caller: Caller) => `${who(caller)} (${CONNECTOR})`
 
-  const register = (withApplication = true) =>
-    registerConnectors([consentConnector(CONNECTOR), leveledConsentConnector(LEVELED)], withApplication ? { oauthApplications: { [CONNECTOR]: TEST_APPLICATION, [LEVELED]: TEST_APPLICATION } } : {})
+  const register = (withApplication = true, leveled: OAuthApplication = { ...TEST_APPLICATION, restrictedLevels: true }) =>
+    registerConnectors([consentConnector(CONNECTOR), leveledConsentConnector(LEVELED)], withApplication ? { oauthApplications: { [CONNECTOR]: TEST_APPLICATION, [LEVELED]: leveled } } : {})
 
   async function gate(caller: Caller, method: string, path: string, body?: unknown): Promise<Response> {
     return gateFrom(origin(), caller, { method, path, body })
@@ -677,6 +679,18 @@ describe.skipIf(!sqlConfigured || pending)(suite, { timeout: 120_000 }, () => {
         expect([refused.status, refused.url, refused.error?.code]).toEqual([400, "", "invalid_arguments"])
       }
       expect(await levelOf("lea")).toBe("read")
+    })
+
+    it("should offer no level, and refuse a restricted one, when the host does not say its application declared their scopes", async () => {
+      register(true, TEST_APPLICATION)
+      const forms = connectorAccountForms().filter((form) => form.connector === LEVELED)
+      expect(forms.map((form) => form.levels)).toEqual([undefined])
+      const refused = await start("claire", { connector: LEVELED, level: "read" })
+      expect([refused.status, refused.url, refused.error?.code]).toEqual([400, "", "invalid_arguments"])
+      expect(new URL((await start("claire", { connector: LEVELED })).url).searchParams.get("scope")).toBe("offline_access contacts.write entries.write openid email")
+      register()
+      expect(connectorAccountForms().find((form) => form.connector === LEVELED)?.levels).toEqual(["read", "full"])
+      expect(() => registerConnectors([consentConnector(CONNECTOR)], { oauthApplications: { [CONNECTOR]: { ...TEST_APPLICATION, restrictedLevels: true } } })).toThrow("restrictedLevels is true or absent")
     })
 
     it("should leave an account connected before levels at full, and refuse one whose level is no longer declared, sending nothing", async () => {

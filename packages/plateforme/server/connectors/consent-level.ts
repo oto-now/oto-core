@@ -11,15 +11,17 @@ import type { MarkRemedy } from "./account-marker"
 import { accountLevelOf, declaredLevels, FULL_LEVEL, servedAt } from "./levels"
 import { consentAt, type UserConsentAuth } from "./oauth-user"
 
-type Opened = Pick<DeclaredAccess, "definition"> & { auth: DeclaredAccess["auth"] }
+type Opened = Pick<DeclaredAccess, "definition" | "auth" | "application">
 
 /**
- * Les niveaux d'un accès à consentement offerts au choix, dans l'ordre déclaré, `full` compris ; vide sans niveaux. Un niveau
- * qui ne sert pas la fonction d'identité n'en est pas : le consentement échouerait après l'accord de la personne.
+ * Les niveaux d'un accès à consentement offerts au choix, dans l'ordre déclaré, `full` compris ; vide sans niveaux. `full`
+ * seul quand l'hôte ne dit pas que son application a déclaré les droits des autres (`OAuthApplication.restrictedLevels`) :
+ * le tiers refuserait un droit qu'elle n'a pas déclaré, ou le montrerait comme non vérifié. Un niveau qui ne sert pas la fonction d'identité n'en est pas : le consentement échouerait après l'accord de la personne.
  */
-export function offeredLevels({ auth, definition }: Opened): string[] {
+export function offeredLevels({ auth, definition, application }: Opened): string[] {
   if (auth.kind !== "user_consent") return []
   const declared = declaredLevels(auth)
+  if (declared !== null && application?.restrictedLevels !== true) return [FULL_LEVEL]
   const { identity } = auth
   const reader = "function" in identity ? definition.functions.find((fn) => fn.name === identity.function) : undefined
   return Object.keys(declared?.levels ?? {}).filter((level) => servedAt(declared, level, reader?.scopes))

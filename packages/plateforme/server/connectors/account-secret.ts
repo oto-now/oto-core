@@ -213,7 +213,7 @@ export const testedOnAccountOnly = (auth: DeclaredAccess["auth"]): boolean => au
 
 /** Les formulaires d'un connecteur déclaré, nommé `connector` (son nom, ou la clé d'un connecteur privé), un par accès. */
 export function connectorForms(connector: string, declared: DeclaredConnector | null): ConnectorAccountForm[] {
-  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe }) => {
+  return (declared?.accesses ?? []).flatMap(({ name, label: accessLabel, definition, auth, hostedLinks, probe, application }) => {
       const ownerKinds = formOwnerKinds(definition)
       if (ownerKinds.length === 0) return []
       const fields = definition.credential.filter((field) => field.holder !== "host").map(({ name: field, label, secret }) => ({ name: field, label, secret }))
@@ -221,7 +221,7 @@ export function connectorForms(connector: string, declared: DeclaredConnector | 
         {
           connector, label: definition.label,
           ...(name !== null && accessLabel !== null ? { access: { name, label: accessLabel } } : {}),
-          consent: definition.auth.kind === "oauth2_user", ...levelsOnForm({ auth, definition }), ...(auth.kind === "user_consent" && auth.revoke !== null ? { revocable: true as const } : {}),
+          consent: definition.auth.kind === "oauth2_user", ...levelsOnForm({ auth, definition, application }), ...(auth.kind === "user_consent" && auth.revoke !== null ? { revocable: true as const } : {}),
           ...(definition.accountIdentity ? { hosted: { ready: hostedLinks !== null } } : {}),
           ownerKinds,
           // La sonde à blanc refuse un mot de passe (`probe.ts`), et l'écran l'essaierait à chaque sortie de champ.

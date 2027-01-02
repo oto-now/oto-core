@@ -741,8 +741,9 @@ registerConnectors([microsoft.connector], {
   seul), et déclarez chez le tiers la seule adresse `https://app.example.com/api/platform/connector-consent/return`.
   La porte la sert sans session et renvoie le navigateur au retour de l'organisation d'où le consentement est parti ;
   votre route doit donc aussi répondre à cette origine.
-- **Niveau d'accès** : pour un connecteur à niveaux (`accessLevels`), passez `level` au départ ; sans lui, `full`. Votre
-  écran propose ceux de `ConnectorAccountForm.levels`. Le compte ne sert ensuite que les fonctions de ce niveau
+- **Niveau d'accès** : pour un connecteur à niveaux (`accessLevels`), la personne choisit quand votre application porte
+  `restrictedLevels: true` : posez-le une fois les droits de chaque niveau déclarés chez le tiers. Passez alors `level` au
+  départ ; sans lui, `full`. Votre écran propose ceux de `ConnectorAccountForm.levels`. Le compte ne sert ensuite que les fonctions de ce niveau
   (`access_level_denied`), et n'en change que par un nouveau consentement.
 - **Départ** : `startConnectorConsent(db, identity, { connector, return_to?, level? }, { origin, linkOrigin? })` (face
   `server`), ou `POST /api/platform/connector-consent`, rend `{ url }` ; envoyez-y le navigateur. `origin` : l'origine
